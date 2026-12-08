@@ -1,0 +1,140 @@
+---
+status: draft
+---
+
+# UI Design: Fluid v2
+
+Behaviour: `functional_spec.md` §7. Base design: `../apple_speech_engine/ui_design.md`. Everything there stays unless this doc changes it. **No new components, tokens or layouts.** The Fluid model is a third instance of each existing pattern. Code values win over this doc where they already exist (`SpeechEngineRowBuilder`, `SpeechModelSheet`, `SettingsVocabularySection`, onboarding `ModelDownloadRow`).
+
+UI integration happens only after the model lock (functional spec §9, stage 6). Model-specific values are written as `{placeholders}` and filled in from the lock results. Parakeet and Cohere examples are given for each.
+
+## 1. Placeholders
+
+| Placeholder | Meaning | Parakeet example | Cohere Nano example |
+|---|---|---|---|
+| `{Name}` | Display name everywhere (sheet, Settings, onboarding, Re-transcribe, alerts) | Parakeet | Cohere Nano |
+| `{Tech}` | Technical model name for the footer line | Parakeet TDT 0.6B | Cohere Transcribe 2 Nano |
+| `{Size}` | Download size of the Fluid component, rounded to 10 MB | 630 MB (730 MB with boosting) | 510 MB |
+| `{N}` | Speed vs Whisper from the test (median real-time factor ratio, rounded to a whole number) | e.g. 20 | e.g. 5 |
+| `{Langs}` | Language trait | 25 European languages | 14 languages |
+
+`{Name}` never includes "FluidAudio" or a version number.
+
+## 2. Speech to Text Model Sheet
+
+### 2.1 Chrome changes
+| Item | Today | New |
+|---|---|---|
+| Description | "Choose the model used to transcribe your meetings. Both run entirely on your Mac." | "Choose the model used to transcribe your meetings. All run entirely on your Mac." |
+| Rows | Apple Speech, Whisper | **{Name}, Whisper, Apple Speech** (fixed order, §2.5) |
+| Width | 520 | 520 (unchanged) |
+
+The sheet grows by one row (about 130 pt). It still fits on a 13" laptop without scrolling. If it doesn't fit (small display, large text), the rows scroll inside the sheet while the header and Done stay fixed. That scroll behaviour is the only layout addition.
+
+### 2.2 {Name} row
+
+Same row anatomy as the other two (Apple UI design §2.1): badge, name line + selection control, 2×2 trait grid, progress/failure, footer line.
+
+| Element | Content |
+|---|---|
+| Badge | "Recommended" when it is the recommended engine (functional spec §7.5) |
+| Name | `{Name}` |
+| Traits (left→right, top→bottom) | ✓ "Most accurate"* · ✓ "{N}× faster" · ✓ "{Langs}" · – "No custom vocabulary" (✓ "Custom vocabulary" once boosting ships, functional spec §6.2) |
+| Technical line | "{Tech} · {Size}" |
+| Progress | Determinate bar + "Downloading… N%" when the engine reports a fraction; indeterminate + "Downloading…" otherwise (functional spec §4.5) |
+| Failure | "Download failed: {message}" + **Retry** (existing) |
+| Insufficient disk | Existing warning chip; Download disabled |
+| Primary action | Not downloaded → **Download**; downloading → none; failed → **Retry**; downloaded → **Delete** (disabled while a job is running) |
+| Availability | Every supported macOS version. No unavailable state. |
+
+\* "Most accurate" appears only if the test shows the locked model beats Whisper on both WER and mistakes that matter. Otherwise this trait slot uses the model's best measured strength, chosen at the lock (for example "Strong with background voices").
+
+### 2.3 Trait copy across three engines
+
+With three engines, relative claims must stay true. Speed is always stated relative to Whisper, the slowest engine:
+
+| Engine | Today | New |
+|---|---|---|
+| Whisper | ✓ "Better with jargon & rare words" · ✓ "Any of 99 languages" · ✓ "Custom vocabulary" · – "5× slower" | ✓ "Any of 99 languages" · ✓ "Custom vocabulary" · ✓ **{Whisper strength}** · – **"Slowest"** |
+| Apple Speech | ✓ "5× faster" · ✓ "Built in, no download" · – "1 language" · – "No custom vocabulary" | unchanged ("5× faster" is relative to Whisper) |
+| {Name} | — | §2.2 |
+
+`{Whisper strength}`: keep "Better with jargon & rare words" only if the test still shows Whisper ahead of the locked model on technical terms. Otherwise use "Most mature" (it has the longest track record in Biscotti). Chosen at the lock.
+
+### 2.4 Sheet alerts (generalized)
+
+| Trigger | Title | Message | Buttons |
+|---|---|---|---|
+| Choose Model / Download on an engine **without** vocabulary support while effective custom vocabulary is on | Turn Off Custom Vocabulary? | "{Engine} doesn't support custom vocabulary. You need to disable it to switch models." (`{Engine}` = "Apple Speech" or `{Name}`) | **Cancel** · **Turn Off and Switch** (default) |
+| {Name} Delete | Delete {Name}? | "This frees about {Size}. You can download it again anytime." + vocabulary sentence (§2.6) when it applies | **Delete** (destructive) · Cancel |
+| Whisper Delete | Delete Whisper? | Unchanged, except the vocabulary sentence follows §2.6 | unchanged |
+
+The `confirmationDialog` and `.alert` mechanics are unchanged.
+
+### 2.5 Row order
+
+Fixed: **{Name}, Whisper, Apple Speech**, on every macOS version.
+- {Name} is first because it is the new engine and the intended default.
+- Apple Speech is last because it is macOS 26+ only (disabled on macOS 15) and has the narrowest language and vocabulary support.
+- The Recommended badge marks the default wherever it sits. The order never moves with the selection, so rows don't jump when the user changes models.
+
+### 2.6 Delete fallback and its sentence
+
+When the target is deleted, the target moves (functional spec §7.4): to the recommended engine if it is ready, else to another ready engine in row order, else it stays (and shows Download). If that move turns effective custom vocabulary off, the delete dialog adds:
+
+> "Custom vocabulary turns off until you switch to a model that supports it."
+
+This replaces today's "…until you switch back to Whisper." (which is wrong once there are three engines).
+
+## 3. Settings
+
+### 3.1 AI Enhancements → Speech to Text Model row
+Unchanged layout. `summaryLabel` gains `{Name}` (shown as-is, for example "Parakeet").
+
+### 3.2 Custom Vocabulary
+The toggle still shows effective custom vocabulary. The alert for turning it on while the target can't use vocabulary is generalized. `{VocabEngine}` = the recommended vocabulary-capable engine: `{Name}` if boosting has shipped and `{Name}` is recommended, else Whisper.
+
+| Title | Message | Buttons |
+|---|---|---|
+| Requires {VocabEngine} | "Custom vocabulary works with {list}. Switching downloads {VocabEngine} ({size}) and uses it for new transcripts." *(already downloaded: "Custom vocabulary works with {list}. Switching uses {VocabEngine} for new transcripts.")* | **Cancel** · **Switch to {VocabEngine}** (default) |
+
+`{list}`: "Whisper" before boosting ships; "{Name} and Whisper" after. Before boosting ships, this alert is today's alert word for word, except the title changes from "Requires Whisper Transcription" to "Requires Whisper". The title change is optional; keep today's title if you prefer.
+
+## 4. Onboarding → Download Local AI Models
+
+The card, rows, footer and `RecommendationLine` are unchanged. The Transcription row's model line reads "Model: {Name}" when {Name} is the target.
+
+Trailing control for a {Name} target:
+
+| State | Control |
+|---|---|
+| Not downloaded | Download pill + caption "{Size}" |
+| Downloading | Determinate bar + "Downloading… N%" (or indeterminate + stage text, per §2.2) |
+| Preparing (first-load compile, §4.1 below) | Indeterminate bar + "Preparing…" |
+| Ready | `GrantedTag("READY")` |
+| Failed / insufficient disk | Existing states |
+
+### 4.1 Paying the first-load compile during onboarding (proposal)
+The Neural Engine compiles the model the first time it loads (tens of seconds; about 27 s for an Ultra fine-tune on an M1 Max). Without help, that cost lands on the user's first meeting, after they've waited for it to end. **Proposal:** right after the download finishes (in onboarding or the sheet), the engine loads the model once in the XPC service to trigger and cache the compile. The row shows "Preparing…" while that runs. If the warm-up fails, the row still goes to READY, and the job compiles as it would without warm-up. Whether Core ML's compile cache survives across XPC processes needs confirming in the architecture step. If it doesn't, the warm-up is dropped and the job shows "Preparing…" instead (functional spec §4.6).
+
+## 5. Meeting Detail → Re-transcribe Submenu
+
+Three items, in sheet order:
+
+```
+Re-transcribe ▸ │ Parakeet (current transcription)
+                │ Whisper
+                │ Apple Speech (requires macOS 26)     ← disabled on macOS 15
+```
+
+- {Name} item text follows the existing rules: "{Name}", "{Name} (current transcription)", "{Name} (not downloaded)", "{Name} (downloading…)", "{Name} (download failed)".
+- **This reorders Apple and Whisper** (today: Apple, then Whisper) to match the sheet.
+
+## 6. States Checklist (for tests)
+
+- **Sheet {Name} row:** {not downloaded, downloading(fraction/nil), preparing, failed, ready} × {target, not target} × {recommended, not} × {boosting shipped, not}, plus insufficient disk.
+- **Whisper row:** new traits ("Slowest", `{Whisper strength}`).
+- **Delete fallback:** delete {Name} or Whisper while target, with each combination of other engines ready, recommended and vocabulary-capable, and with vocabulary on or off (sentence shown or not).
+- **Vocabulary alerts:** "Turn Off Custom Vocabulary?" for Apple and for {Name} (before boosting); "Requires {VocabEngine}" before and after boosting, downloaded or not.
+- **Onboarding:** each {Name} target state in §4.
+- **Re-transcribe:** three items × {ready, not downloaded, downloading, failed} plus Apple's OS states; current marker on each engine; empty method id → Whisper.

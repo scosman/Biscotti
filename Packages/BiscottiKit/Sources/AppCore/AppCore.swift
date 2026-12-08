@@ -1340,6 +1340,8 @@ extension AppCore {
                 await handleDetectionStopped(app: app)
             case .allMicUsersStopped:
                 handleAllMicUsersStopped()
+            case .micUsersResumed:
+                handleMicUsersResumed()
             }
         }
     }
@@ -1417,6 +1419,17 @@ extension AppCore {
         guard stopRecordingAutomatically else { return }
         guard case let .recording(meetingID) = runState else { return }
         beginAutoStopCountdown(meetingID: meetingID)
+    }
+
+    /// When a non-Biscotti mic user comes back after the stop event,
+    /// silently cancel the auto-stop countdown for the current recording
+    /// (card and notification). No-op when no countdown is active.
+    private func handleMicUsersResumed() {
+        guard case let .recording(meetingID) = runState,
+              autoStop?.meetingID == meetingID
+        else { return }
+        detectionLogger.info("Mic users resumed -- cancelling auto-stop countdown")
+        cancelAutoStopCountdown(meetingID: meetingID)
     }
 }
 

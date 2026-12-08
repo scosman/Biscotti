@@ -495,6 +495,136 @@ struct MicStopDebounceTests {
     }
 }
 
+// MARK: - Mic-users-resumed tests
+
+@Suite("MeetingDetection — Mic Users Resumed")
+@MainActor
+struct MicUsersResumedTests {
+    private let catalog = FakeMeetingCatalog(
+        meetingBundleIDs: ["us.zoom.xos"],
+        displayNames: ["us.zoom.xos": "Zoom"]
+    )
+
+    private let spotifyOnMic = [makeProcess(
+        bundleID: "com.spotify.client",
+        isRunningInput: true,
+        isRunningOutput: false
+    )]
+
+    @Test("mic users returning after an emitted stop emit micUsersResumed once")
+    func resumeAfterEmittedStopEmitsOnce() async {
+        let source = FakeActivitySource()
+        let detector = makeImmediateDetector(
+            catalog: catalog, source: source
+        )
+        let collector = EventCollector()
+        collector.start(from: detector)
+        detector.start()
+
+        source.emit(spotifyOnMic)
+        await collector.settle()
+        source.emit([])
+        await collector.waitForEvents(count: 1)
+
+        // Mic user returns and stays across several snapshots.
+        source.emit(spotifyOnMic)
+        await collector.waitForEvents(count: 2)
+        source.emit(spotifyOnMic)
+        source.emit(spotifyOnMic)
+        await collector.settle()
+
+        detector.stop()
+        await collector.settle()
+        collector.cancel()
+
+        #expect(collector.events == [.allMicUsersStopped, .micUsersResumed])
+    }
+
+    @Test("mic users returning during the stop debounce emit nothing")
+    func resumeDuringDebounceEmitsNothing() async {
+        let source = FakeActivitySource()
+        // NeverClock: the stop debounce never resolves, so the dropout
+        // is absorbed and the return must not emit a resume either.
+        let detector = makeNeverDetector(
+            catalog: catalog, source: source
+        )
+        let collector = EventCollector()
+        collector.start(from: detector)
+        detector.start()
+
+        source.emit(spotifyOnMic)
+        await collector.settle()
+        source.emit([])
+        await collector.settle()
+        source.emit(spotifyOnMic)
+        await collector.settle()
+
+        detector.stop()
+        await collector.settle()
+        collector.cancel()
+
+        #expect(collector.events.isEmpty)
+    }
+
+    @Test("mic users appearing without a prior stop emit nothing")
+    func noResumeWithoutPriorStop() async {
+        let source = FakeActivitySource()
+        let detector = makeImmediateDetector(
+            catalog: catalog, source: source
+        )
+        let collector = EventCollector()
+        collector.start(from: detector)
+        detector.start()
+
+        source.emit([])
+        await collector.settle()
+        source.emit(spotifyOnMic)
+        await collector.settle()
+        source.emit(spotifyOnMic)
+        await collector.settle()
+
+        detector.stop()
+        await collector.settle()
+        collector.cancel()
+
+        #expect(collector.events.isEmpty)
+    }
+
+    @Test("stop -> resume -> stop -> resume emits each event once per cycle")
+    func stopResumeCycleRepeats() async {
+        let source = FakeActivitySource()
+        let detector = makeImmediateDetector(
+            catalog: catalog, source: source
+        )
+        let collector = EventCollector()
+        collector.start(from: detector)
+        detector.start()
+
+        source.emit(spotifyOnMic)
+        await collector.settle()
+
+        source.emit([])
+        await collector.waitForEvents(count: 1)
+        source.emit(spotifyOnMic)
+        await collector.waitForEvents(count: 2)
+        source.emit([])
+        await collector.waitForEvents(count: 3)
+        source.emit(spotifyOnMic)
+        await collector.waitForEvents(count: 4)
+
+        detector.stop()
+        await collector.settle()
+        collector.cancel()
+
+        #expect(collector.events == [
+            .allMicUsersStopped,
+            .micUsersResumed,
+            .allMicUsersStopped,
+            .micUsersResumed
+        ])
+    }
+}
+
 // MARK: - Start sustain semantics
 
 @Suite("MeetingDetection — Start Sustain")

@@ -75,6 +75,10 @@ public final class MeetingDetector {
     /// Cancelled when a non-self mic user reappears before the debounce elapses.
     private var micStopDebounceTask: Task<Void, Never>?
 
+    /// Whether `.allMicUsersStopped` was emitted for the current gap and
+    /// no `.micUsersResumed` has followed it yet.
+    private var awaitingMicUsersResume = false
+
     // MARK: - Debounce constants
 
     let startDebounce: Duration = .seconds(3)
@@ -167,6 +171,7 @@ public final class MeetingDetector {
         }
         appStates.removeAll()
         hadNonSelfMicUsers = false
+        awaitingMicUsersResume = false
 
         eventContinuation?.finish()
         eventContinuation = nil
@@ -176,7 +181,8 @@ public final class MeetingDetector {
 
     private func processSnapshot(_ snapshot: [AudioProcess]) {
         // Track non-self mic users across ALL processes (not just watchlist).
-        // Fires .allMicUsersStopped on the >=1 -> 0 transition.
+        // Fires .allMicUsersStopped on the >=1 -> 0 transition and
+        // .micUsersResumed when users return after that event.
         updateMicUserTracking(snapshot)
 
         // Step 1 & 2: Filter to watchlist, resolve helpers, OR-merge the
@@ -376,7 +382,8 @@ extension MeetingDetector {
     /// Checks whether any non-Biscotti process is using the mic and
     /// emits `.allMicUsersStopped` after the non-self mic-user set has
     /// been continuously empty for `micStopDebounce` seconds. Cancels
-    /// any pending debounce if a non-self mic user reappears.
+    /// any pending debounce if a non-self mic user reappears, or emits
+    /// `.micUsersResumed` if the stop event was already emitted.
     private func updateMicUserTracking(_ snapshot: [AudioProcess]) {
         var hasNonSelfMicUsers = false
 
@@ -405,6 +412,11 @@ extension MeetingDetector {
         } else if hasNonSelfMicUsers {
             // A non-self mic user is present -- cancel any pending debounce
             cancelMicStopDebounce()
+            if awaitingMicUsersResume {
+                awaitingMicUsersResume = false
+                emit(.micUsersResumed)
+                logger.info("Non-self mic users resumed after stop event")
+            }
         }
         hadNonSelfMicUsers = hasNonSelfMicUsers
     }
@@ -435,6 +447,7 @@ extension MeetingDetector {
             )
             return
         }
+        awaitingMicUsersResume = true
         emit(.allMicUsersStopped)
         logger.info("All non-self mic users stopped (after debounce)")
     }

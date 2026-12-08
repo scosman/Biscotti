@@ -1,5 +1,5 @@
 ---
-status: draft
+status: complete
 ---
 
 # UI Design: Fluid v2
@@ -39,7 +39,7 @@ Same row anatomy as the other two (Apple UI design §2.1): badge, name line + se
 |---|---|
 | Badge | "Recommended" when it is the recommended engine (functional spec §7.5) |
 | Name | `{Name}` |
-| Traits (left→right, top→bottom) | ✓ "Most accurate"* · ✓ "{N}× faster" · ✓ "Auto detection, {LangCount} languages" + help tag (§2.7) · – "No custom vocabulary" (✓ "Custom vocabulary" once boosting ships, functional spec §6.2) |
+| Traits (left→right, top→bottom) | ✓ "Most accurate"* · ✓ "{N}× faster" · ✓ "{LangCount} languages, auto-detection" + help tag (§2.7) · – "No custom vocabulary" (✓ "Custom vocabulary" once boosting ships, functional spec §6.2) |
 | Technical line | "{Tech} · {Size}" |
 | Progress | Determinate bar + "Downloading… N%" when the engine reports a fraction; indeterminate + "Downloading…" otherwise (functional spec §4.5) |
 | Failure | "Download failed: {message}" + **Retry** (existing) |
@@ -55,8 +55,8 @@ With three engines, relative claims must stay true. Speed is always stated relat
 
 | Engine | Today | New |
 |---|---|---|
-| Whisper | ✓ "Better with jargon & rare words" · ✓ "Any of 99 languages" · ✓ "Custom vocabulary" · – "5× slower" | ✓ **"Auto detection, 99 languages"** + help tag · ✓ "Custom vocabulary" · ✓ **{Whisper strength}** · – **"Slowest"** |
-| Apple Speech | ✓ "5× faster" · ✓ "Built in, no download" · – "1 language" + locale pop-up · – "No custom vocabulary" | ✓ "5× faster" · ✓ "Built in, no download" · – **"Manual selection, {N} languages"** + help tag · – "No custom vocabulary". The locale pop-up moves out of the grid (§2.7). |
+| Whisper | ✓ "Better with jargon & rare words" · ✓ "Any of 99 languages" · ✓ "Custom vocabulary" · – "5× slower" | ✓ **"99 languages, auto-detection"** + help tag · ✓ "Custom vocabulary" · ✓ **{Whisper strength}** · – **"Slowest"** |
+| Apple Speech | ✓ "5× faster" · ✓ "Built in, no download" · – "1 language" + locale pop-up · – "No custom vocabulary" | ✓ "5× faster" · ✓ "Built in, no download" · – **"{N} languages, manual selection"** + help tag · – "No custom vocabulary". The locale pop-up moves out of the grid (§2.7). |
 | {Name} | — | §2.2 |
 
 `{Whisper strength}`: keep "Better with jargon & rare words" only if the test still shows Whisper ahead of the locked model on technical terms. Otherwise use "Most mature" (it has the longest track record in Biscotti). Chosen at the lock.
@@ -90,18 +90,36 @@ This replaces today's "…until you switch back to Whisper." (which is wrong onc
 
 Every row's language trait follows one pattern, so users can compare coverage at a glance:
 
-| Engine | Trait text | Pro/tradeoff | Help tag (hover) |
-|---|---|---|---|
-| {Name} | "Auto detection, {LangCount} languages" | ✓ pro | "Automatic language detection for {LangCount} languages: English, {others}." |
-| Whisper | "Auto detection, 99 languages" | ✓ pro | "Automatic language detection for 99 languages: English, {others}." |
-| Apple Speech | "Manual selection, {N} languages" | – tradeoff | "You must select a language: {Current} (default), {others}." |
+| Engine | Trait text | Pro/tradeoff |
+|---|---|---|
+| {Name} | "{LangCount} languages, auto-detection" | ✓ pro |
+| Whisper | "99 languages, auto-detection" | ✓ pro |
+| Apple Speech | "{N} languages, manual selection" | – tradeoff |
 
-- **Help tag** = the standard macOS tooltip (HIG "Offering help", SwiftUI `.help(_:)`), already used in the app (for example "Copy to Clipboard"). It is attached to the whole trait (marker and text). No icon, button or other new affordance is added; the trait looks the same as the others until hovered.
-- **List order:** English first, then the rest sorted by localized display name, comma-separated, ending with a period. Language names only (no regions), in the user's UI language.
-- **Sources:** {Name} uses a fixed list per model (the model card's language list, kept with the method id in code). Whisper uses WhisperKit's language table (99). Apple uses the runtime supported locales, reduced to distinct languages; `{N}` is that count. `{Current}` is the language of the saved Apple locale (Apple spec §6.2), marked "(default)".
+**Help tag text.** Two paragraphs separated by a blank line: the common languages first, then the full list.
+
+Auto-detection engines ({Name}, Whisper):
+```
+Automatic language detection for {count} languages including {common}.
+
+All languages: {all}.
+```
+Apple Speech:
+```
+You must select a language. {count} languages including {common}.
+
+All languages: {all}.
+```
+Example (Whisper): "Automatic language detection for 99 languages including English, Spanish, French, German, Portuguese, Italian, Chinese, Japanese, Korean and Russian.\n\nAll languages: Afrikaans, Albanian, Amharic, …, Yoruba."
+
+- **`{common}`:** the first **10** languages from one fixed priority list that the engine supports, in priority order: English, Spanish, French, German, Portuguese, Italian, Chinese, Japanese, Korean, Russian, Arabic, Hindi, Dutch, Polish, Turkish, Swedish, Ukrainian, Vietnamese, Indonesian, Czech. English is always first when supported. The last two are joined with "and" (Oxford-comma-free, matching existing app copy). The same list is used for every engine, so the sentences are comparable.
+- **Apple:** the user's current language (the saved Apple locale's language, Apple spec §6.2) is moved to the front of `{common}` and marked "(default)", e.g. "…including English (default), Spanish, …".
+- **`{all}`:** every supported language, alphabetical by localized display name, comma-separated, ending with a period. Language names only (no regions), in the user's UI language. Includes the languages already named in `{common}`.
+- **Short lists:** if the engine supports 10 or fewer languages, the help tag is one paragraph: "{intro} {count} languages: {all}." (no "including", no second paragraph).
+- **Help tag** = the standard macOS tooltip (HIG "Offering help", SwiftUI `.help(_:)`), already used in the app (for example "Copy to Clipboard"). It is attached to the whole trait (marker and text). No icon, button or other new affordance; the trait looks the same as the others until hovered. macOS wraps long help tags; the full 99-language list for Whisper is intended (user decision).
+- **Sources:** {Name} uses a fixed list per model (the model card's language list, kept with the method id in code). Whisper uses WhisperKit's language table (99). Apple uses the runtime supported locales, reduced to distinct languages; `{N}` is that count.
 - **Apple unavailable** (macOS 15 or `isAvailable` false): the trait shows "Manual selection" with no count, since the runtime list can't be read. Help tag: "Apple Speech requires macOS 26 or later." The row is dimmed, as today.
-- **Apple locale pop-up moves out of the grid.** "Manual selection, 30 languages" plus a pop-up doesn't fit in one grid cell at 520 pt width. The pop-up moves to its own line directly below the trait grid: "Language:" (`metadataFont`, `secondaryText`) + the existing `Picker` (`.menu`, `.small`). It shows only when Apple is available. Behaviour is unchanged.
-- The long Whisper help tag (99 names) is accepted. macOS wraps help tags. It's long, but it answers "is my language supported?" exactly.
+- **Apple locale pop-up moves out of the grid.** "30 languages, manual selection" plus a pop-up doesn't fit in one grid cell at 520 pt width. The pop-up moves to its own line directly below the trait grid: "Language:" (`metadataFont`, `secondaryText`) + the existing `Picker` (`.menu`, `.small`). It shows only when Apple is available. Behaviour is unchanged.
 
 ## 3. Settings
 
@@ -151,7 +169,7 @@ Re-transcribe ▸ │ Parakeet (current transcription)
 
 - **Sheet {Name} row:** {not downloaded, downloading(fraction/nil), preparing, failed, ready} × {target, not target} × {recommended, not} × {boosting shipped, not}, plus insufficient disk.
 - **Whisper row:** new traits ("Slowest", `{Whisper strength}`).
-- **Language trait + help tag:** each engine; Apple available (count, current marked default) and unavailable (no count); list order (English first, rest sorted); Apple locale pop-up on its own line only when available.
+- **Language trait + help tag:** each engine; `{common}` selection from the priority list (English first, 10 max, "and" join); Apple's current language moved first with "(default)"; `{all}` alphabetical; short-list (≤ 10) single-paragraph form; Apple unavailable (no count); Apple locale pop-up on its own line only when available.
 - **Delete fallback:** delete {Name} or Whisper while target, with each combination of other engines ready, recommended and vocabulary-capable, and with vocabulary on or off (sentence shown or not).
 - **Vocabulary alerts:** "Turn Off Custom Vocabulary?" for Apple and for {Name} (before boosting); "Requires {VocabEngine}" before and after boosting, downloaded or not.
 - **Onboarding:** each {Name} target state in §4.

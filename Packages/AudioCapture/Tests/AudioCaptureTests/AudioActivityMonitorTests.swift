@@ -161,24 +161,45 @@ struct AudioActivityMonitorTests {
         #expect(upd2 == updated)
     }
 
-    @Test("fake finish causes stream to end")
-    func streamFinishes() async throws {
+    @Test("notifications that stop are registered again and keep the stream going")
+    func notificationsReRegister() async throws {
+        // Core Audio's notifications can stop for good (a coreaudiod
+        // restart, or registering before it was ready at login).
+        // The stream must not end, or calls go undetected until relaunch.
         let fake = FakeProcessActivitySource()
         fake.setProcesses([makeProcess(id: 1)])
-
-        let monitor = AudioActivityMonitor(source: fake)
+        let monitor = AudioActivityMonitor(source: fake, pollInterval: .seconds(60), retryDelay: .milliseconds(50))
         let stream = await monitor.activityStream()
         var iterator = stream.makeAsyncIterator()
         try await fake.waitUntilReady()
-
-        // Consume initial snapshot.
         _ = try await nextValue(from: &iterator)
 
-        // Finish the fake.
         fake.finish()
+        // Wait for the monitor to register again.
+        try await Task.sleep(for: .milliseconds(300))
+        let calling = [makeProcess(id: 1, isRunningInput: true)]
+        fake.setProcesses(calling)
+        fake.sendChange()
 
-        // Stream should end — next value is nil.
-        let finalValue = await iterator.next()
-        #expect(finalValue == nil)
+        let snapshot = try await nextValue(from: &iterator)
+        #expect(snapshot == calling)
+    }
+
+    @Test("a change with no notification is still picked up by the timer")
+    func pollingCatchesMissedChanges() async throws {
+        let fake = FakeProcessActivitySource()
+        fake.setProcesses([makeProcess(id: 1)])
+        let monitor = AudioActivityMonitor(source: fake, pollInterval: .milliseconds(50), retryDelay: .seconds(60))
+        let stream = await monitor.activityStream()
+        var iterator = stream.makeAsyncIterator()
+        try await fake.waitUntilReady()
+        _ = try await nextValue(from: &iterator)
+
+        // Teams starts using the mic, but no notification arrives.
+        let calling = [makeProcess(id: 1), makeProcess(id: 2, bundleID: "com.microsoft.teams2", isRunningInput: true)]
+        fake.setProcesses(calling)
+
+        let snapshot = try await nextValue(from: &iterator)
+        #expect(snapshot == calling)
     }
 }

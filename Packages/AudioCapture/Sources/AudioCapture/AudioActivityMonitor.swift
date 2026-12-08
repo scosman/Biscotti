@@ -22,7 +22,14 @@ public actor AudioActivityMonitor {
 
     private var continuations: [UUID: AsyncStream<[AudioProcess]>.Continuation] = [:]
     private var monitoringTask: Task<Void, Never>?
+    private var pollTask: Task<Void, Never>?
     private var lastSnapshot: [AudioProcess] = []
+
+    /// How often the process list is re-read regardless of
+    /// Core Audio's notifications, and how long to wait before registering
+    /// them again after they failed or stopped.
+    private let pollInterval: Duration
+    private let retryDelay: Duration
 
     // MARK: - Init
 
@@ -30,8 +37,14 @@ public actor AudioActivityMonitor {
     ///
     /// For production use, prefer `AudioActivityMonitor.live()` which
     /// wires the real Core Audio implementation.
-    public init(source: some ProcessActivitySource) {
+    public init(
+        source: some ProcessActivitySource,
+        pollInterval: Duration = .seconds(5),
+        retryDelay: Duration = .seconds(10)
+    ) {
         self.source = source
+        self.pollInterval = pollInterval
+        self.retryDelay = retryDelay
     }
 
     // MARK: - Public API
@@ -66,16 +79,34 @@ public actor AudioActivityMonitor {
 
     // MARK: - Internal
 
+    /// Core Audio's notifications are the fast path, but they can stop for
+    /// good: registering them fails when the app starts before coreaudiod is
+    /// ready (launch at login, right after boot), and a coreaudiod restart
+    /// drops them. Either way no meeting was detected until the app was
+    /// relaunched. So the notifications are registered again whenever their
+    /// stream ends, and the process list is also re-read on a timer;
+    /// unchanged snapshots are not emitted.
     private func startMonitoring() {
         let source = source
+        let retryDelay = retryDelay
         monitoringTask = Task { [weak self] in
-            let changes = source.processChanges()
-            for await _ in changes {
+            while !Task.isCancelled {
+                for await _ in source.processChanges() {
+                    guard !Task.isCancelled else { break }
+                    await self?.handleChange()
+                }
+                guard !Task.isCancelled else { break }
+                logger.error("Audio process notifications stopped; registering them again")
+                try? await Task.sleep(for: retryDelay)
+            }
+        }
+        let pollInterval = pollInterval
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: pollInterval)
                 guard !Task.isCancelled else { break }
                 await self?.handleChange()
             }
-            // Stream ended — finish all continuations.
-            await self?.finishAll()
         }
     }
 
@@ -93,15 +124,9 @@ public actor AudioActivityMonitor {
         if continuations.isEmpty {
             monitoringTask?.cancel()
             monitoringTask = nil
+            pollTask?.cancel()
+            pollTask = nil
         }
-    }
-
-    private func finishAll() {
-        for (_, continuation) in continuations {
-            continuation.finish()
-        }
-        continuations.removeAll()
-        monitoringTask = nil
     }
 }
 

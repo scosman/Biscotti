@@ -47,6 +47,14 @@ public actor AudioActivityMonitor {
         self.retryDelay = retryDelay
     }
 
+    /// Stops the notification and timer loops when the monitor goes away;
+    /// cancelling ends the notification stream, which removes its
+    /// listeners without waiting for another event.
+    deinit {
+        monitoringTask?.cancel()
+        pollTask?.cancel()
+    }
+
     // MARK: - Public API
 
     /// Returns an async stream of `[AudioProcess]` snapshots.
@@ -92,10 +100,10 @@ public actor AudioActivityMonitor {
         monitoringTask = Task { [weak self] in
             while !Task.isCancelled {
                 for await _ in source.processChanges() {
-                    guard !Task.isCancelled else { break }
-                    await self?.handleChange()
+                    guard !Task.isCancelled, let self else { return }
+                    await handleChange()
                 }
-                guard !Task.isCancelled else { break }
+                guard !Task.isCancelled, self != nil else { return }
                 logger.error("Audio process notifications stopped; registering them again")
                 try? await Task.sleep(for: retryDelay)
             }
@@ -104,8 +112,8 @@ public actor AudioActivityMonitor {
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: pollInterval)
-                guard !Task.isCancelled else { break }
-                await self?.handleChange()
+                guard !Task.isCancelled, let self else { return }
+                await handleChange()
             }
         }
     }

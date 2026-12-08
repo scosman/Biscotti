@@ -175,8 +175,7 @@ struct AudioActivityMonitorTests {
         _ = try await nextValue(from: &iterator)
 
         fake.finish()
-        // Wait for the monitor to register again.
-        try await Task.sleep(for: .milliseconds(300))
+        try await fake.waitForRegistrations(2)
         let calling = [makeProcess(id: 1, isRunningInput: true)]
         fake.setProcesses(calling)
         fake.sendChange()

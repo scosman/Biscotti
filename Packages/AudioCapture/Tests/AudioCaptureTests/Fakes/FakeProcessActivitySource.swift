@@ -16,6 +16,9 @@ final class FakeProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
     /// Signals when the continuation is ready (stream has been consumed).
     private let readySignal = Atomic<Bool>(false)
 
+    /// How many times `processChanges()` has been called (registrations).
+    private let registrationCount = Atomic<Int>(0)
+
     /// Sets the process list that `currentProcesses()` will return.
     func setProcesses(_ processes: [AudioProcess]) {
         state.withLock { $0.processes = processes }
@@ -49,6 +52,17 @@ final class FakeProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
         }
     }
 
+    /// Waits until `processChanges()` has been called at least `count` times.
+    func waitForRegistrations(_ count: Int, timeout: Duration = .seconds(2)) async throws {
+        let deadline = ContinuousClock.now + timeout
+        while registrationCount.load(ordering: .acquiring) < count {
+            guard ContinuousClock.now < deadline else {
+                throw FakeProviderError.timeout
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     // MARK: - ProcessActivitySource
 
     func currentProcesses() -> [AudioProcess] {
@@ -59,6 +73,7 @@ final class FakeProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
         AsyncStream { continuation in
             self.state.withLock { $0.continuation = continuation }
             self.readySignal.store(true, ordering: .releasing)
+            self.registrationCount.add(1, ordering: .releasing)
         }
     }
 

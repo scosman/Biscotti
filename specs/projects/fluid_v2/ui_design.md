@@ -96,7 +96,7 @@ Every row's language trait follows one pattern, so users can compare coverage at
 | Whisper | "99 languages, auto-detection" | ✓ pro |
 | Apple Speech | "{N} languages, manual selection" | – tradeoff |
 
-**Help tag text.** For more than **16** languages: two paragraphs separated by a blank line, the common languages first, then the full list. For 16 or fewer: one list (see *Short lists* below).
+**Help tag text.** For more than **16** languages: two paragraphs separated by a blank line, the top languages by popularity first, then the full list alphabetically. For 16 or fewer: one list in popularity order (see *Short lists* below).
 
 Auto-detection engines ({Name}, Whisper):
 ```
@@ -110,12 +110,13 @@ You must select a language. {count} languages including {common}.
 
 All languages: {all}.
 ```
-Example (Whisper): "Automatic language detection for 99 languages including English, Spanish, French, German, Portuguese, Italian, Chinese, Japanese, Korean and Russian.\n\nAll languages: Afrikaans, Albanian, Amharic, …, Yoruba."
+Example (Whisper): "Automatic language detection for 99 languages including English, Chinese, Hindi, Spanish, Arabic, French, Bengali, Portuguese, Russian and Indonesian.\n\nAll languages: Afrikaans, Albanian, Amharic, …, Yoruba."
 
-- **`{common}`:** the first **10** languages from one fixed priority list that the engine supports, in priority order: English, Spanish, French, German, Portuguese, Italian, Chinese, Japanese, Korean, Russian, Arabic, Hindi, Dutch, Polish, Turkish, Swedish, Ukrainian, Vietnamese, Indonesian, Czech. English is always first when supported. The last two are joined with " and " (no comma before "and"). The same list is used for every engine, so the sentences are comparable.
+- **Popularity order** (one rule for every engine, so the sentences are comparable): English first (the app is in English), then by total speakers (L1 + L2), using a fixed ranking table in code taken from Ethnologue. Start of the ranking: English, Chinese, Hindi, Spanish, Arabic, French, Bengali, Portuguese, Russian, Indonesian, Urdu, German, Japanese, Marathi, Vietnamese, Telugu, Turkish, Tamil, Korean, Persian, Italian, … Polish, Ukrainian, Dutch, Greek, Czech, Swedish. A language missing from the table goes after all ranked ones, alphabetically.
+- **`{common}`:** the engine's first **10** languages in popularity order. The last two are joined with " and " (no comma before "and").
 - **Apple:** the user's current language (the saved Apple locale's language, Apple spec §6.2) is moved to the front of `{common}` and marked "(default)", e.g. "…including English (default), Spanish, …".
-- **`{all}`:** every supported language, alphabetical by localized display name, comma-separated, ending with a period. Language names only (no regions), in the user's UI language. Includes the languages already named in `{common}`.
-- **Short lists:** if the engine supports **16 or fewer** languages, the help tag is one paragraph with the full list and no `{common}`: "Automatic language detection for {count} languages: {all}." / Apple: "You must select a language. {count} languages: {all}." (no "including", no second paragraph). For Apple the current language still goes first, marked "(default)", then the rest alphabetically. Example (Cohere, 14): "Automatic language detection for 14 languages: Arabic, Chinese, Dutch, English, …, Vietnamese."
+- **`{all}`** (more than 16 languages only): every supported language, alphabetical by localized display name, comma-separated, ending with a period. Language names only (no regions), in the user's UI language. Includes the languages already named in `{common}`.
+- **Short lists:** if the engine supports **16 or fewer** languages, the help tag is one paragraph listing every language in **popularity order** (not alphabetical; 16 names are readable as is): "Automatic language detection for {count} languages: {list}." / Apple: "You must select a language. {count} languages: {list}." (no "including", no second paragraph; last two joined with " and "). For Apple the current language still goes first, marked "(default)". Example (Cohere, 14): "Automatic language detection for 14 languages: English, Chinese, Spanish, Arabic, French, Portuguese, German, Japanese, Vietnamese, Korean, Italian, Polish, Dutch and Greek."
 - **Help tag** = the standard macOS tooltip (HIG "Offering help", SwiftUI `.help(_:)`), already used in the app (for example "Copy to Clipboard"). It is attached to the whole trait (marker and text). No icon, button or other new affordance; the trait looks the same as the others until hovered. macOS wraps long help tags; the full 99-language list for Whisper is intended (user decision).
 - **Sources:** {Name} uses a fixed list per model (the model card's language list, kept with the method id in code). Whisper uses WhisperKit's language table (99). Apple uses the runtime supported locales, reduced to distinct languages; `{N}` is that count.
 - **Apple unavailable** (macOS 15 or `isAvailable` false): the trait shows "Manual selection" with no count, since the runtime list can't be read. Help tag: "Apple Speech requires macOS 26 or later." The row is dimmed, as today.
@@ -169,7 +170,7 @@ Re-transcribe ▸ │ Parakeet (current transcription)
 
 - **Sheet {Name} row:** {not downloaded, downloading(fraction/nil), preparing, failed, ready} × {target, not target} × {recommended, not} × {boosting shipped, not}, plus insufficient disk.
 - **Whisper row:** new traits ("Slowest", `{Whisper strength}`).
-- **Language trait + help tag:** each engine; `{common}` selection from the priority list (English first, 10 max, "and" join); Apple's current language moved first with "(default)"; `{all}` alphabetical; short-list (≤ 10) single-paragraph form; Apple unavailable (no count); Apple locale pop-up on its own line only when available.
+- **Language trait + help tag:** each engine; popularity order (English first, then speaker count; unranked last, alphabetical); `{common}` = top 10, "and" join; Apple's current language moved first with "(default)"; `{all}` alphabetical (> 16 only); short list (≤ 16) single paragraph in popularity order; Apple unavailable (no count); Apple locale pop-up on its own line only when available.
 - **Delete fallback:** delete {Name} or Whisper while target, with each combination of other engines ready, recommended and vocabulary-capable, and with vocabulary on or off (sentence shown or not).
 - **Vocabulary alerts:** "Turn Off Custom Vocabulary?" for Apple and for {Name} (before boosting); "Requires {VocabEngine}" before and after boosting, downloaded or not.
 - **Onboarding:** each {Name} target state in §4.

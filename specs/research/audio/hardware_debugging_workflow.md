@@ -2,6 +2,8 @@
 
 How to diagnose, fix and validate audio-capture behaviour on real hardware. It worked well on the `audio_change_handling` work (2026-10-06): 0-byte `mic.aac`, mic/system reconnect gaps, and a false-gap-fill regression were each found, fixed and confirmed from evidence, not guesses. **Use this loop for any change to `Packages/AudioCapture`** (or other audio code), in addition to the manual-test rules in `CLAUDE.md`.
 
+For mic-user / meeting-detection blips (auto-stop countdown on a short dropout) use the ManualTestApp playbook and its log analysis in [§7](#7-meeting-detection-playbook-how-claude-analyses-the-log).
+
 The loop:
 
 1. **Evidence first.** Before you read code, get the facts: the recording files on disk and the unified log for that recording. Diagnose from them.
@@ -138,3 +140,48 @@ hooks-mcp runs `make` in the session's main checkout, not in a worktree. To buil
 | System track short after an output change | system 22.66 s vs mic 23.64 s after AirPods switched the output twice | Same gap fill for `LiveSystemCaptureEngine` | AirPods in and out with system audio playing: `System gap fill` 0.81 s + 0.35 s; mic 66.30 s, system 66.39 s for 66.25 s wall time |
 | Long gap fill blocks the mic tap callback | CR review: at the 300 s cap, `fillGapWithSilence` runs ~879 `ExtAudioFileWrite` calls under the session lock; later callbacks drop buffers and `stop()` stalls | Move all mic writes to a writer thread via a pre-allocated SPSC ring buffer (mirrors `LiveSystemCaptureEngine`). Gap detection preserves input-buffer host time + duration from ring entry metadata | Test: 60 s gap fill does not drop subsequent buffers (file duration matches) |
 | Mic garbled but audible on every recording (regression from the writer-thread change) | Human A/B: clean at `07da284`, garbled after `e3566bf`. Log: no `Mic gap fill` lines and no `Mic ring overflow` lines, so the timing was correct and the samples were corrupt | The writer thread reused one input buffer for the 48 → 24 kHz `AVAudioConverter`; the converter reads unconsumed frames from it on the next call. Make a new buffer per entry | Content test (decoded tone, 4-channel tap, 441-frame buffers): worst window 0.27 → >0.9 tone energy |
+
+## 7. Meeting-detection playbook: how Claude analyses the log
+
+The ManualTestApp **Meeting Detection** tab (script `meeting_detection`, steps `md_*`) runs a live production `MeetingDetector` — no recording, no AppCore, so no auto-stop — and writes everything it reports to a plain-text session log. It answers one question: when a real-world blip (Meet account switch, Meet mic switch, plugging in a DAC) triggers the auto-stop countdown, was the non-self mic-user dropout really ≥ 5 s at the Core Audio level, or did the detector miss / see late the "mic is back" transition?
+
+### Where the file is
+
+`ManualTestApp/Results/logs/meeting_detection_<YYYY-MM-DD_HH-mm-ss>.log` (local start time), one file per Start Detector press, beside `manual_test_results.json` (same `SRCROOT` / `MANUAL_TEST_RESULTS_PATH` resolution; ad-hoc launches fall back to `~/Documents/ManualTestApp/logs/`). The tab shows the path with Reveal in Finder / Copy Path. Read it directly if the session runs on the Mac; otherwise the human pastes or commits it.
+
+### Line format
+
+`<local time, ms> [<active step ID or ->] <message>` — e.g.
+`2026-12-08 17:42:05.250 [md_meet_account_switch] mic users dropped (1->0): now=[] was=[com.google.Chrome.helper pid=123 obj=45] ignoredSelf=[] ignoredSystem=[]`.
+The step column is whatever the human had selected in the tab's Current step picker; `===== STEP <id> BEGIN =====` lines mark each switch. The same detector lines (without the step column) are logged at `.notice` in the unified log, subsystem `net.scosman.biscotti`, category `Detection` — so they also appear for real Biscotti runs.
+
+| Line | Meaning |
+|---|---|
+| `session start: … micStopDebounce=5.0 seconds …` | Detector timings for this run |
+| `mic users appeared (0->N)` / `dropped (N->0)` / `changed (N->M)` | Non-self mic-user set changed; `now=`/`was=` list bundle ID, pid, Core Audio object ID; `ignoredSelf=` (Biscotti/ManualTestApp) and `ignoredSystem=` (non-meeting `com.apple.*`) show what was not counted |
+| `mic-stop debounce started (5.00s)` | Set went empty; the 5 s debounce is running |
+| `mic-stop debounce cancelled: dropout absorbed, gap=X.XXs` | Users came back within the debounce — **no event, no countdown** |
+| `EVENT allMicUsersStopped: mic-stop debounce fired, gap=5.00s` | Dropout lasted ≥ 5 s — in Biscotti this starts the 10 s auto-stop countdown |
+| `EVENT micUsersResumed: total gap=X.XXs` | Users came back after the stop event — in Biscotti this cancels the countdown |
+| `EVENT started: …` / `EVENT stopped: …` | Meeting-app detection (3 s start / 8 s stop debounce) |
+
+### Pass/fail rule (each of `md_meet_account_switch`, `md_meet_mic_switch`, `md_dac_route_change`)
+
+Take the lines attributed to that step (from its `STEP … BEGIN` marker to the next one):
+
+- **PASS** if there is no `EVENT allMicUsersStopped`, or every `EVENT allMicUsersStopped` is followed by an `EVENT micUsersResumed` while the human was still in the meeting (in Biscotti the countdown would have been cancelled).
+- **FAIL** if an `EVENT allMicUsersStopped` has no following `EVENT micUsersResumed` although the human kept the mic on — the "mic is back" transition was missed.
+- **Report the numbers** for every dropout: each `dropped` → `appeared` pair and its gap (`debounce cancelled` or `micUsersResumed` gap), which processes left and which came back (a new pid/obj ID after a tab reload is expected), and whether the returning process was ignored (self/system). A gap well over 5 s with a clean `appeared` line means the blip is genuinely long at the Core Audio level (a debounce-length question, not a detection bug).
+
+Give the human a one-paragraph verdict per step; on FAIL they paste it into that step's note.
+
+### Going deeper: listener-level evidence
+
+If a resume looks missed or late, check whether Core Audio told us. AudioCapture logs (subsystem `net.scosman.biscotti.audiocapture`): category `ProcessActivity` — `Reconcile (process-list listener|initial): added=[obj…] removed=[obj…] tracked=N` (`.notice`), `Listener fired: obj=N IsRunningInput` (`.info`); category `AudioActivityMonitor` — `Snapshot changed: N processes; mic=[…]` (`.info`). The `.info` lines need the one-time `log config` from [§1](#1-logging). Use the session file's timestamps for the window:
+
+```
+/usr/bin/log show --style compact --info --start '2026-12-08 17:42:00' --end '2026-12-08 17:44:00' --predicate \
+  'subsystem BEGINSWITH "net.scosman.biscotti" AND (category == "Detection" OR category == "ProcessActivity" OR category == "AudioActivityMonitor")'
+```
+
+No `Listener fired: obj=<new obj> IsRunningInput` for the returning process → Core Audio never reported it (or we had no listener: look for its obj ID in a `Reconcile … added=` line). A listener fire with no `Snapshot changed` showing it in `mic=[…]` → the monitor's snapshot did not see `IsRunningInput` true. For a real Biscotti run, the AppCore side is in category `Detection`: `Auto-stop countdown begin: 10s`, `Auto-stop countdown cancelled: reason=keepRecording|micUsersResumed|recordingStopped`, `Auto-stop countdown fired: reason=fired`, and `Received .allMicUsersStopped|.micUsersResumed -- …` when an event caused no countdown change.

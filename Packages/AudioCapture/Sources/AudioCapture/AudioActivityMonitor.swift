@@ -83,9 +83,21 @@ public actor AudioActivityMonitor {
         let snapshot = source.currentProcesses()
         guard snapshot != lastSnapshot else { return }
         lastSnapshot = snapshot
+        logger.info(
+            "Snapshot changed: \(snapshot.count, privacy: .public) processes; mic=\(Self.micSummary(snapshot), privacy: .public)"
+        )
         for (_, continuation) in continuations {
             continuation.yield(snapshot)
         }
+    }
+
+    /// `[com.google.Chrome pid=123 obj=45]` — the input-running
+    /// processes of a snapshot, for log lines.
+    static func micSummary(_ snapshot: [AudioProcess]) -> String {
+        let entries = snapshot
+            .filter(\.isRunningInput)
+            .map { "\($0.bundleID ?? "<no bundle ID>") pid=\($0.pid) obj=\($0.id)" }
+        return "[" + entries.joined(separator: ", ") + "]"
     }
 
     private func removeContinuation(id: UUID) {

@@ -1,12 +1,20 @@
 import ManualTestKit
 import SwiftUI
 
-/// Renders a single test script as a scrollable list of steps, each with its status badge.
-struct ScriptRunnerView: View {
+/// Renders a single test script as a scrollable list of steps, each with its status badge,
+/// below an optional script-specific header (e.g. a live diagnostics panel).
+struct ScriptRunnerView<Header: View>: View {
     let script: TestScript
     let store: ResultsStore
+    let header: Header
 
     @State private var results: [String: TestResult] = [:]
+
+    init(script: TestScript, store: ResultsStore, @ViewBuilder header: () -> Header) {
+        self.script = script
+        self.store = store
+        self.header = header()
+    }
 
     var body: some View {
         ScrollView {
@@ -14,6 +22,8 @@ struct ScriptRunnerView: View {
                 Text(script.title)
                     .font(.title)
                     .padding(.bottom, 4)
+
+                header
 
                 ForEach(script.steps) { step in
                     StepView(
@@ -46,5 +56,11 @@ struct ScriptRunnerView: View {
         } catch {
             // Best-effort persistence; the in-memory map is still updated.
         }
+    }
+}
+
+extension ScriptRunnerView where Header == EmptyView {
+    init(script: TestScript, store: ResultsStore) {
+        self.init(script: script, store: store) { EmptyView() }
     }
 }

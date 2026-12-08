@@ -188,6 +188,7 @@ struct ScriptShapeTests {
             + TestScript.localLLM.steps
             + TestScript.mcp.steps
             + TestScript.appURLs.steps
+            + TestScript.meetingDetection.steps
         let ids = allSteps.map(\.id)
         let uniqueIDs = Set(ids)
         #expect(ids.count == uniqueIDs.count, "Duplicate step IDs found")
@@ -201,7 +202,8 @@ struct ScriptShapeTests {
         #expect(ids.contains("local_llm"))
         #expect(ids.contains("mcp_server"))
         #expect(ids.contains("app_urls"))
-        #expect(allScripts.count == 5)
+        #expect(ids.contains("meeting_detection"))
+        #expect(allScripts.count == 6)
     }
 
     @Test("Step IDs within Audio Capture are unique")
@@ -295,5 +297,34 @@ struct AppURLsScriptShapeTests {
     func internalUniqueness() {
         let ids = TestScript.appURLs.steps.map(\.id)
         #expect(ids.count == Set(ids).count)
+    }
+}
+
+@Suite("Meeting Detection script structural invariants")
+struct MeetingDetectionScriptShapeTests {
+    @Test("Meeting Detection script identity")
+    func identity() {
+        let script = TestScript.meetingDetection
+        #expect(script.id == "meeting_detection")
+        #expect(!script.title.isEmpty)
+    }
+
+    @Test("Step IDs are the md_ playbook steps, setup first and only setup unrecordable")
+    func stepIDs() {
+        let steps = TestScript.meetingDetection.steps
+        #expect(steps.map(\.id) == [
+            "md_setup",
+            "md_meet_account_switch",
+            "md_meet_mic_switch",
+            "md_dac_route_change"
+        ])
+        #expect(steps.filter { !$0.isRecordable }.map(\.id) == ["md_setup"])
+    }
+
+    @Test("Phases mirror the script's steps, in order, with titles")
+    func phasesMirrorSteps() {
+        let phases = TestScript.meetingDetectionPhases
+        #expect(phases.map(\.id) == TestScript.meetingDetection.steps.map(\.id))
+        #expect(phases.allSatisfy { !$0.title.isEmpty })
     }
 }

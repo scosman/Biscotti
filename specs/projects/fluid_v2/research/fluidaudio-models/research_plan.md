@@ -29,7 +29,7 @@ Read the relevant parts first. Report what has **changed** since then, and confi
 
 ## Subtopics
 
-- [ ] Parakeet family in FluidAudio — which TDT variant (v2 / v3 / ultra / redux / phonon2, plus Unified) is the best Parakeet candidate today
+- [x] Parakeet family in FluidAudio — which TDT variant (v2 / v3 / ultra / redux / phonon2, plus Unified) is the best Parakeet candidate today
 - [x] Cohere Transcribe 2.0 and Nano — quality, word-timestamp roadmap (#1237), long-form behaviour, resource cost
 - [ ] FluidAudio library state and custom vocabulary — what changed in the library since v0.17.7, and which models support vocabulary boosting
 - [ ] Wider model landscape (Dec 2026) — any other open model that FluidAudio runs now, or will soon, that belongs on the shortlist

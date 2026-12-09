@@ -244,6 +244,27 @@ struct AppCoreRecordingTests {
         #expect(jobStatus == .failed(message: "No audio files available for this meeting.", retriable: false))
     }
 
+    @Test("Concurrent stopRecording calls stop and enqueue once")
+    @MainActor
+    func concurrentStopRecordingActsOnce() async throws {
+        // A double-clicked Stop, or Stop plus the hotkey, calls
+        // stopRecording() twice before the first has finished saving.
+        let fix = try makeCoreFixture(testName: "AppCoreTests")
+        defer { fix.cleanup() }
+
+        await fix.core.startRecording()
+        let core = fix.core
+        let first = Task { @MainActor in await core.stopRecording() }
+        let second = Task { @MainActor in await core.stopRecording() }
+        let results = await [first.value, second.value]
+
+        let meetingID = try #require(results.compactMap(\.self).first)
+        #expect(results.compactMap(\.self) == [meetingID])
+        #expect(fix.fakeRecorder.backing.stopCallCount == 1)
+        #expect(fix.core.meetingsSelection == [meetingID])
+        #expect(fix.core.recording.state.isRecording == false)
+    }
+
     @Test("stopRecording when not recording returns nil")
     @MainActor
     func stopRecordingWhenIdle() async throws {

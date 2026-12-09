@@ -150,8 +150,8 @@ Trailing control for a {Name} target:
 | Ready | `GrantedTag("READY")` |
 | Failed / insufficient disk | Existing states |
 
-### 4.1 Paying the first-load compile during onboarding (proposal)
-The Neural Engine compiles the model the first time it loads (tens of seconds; about 27 s for an Ultra fine-tune on an M1 Max). Without help, that cost lands on the user's first meeting, after they've waited for it to end. **Proposal:** right after the download finishes (in onboarding or the sheet), the engine loads the model once in the XPC service to trigger and cache the compile. The row shows "Preparing…" while that runs. If the warm-up fails, the row still goes to READY, and the job compiles as it would without warm-up. Whether Core ML's compile cache survives across XPC processes needs confirming in the architecture step. If it doesn't, the warm-up is dropped and the job shows "Preparing…" instead (functional spec §4.6).
+### 4.1 Paying the first-load compile during onboarding
+The Neural Engine compiles the model the first time it loads (tens of seconds; about 27 s for an Ultra fine-tune on an M1 Max). Without help, that cost lands on the user's first meeting, after they've waited for it to end. **Proposal:** right after the download finishes (in onboarding or the sheet), the engine loads the model once in the XPC service to trigger and cache the compile. The row shows "Preparing…" while that runs. If the warm-up fails, the row still goes to READY, and the job compiles as it would without warm-up. Adopted (architecture A6). Whether Core ML's compile cache survives across XPC processes is measured in the test phase. If it doesn't, the warm-up is dropped, and the first job absorbs the compile under the existing "Transcribing…" status (there's no job-level "Preparing…" stage; architecture A8).
 
 ## 5. Meeting Detail → Re-transcribe Submenu
 

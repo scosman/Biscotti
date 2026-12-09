@@ -1,5 +1,5 @@
 ---
-status: draft
+status: complete
 ---
 
 # Component: App Integration (BiscottiKit, stage 6)

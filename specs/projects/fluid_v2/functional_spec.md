@@ -77,13 +77,13 @@ Each word reaching SpeakerKit must have:
 ### 4.5 Model files and downloads
 - Fluid models live in Biscotti's existing models folder, beside the Whisper and Speaker ID models, so the existing download and delete UI covers them.
 - **Pinning:** exact FluidAudio version (initially `0.18.6`) and pinned model revisions. A FluidAudio or model upgrade is treated like a model change and needs at least a quick STTLab re-run before it ships.
-- Downloads report progress the way the existing sheet does. Determinate progress is preferred (FluidAudio restarts at 0 per file, so the engine combines the files into one fraction). Indeterminate progress, like Whisper's, is acceptable if combining proves unreliable.
+- Downloads show **indeterminate** progress, like Whisper's (architecture A1: no XPC change).
 - The Fluid model is a new download component (`ModelComponent`), separate from Whisper and Speaker ID. Speaker ID is still required for every engine.
 
 ### 4.6 Lifecycle
 - Same per-job lifecycle as Whisper: load, run, unload, and the XPC process exits after the job.
-- **Cancellation:** a cancelled job stops transcription (Parakeet and Cohere both support cooperative cancellation).
-- **First-load compile:** Core ML compiles the model for the Neural Engine on first use, which can take tens of seconds. The job's status line shows the existing "Preparing…" stage text during this time. No new copy.
+- **Cancellation:** the app has no job cancel today, and this project adds none. The Fluid code honours Swift task cancellation (CLI, STTLab, tests) and releases its models when cancelled (architecture A9).
+- **First-load compile:** Core ML compiles the model for the Neural Engine on first use, which can take tens of seconds. There's no job-level "Preparing…" stage, so during a job this time shows as the existing "Transcribing…". To avoid it, the model is warmed up right after download, with a "Preparing…" row state in the sheet and onboarding (architecture A6, A8).
 
 ### 4.7 XPC interface
 - **No `@objc` protocol change is expected.** The existing JSON payloads already carry a `TranscriptionConfig` (method + optional locale) and a set of `ModelComponent`s. The Fluid engine adds new enum cases and method ids inside those payloads.
@@ -92,7 +92,7 @@ Each word reaching SpeakerKit must have:
 ## 5. Language
 
 - **No picker.** The Fluid engine detects the language itself. Parakeet Ultra and v3 cover 25 European languages automatically. Cohere Nano covers 14 languages, including Arabic, Chinese, Japanese and Korean, with `language: nil` (automatic).
-- **Detected-language label:** no candidate reports which language it heard, so after transcription the engine detects the language of the text with `NLLanguageRecognizer` and stores it in the transcript's existing `language` field. If detection is not confident, `language` is left empty.
+- **Detected-language label:** no candidate reports which language it heard, so after transcription the engine detects the language of the text with `NLLanguageRecognizer` and stores it in the transcript's existing `language` field. If detection is not confident, `language` is `"unknown"`, the engine's existing fallback (architecture A10).
 - **Cohere and spaceless scripts:** when the detected language is Chinese or Japanese, chunk texts are joined with no separator.
 - **Unsupported languages:** the model transcribes as best it can, and the output may be poor. This is the same as Whisper on rare languages. The UI states coverage ("25 languages" or "14 languages") as a trait (§7.1), so users can choose Whisper for broader coverage.
 

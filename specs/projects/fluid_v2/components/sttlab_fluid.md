@@ -1,5 +1,5 @@
 ---
-status: draft
+status: complete
 ---
 
 # Component: STTLab Fluid Test (`experiments/STTLab`)

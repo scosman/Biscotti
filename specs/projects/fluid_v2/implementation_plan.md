@@ -49,7 +49,7 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
 
 ### Stage 4: Lock
 - [ ] **Phase 6: Results and model lock.**
-  - Re-pin FluidAudio to a tagged release containing PR #1240 (or later) if one has shipped; if Cohere showed timing issues, wait for #1237 before locking.
+  - Re-pin FluidAudio to upstream `FluidInference/FluidAudio` (a tagged release containing PR #1240 + the strided-copy alignment fix, or later). Currently on fork `scosman/FluidAudio` branch `fix/cohere-alignment-strided-copy` at `f037511` for the Cohere strided-copy perf fix (see `fluidaudio_cohere_alignment_slow_path.md`). If Cohere showed timing issues, wait for #1237 before locking.
   - Write `results/overview.md` with the pass/fail table (`sttlab_fluid.md` §8).
   - **User decision.** If nothing passes, record why and stop the project here.
   - Set `fluidCurrent` (a new id if the `melChunkContext` setting changed).

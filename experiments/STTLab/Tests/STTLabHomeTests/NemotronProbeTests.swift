@@ -5,7 +5,7 @@ import Testing
 @Suite("NemotronProbe CLI output parsing")
 struct NemotronProbeTests {
 
-    // MARK: - Fixture captured from fluidaudiocli at revision 4f2da071
+    // MARK: - Fixture captured from fluidaudiocli at revision 4f2da071 (upstream main)
 
     /// Real output from `fluidaudiocli transcribe --model-version nemotron-unified
     /// --output-json` on a synthetic clip (`say "Hello world, this is a test of

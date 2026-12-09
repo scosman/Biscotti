@@ -22,9 +22,9 @@
     {
       "identity" : "fluidaudio",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/FluidInference/FluidAudio.git",
+      "location" : "https://github.com/scosman/FluidAudio.git",
       "state" : {
-        "revision" : "4f2da071b5c4d2fd948676163fb55a4a78e5de3c"
+        "revision" : "f03751191eb815a891d50684c221c137dd5c21f6"
       }
     },
     {

@@ -179,6 +179,10 @@
         func activityStream() -> AsyncStream<[AudioProcess]> {
             AsyncStream { $0.finish() }
         }
+
+        func currentSnapshot() async -> [AudioProcess] {
+            []
+        }
     }
 
     /// No-op NotificationCenter for previews.

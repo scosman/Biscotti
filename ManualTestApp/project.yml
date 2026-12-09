@@ -54,6 +54,10 @@ targets:
         product: ManualTestKit
       - package: BiscottiKit
         product: AppLinks
+      - package: BiscottiKit
+        product: MeetingCatalog
+      - package: BiscottiKit
+        product: MeetingDetection
       - package: Transcription
         product: Transcription
       - package: AudioCapture

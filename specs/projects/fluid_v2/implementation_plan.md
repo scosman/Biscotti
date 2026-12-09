@@ -18,7 +18,7 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
   - `FluidModelStore` (download, presence with revision marker, delete).
   - Engine download, presence, delete and disk-check branches.
   - Tests (`fluid_engine.md` §2–3, §14).
-- [ ] **Phase 2: Fluid transcription pipeline.**
+- [x] **Phase 2: Fluid transcription pipeline.**
   - `ParakeetTDTAdapter`, `FluidSTT`.
   - `FluidWordBuilder`, `FluidSegmenter` (placeholder constants), `FluidResultBridge`, `FluidLanguageLabeler`.
   - `processAudio` Fluid branch, warm-up and `TranscriberStatusMessage`.

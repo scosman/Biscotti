@@ -1,14 +1,130 @@
 /// Assembles raw ``FluidToken``s into ``FluidWord``s.
 ///
-/// Pure, no FluidAudio dependency. The algorithm is specified in
-/// `fluid_engine.md` §5 and implemented in phase 2.
+/// Pure, no FluidAudio dependency. The algorithm handles boundary markers
+/// (Parakeet's `▁`), the punctuation-end rule (§4.2 of the functional spec),
+/// confidence aggregation, and monotonic time enforcement.
 public enum FluidWordBuilder {
+    // MARK: - Special tokens to skip
+
+    private static let skipTokens: Set<String> = ["<blank>", "<pad>", "<unk>", ""]
+
+    // MARK: - Public API
+
     /// Build words from a flat token stream.
     ///
-    /// The full algorithm (boundary markers, punctuation-end rule, leading space,
-    /// probability aggregation, monotonic times) is implemented in phase 2.
-    public static func words(from _: [FluidToken]) -> [FluidWord] {
-        // Phase 2: full implementation.
-        []
+    /// Each word's `end` is set to the last speech piece's end (not trailing
+    /// punctuation). `probability` is the mean of speech-piece confidences,
+    /// clamped to [0.01, 1.0], defaulting to 1.0 when no confidences are reported.
+    /// Times are enforced monotonic.
+    public static func words(from tokens: [FluidToken]) -> [FluidWord] {
+        var result: [FluidWord] = []
+        var builder: WordBuilder?
+
+        for token in tokens {
+            guard !skipTokens.contains(token.text) else { continue }
+
+            let startsNew = token.text.hasPrefix("▁") || token.text.hasPrefix(" ")
+            let stripped = stripLeadingBoundary(token.text)
+            guard !stripped.isEmpty else { continue }
+
+            let isSpeech = containsLetterOrDigit(stripped)
+
+            if startsNew || builder == nil {
+                // This token starts a new word.
+                if isSpeech {
+                    // Flush the current word.
+                    if let pending = builder {
+                        result.append(pending.flush(previousStart: result.last?.start))
+                    }
+                    builder = WordBuilder(text: stripped, start: token.start, token: token, isSpeech: true)
+                } else {
+                    // Pure-punctuation new-word token: append to previous word's text.
+                    builder?.appendText(stripped)
+                    // If no word is open, drop it (no punctuation-only words).
+                }
+            } else {
+                // Continuation piece (no boundary marker): append to current word.
+                builder?.append(text: stripped, token: token, isSpeech: isSpeech)
+            }
+        }
+
+        // Flush the last word.
+        if let pending = builder {
+            result.append(pending.flush(previousStart: result.last?.start))
+        }
+
+        return result
+    }
+
+    // MARK: - Private helpers
+
+    /// Strip one leading `▁` or whitespace character.
+    private static func stripLeadingBoundary(_ text: String) -> String {
+        if text.hasPrefix("▁") {
+            return String(text.dropFirst())
+        }
+        if let first = text.first, first.isWhitespace {
+            return String(text.dropFirst())
+        }
+        return text
+    }
+
+    /// A string contains at least one Unicode letter or digit.
+    private static func containsLetterOrDigit(_ text: String) -> Bool {
+        text.contains(where: { $0.isLetter || $0.isNumber })
+    }
+}
+
+// MARK: - Word accumulator
+
+private struct WordBuilder {
+    var text: String
+    var start: Double
+    var speechEnd: Double
+    var speechConfidences: [Float]
+
+    init(text: String, start: Double, token: FluidToken, isSpeech: Bool) {
+        self.text = text
+        self.start = start
+        speechEnd = isSpeech ? token.end : token.start
+        speechConfidences = isSpeech ? (token.confidence.map { [$0] } ?? []) : []
+    }
+
+    mutating func append(text piece: String, token: FluidToken, isSpeech: Bool) {
+        text += piece
+        if isSpeech {
+            speechEnd = token.end
+            if let conf = token.confidence { speechConfidences.append(conf) }
+        }
+    }
+
+    /// Append text only (pure punctuation appended to current word, no timing update).
+    mutating func appendText(_ piece: String) {
+        text += piece
+    }
+
+    func flush(previousStart: Double?) -> FluidWord {
+        // Monotonic: start >= previous word's start
+        var adjustedStart = start
+        if let prev = previousStart {
+            adjustedStart = max(adjustedStart, prev)
+        }
+        // end >= start
+        let adjustedEnd = max(speechEnd, adjustedStart)
+
+        let probability: Float
+        if speechConfidences.isEmpty {
+            probability = 1.0
+        } else {
+            let mean = speechConfidences.reduce(0, +) / Float(speechConfidences.count)
+            probability = min(max(mean, 0.01), 1.0)
+        }
+
+        return FluidWord(
+            text: text,
+            start: adjustedStart,
+            end: adjustedEnd,
+            probability: probability
+        )
     }
 }

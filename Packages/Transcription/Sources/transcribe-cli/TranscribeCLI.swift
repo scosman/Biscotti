@@ -59,7 +59,13 @@ struct TranscribeCLI: AsyncParsableCommand {
         let transcriber = Transcriber(backend: .inProcess)
 
         // Download the components the engine needs.
-        let components: Set<ModelComponent> = .required(for: config.engine)
+        // For Fluid, only download .fluid when using the locked model (fluidCurrent).
+        // Other Fluid models download inside FluidSTT (fluid_engine.md §13).
+        let components: Set<ModelComponent> = if config.engine == .fluid {
+            config.method == .fluidCurrent ? [.speakerID, .fluid] : [.speakerID]
+        } else {
+            .required(for: config.engine)
+        }
 
         writer.writeStderr("Downloading models (if needed)...")
         try await transcriber.ensureModelsDownloaded(components) { status in

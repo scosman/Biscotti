@@ -173,6 +173,18 @@ final class LiveMicCaptureEngine: CaptureEngine, @unchecked Sendable { // swiftl
             isCapturing: { self.capturingFlag.load(ordering: .acquiring) }
         )
         let waited = Date().timeIntervalSince(waitStart)
+        // The waits end early when the recorder stops: `AudioRecorder.stop()`
+        // cancels this task and waits for it before it stops the engines. A
+        // rebuild now would disable voice processing while it may still be
+        // reconfiguring (#124), and delay Stop by the rebuild, only for
+        // `stop()` to tear the new graph down.
+        guard Self.mayRebuildAfterWait(
+            isCancelled: Task.isCancelled,
+            isCapturing: capturingFlag.load(ordering: .acquiring)
+        ) else {
+            logger.notice("Mic reconnect: recording is stopping; not rebuilding (waited \(waited, privacy: .public)s)")
+            return
+        }
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             engineQueue.async { [self] in
                 do {
@@ -209,7 +221,9 @@ final class LiveMicCaptureEngine: CaptureEngine, @unchecked Sendable { // swiftl
     /// path has restarted it since `generation`, or the engine is current by
     /// now. Runs on engineQueue.
     private func rebuildUnlessRestarted(since generation: Int, waited: TimeInterval) throws {
-        guard !isTearingDown else { return }
+        // `stop()` clears the flag before its own engineQueue block sets
+        // `isTearingDown`, so check both.
+        guard !isTearingDown, capturingFlag.load(ordering: .acquiring) else { return }
         guard graphGeneration.load(ordering: .acquiring) == generation else {
             logger.notice("Mic reconnect: configuration change already restarted the graph (waited \(waited, privacy: .public)s)")
             return
@@ -338,6 +352,14 @@ final class LiveMicCaptureEngine: CaptureEngine, @unchecked Sendable { // swiftl
             current = await decision()
         }
         return current
+    }
+
+    /// Whether a reconnect may rebuild the graph once its waits are over: not
+    /// when its task was cancelled (the recorder is stopping) or capture has
+    /// stopped. Both waits end early in those cases, so the caller must check
+    /// before it falls through to a rebuild.
+    static func mayRebuildAfterWait(isCancelled: Bool, isCapturing: Bool) -> Bool {
+        !isCancelled && isCapturing
     }
 
     /// Polls until `currentGeneration()` differs from `generation`, `timeout`

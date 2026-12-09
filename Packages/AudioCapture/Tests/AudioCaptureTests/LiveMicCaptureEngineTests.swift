@@ -281,4 +281,40 @@ struct VoiceProcessingSettleWaitTests {
         #expect(!rebuilt)
         #expect(ContinuousClock.now - start < .seconds(1))
     }
+
+    /// `AudioRecorder.stop()` cancels the route-change task and waits for it
+    /// while capture is still on. The cancelled wait must end at once, and
+    /// the reconnect must not fall through to a rebuild: that rebuild would
+    /// disable voice processing while it may still be reconfiguring (#124).
+    @Test("A cancelled reconnect ends its wait and does not rebuild")
+    func cancelledWaitDoesNotRebuild() async {
+        let state = EngineState()
+        let start = ContinuousClock.now
+        let reconnect = Task {
+            await LiveMicCaptureEngine.waitForGraphRebuild(
+                after: 0, timeout: .seconds(5),
+                currentGeneration: { state.generation.load(ordering: .acquiring) },
+                isCapturing: { state.capturing.load(ordering: .acquiring) }
+            )
+            return LiveMicCaptureEngine.mayRebuildAfterWait(
+                isCancelled: Task.isCancelled,
+                isCapturing: state.capturing.load(ordering: .acquiring)
+            )
+        }
+        try? await Task.sleep(for: .milliseconds(100))
+        reconnect.cancel()
+        let mayRebuild = await reconnect.value
+        #expect(!mayRebuild, "A cancelled reconnect would still rebuild the graph")
+        #expect(ContinuousClock.now - start < .seconds(2), "The wait did not end when the task was cancelled")
+    }
+
+    /// A wait that times out while capture continues is the case that must
+    /// still rebuild; a stopped capture must not.
+    @Test("Only an uncancelled reconnect with capture on may rebuild")
+    func mayRebuildOnlyWhileCapturing() {
+        #expect(LiveMicCaptureEngine.mayRebuildAfterWait(isCancelled: false, isCapturing: true))
+        #expect(!LiveMicCaptureEngine.mayRebuildAfterWait(isCancelled: true, isCapturing: true))
+        #expect(!LiveMicCaptureEngine.mayRebuildAfterWait(isCancelled: false, isCapturing: false))
+        #expect(!LiveMicCaptureEngine.mayRebuildAfterWait(isCancelled: true, isCapturing: false))
+    }
 }

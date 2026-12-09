@@ -7,6 +7,10 @@ import Testing
 /// stays within SwiftLint's type-body-length limit.
 extension IntelligenceAITests {
     /// Run a speaker-identification prompt 3 times, return parsed results.
+    ///
+    /// Each run uses its own seed. With the engine's fixed seed and the speaker
+    /// step's low temperature, the 3 runs would give the same output, so
+    /// ">= 2 of 3" would be one try.
     static func runSpeakerID(
         conn: LLMConnection, model: AITestModel, userContent: String
     ) async throws -> [[Int: SpeakerMappingParser.SpeakerMapping]] {
@@ -16,8 +20,10 @@ extension IntelligenceAITests {
         ]
         var results: [[Int: SpeakerMappingParser.SpeakerMapping]] = []
         for run in 1 ... 3 {
+            var options = MeetingAnalyzer.speakerOptions
+            options.seed = UInt64(run)
             let result = try await conn.generate(
-                messages: messages, options: MeetingAnalyzer.speakerOptions
+                messages: messages, options: options
             )
             // Raw output in the test log, for prompt tuning when a case fails.
             print("[IntelligenceAITests] [\(model.name)] run \(run) raw output:\n\(result.rawText)\n---")

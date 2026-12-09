@@ -361,7 +361,8 @@ struct IntelligencePromptsVoiceprintTests {
     func instructionsIncludeVoiceprintGuidance() {
         let instructions = IntelligencePrompts.speakerTaskInstructions
         #expect(instructions.contains("<voiceprint_matches>"))
-        #expect(instructions.contains("Voice evidence and transcript evidence"))
+        #expect(instructions.contains("High confidence match to X"))
+        #expect(instructions.contains("close to more than one known person"))
     }
 
     @Test("inviteeBlock marks current user")

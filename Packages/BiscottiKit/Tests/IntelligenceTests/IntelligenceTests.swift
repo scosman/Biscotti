@@ -452,6 +452,64 @@ struct SpeakerMappingParserTests {
         let result = SpeakerMappingParser.parse(raw)
         #expect(result.isEmpty)
     }
+
+    @Test("index may use the transcript label")
+    func speakerLabelIndex() {
+        let raw = """
+        Speaker 2 | Marcus | marcus@kiln.tech
+        speaker 0 | Steve |
+        Speaker | Nobody |
+        """
+        let result = SpeakerMappingParser.parse(raw)
+        #expect(result.count == 2)
+        #expect(result[2]?.name == "Marcus")
+        #expect(result[2]?.email == "marcus@kiln.tech")
+        #expect(result[0]?.name == "Steve")
+    }
+
+    @Test("parses name-first lines; none means no speaker")
+    func nameFirst() {
+        let raw = """
+        Steve | Speaker 0 | steve@kiln.tech
+        Olivia | none | olivia@kiln.tech
+        Marcus | speaker 2 |
+        Lee | 3
+        """
+        let result = SpeakerMappingParser.parse(raw)
+        #expect(result.count == 3)
+        #expect(result[0] == .init(name: "Steve", email: "steve@kiln.tech"))
+        #expect(result[2] == .init(name: "Marcus", email: nil))
+        #expect(result[3]?.name == "Lee")
+    }
+
+    @Test("a line without an email does not replace one with an email")
+    func duplicateKeepsEmail() {
+        let raw = """
+        Jen | Speaker 0 | jen@kiln.tech
+        Jennifer | Speaker 0 |
+        """
+        let result = SpeakerMappingParser.parse(raw)
+        #expect(result[0] == .init(name: "Jen", email: "jen@kiln.tech"))
+    }
+
+    /// Placeholders E2B writes for speakers it could not identify (issue #143).
+    @Test("placeholder names are skipped")
+    func placeholderNames() {
+        let raw = """
+        0 | Unknown |
+        1 | no clue |
+        2 | (unknown) |
+        3 | Speaker 0 | blank
+        4 | <Full Name> |
+        5 | N/A |
+        6 | Speakerman |
+        7 | Steve | steve@kiln.tech
+        """
+        let result = SpeakerMappingParser.parse(raw)
+        #expect(result.count == 2)
+        #expect(result[6]?.name == "Speakerman")
+        #expect(result[7]?.name == "Steve")
+    }
 }
 
 // MARK: - TranscriptFormatter Tests
@@ -679,23 +737,20 @@ struct IntelligencePromptsTests {
         #expect(result.contains("Speaker 0: Hello"))
         #expect(result.contains("Speaker 1: Hi"))
         #expect(result.contains("</transcript>"))
-        #expect(result.contains("Match diarization speakers"))
-        #expect(result.contains("<speakerIndex> | <Full Name>"))
+        #expect(result.contains("Task: match people to the diarization speakers"))
+        #expect(result.contains("<Name> | Speaker <number> or none | <email-or-blank>"))
     }
 
-    @Test("speakerTaskInstructions opens with the evidence examples, one bullet per line")
-    func speakerTaskInstructionsEvidenceExamples() {
-        let expectedOpening = """
-        Match diarization speakers (Speaker 0, Speaker 1, ...) to real people using evidence from the transcript and the invitee list. For example:
-         - "Hi Jeff" in 2 person conversation implies other person is Jeff
-         - "Hi I'm Jeff" implies speaker is Jeff
-         - "Thanks for that Jeff" implies prior speaker is Jeff
-         - Other contextual clues
-        Prefer matching to an invitee so we capture their email. If a speaker cannot be confidently identified, omit them.
-
-        If a <voiceprint_matches> section is provided
+    @Test("speakerTaskInstructions lists the name rules, one bullet per line")
+    func speakerTaskInstructionsNameRules() {
+        let expectedRules = """
+        How to find who a name belongs to:
+        - "I'm Jeff" or "This is Jeff": the speaker who says it is Jeff.
+        - "Thanks, Jeff" or "Thanks for that, Jeff": Jeff is the previous speaker.
+        - "Hi Jeff" or "Jeff, can you...": Jeff is the person being spoken to. In a 2-person conversation, that is the other speaker.
+        - The speaker who says a name is NOT that person, except in "I'm Jeff".
         """
-        #expect(IntelligencePrompts.speakerTaskInstructions.hasPrefix(expectedOpening))
+        #expect(IntelligencePrompts.speakerTaskInstructions.contains(expectedRules))
     }
 
     @Test("summaryOnlyFirstUser includes named transcript and summary task")
@@ -712,7 +767,7 @@ struct IntelligencePromptsTests {
         #expect(result.contains("Alice: Hello"))
         #expect(result.contains("</transcript>"))
         #expect(result.contains("## Action Items"))
-        #expect(!result.contains("Match diarization"))
+        #expect(!result.contains("match people to the diarization speakers"))
     }
 
     @Test("summaryFollowUpUser is the summary instructions")
@@ -1368,7 +1423,7 @@ struct IntelligencePromptsTitleTests {
         #expect(result.contains("</transcript>"))
         #expect(result.lowercased().contains("title"))
         // Should NOT contain speaker-ID or summary instructions
-        #expect(!result.contains("Match diarization"))
+        #expect(!result.contains("match people to the diarization speakers"))
         #expect(!result.contains("## Action Items"))
     }
 }
@@ -2320,7 +2375,7 @@ struct IntelligenceVoiceprintIntegrationTests {
         #expect(sentUserContent.contains("<meeting_details>"))
         #expect(sentUserContent.contains("<voiceprint_matches>"))
         #expect(sentUserContent.contains("<transcript>"))
-        #expect(sentUserContent.contains("Match diarization speakers"))
+        #expect(sentUserContent.contains("Task: match people to the diarization speakers"))
 
         // Verify ordering: voiceprint block before transcript
         let vpRange = sentUserContent.range(of: "<voiceprint_matches>")
@@ -2356,7 +2411,7 @@ struct IntelligenceVoiceprintIntegrationTests {
 
         // But the rest of the prompt is intact
         #expect(userContent.contains("<transcript>"))
-        #expect(userContent.contains("Match diarization speakers"))
+        #expect(userContent.contains("Task: match people to the diarization speakers"))
 
         // Run completed successfully
         #expect(fixture.intel.jobs[meetingID] == .completed)

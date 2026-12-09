@@ -168,7 +168,7 @@ struct AudioActivityMonitorTests {
         // The stream must not end, or calls go undetected until relaunch.
         let fake = FakeProcessActivitySource()
         fake.setProcesses([makeProcess(id: 1)])
-        let monitor = AudioActivityMonitor(source: fake, pollInterval: .seconds(60), retryDelay: .milliseconds(50))
+        let monitor = AudioActivityMonitor(source: fake, retryDelay: .milliseconds(50))
         let stream = await monitor.activityStream()
         var iterator = stream.makeAsyncIterator()
         try await fake.waitUntilReady()
@@ -184,21 +184,21 @@ struct AudioActivityMonitorTests {
         #expect(snapshot == calling)
     }
 
-    @Test("a change with no notification is still picked up by the timer")
-    func pollingCatchesMissedChanges() async throws {
-        let fake = FakeProcessActivitySource()
-        fake.setProcesses([makeProcess(id: 1)])
-        let monitor = AudioActivityMonitor(source: fake, pollInterval: .milliseconds(50), retryDelay: .seconds(60))
-        let stream = await monitor.activityStream()
-        var iterator = stream.makeAsyncIterator()
-        try await fake.waitUntilReady()
-        _ = try await nextValue(from: &iterator)
-
-        // Teams starts using the mic, but no notification arrives.
-        let calling = [makeProcess(id: 1), makeProcess(id: 2, bundleID: "com.microsoft.teams2", isRunningInput: true)]
-        fake.setProcesses(calling)
-
-        let snapshot = try await nextValue(from: &iterator)
-        #expect(snapshot == calling)
+    @Test("retries back off while registration fails and start over once it works")
+    func retryBackoff() {
+        let first = Duration.seconds(15)
+        let maximum = Duration.seconds(600)
+        func next(_ previous: Duration, delivered: Bool = false) -> Duration {
+            AudioActivityMonitor.nextRetryDelay(after: previous, delivered: delivered, first: first, maximum: maximum)
+        }
+        // First failure waits 15 s; each further failure doubles the wait.
+        #expect(next(.zero) == .seconds(15))
+        #expect(next(.seconds(15)) == .seconds(30))
+        #expect(next(.seconds(30)) == .seconds(60))
+        // Capped at 10 minutes.
+        #expect(next(.seconds(480)) == .seconds(600))
+        #expect(next(.seconds(600)) == .seconds(600))
+        // A registration that worked starts over.
+        #expect(next(.seconds(600), delivered: true) == .seconds(15))
     }
 }

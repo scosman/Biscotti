@@ -198,8 +198,23 @@ enum CoreAudioHelpers {
         queue: DispatchQueue,
         handler: @escaping @Sendable () -> Void
     ) -> ProcessListListener? {
+        addSystemListener(kAudioHardwarePropertyProcessObjectList, queue: queue, handler: handler)
+    }
+
+    /// Removes a previously-registered process list listener.
+    static func removeProcessListListener(_ listener: ProcessListListener) {
+        removeSystemListener(kAudioHardwarePropertyProcessObjectList, listener)
+    }
+
+    /// Registers a listener for a property of the system audio object
+    /// (e.g. `kAudioHardwarePropertyServiceRestarted`). Returns nil on failure.
+    static func addSystemListener(
+        _ selector: AudioObjectPropertySelector,
+        queue: DispatchQueue,
+        handler: @escaping @Sendable () -> Void
+    ) -> ProcessListListener? {
         var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyProcessObjectList,
+            mSelector: selector,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
@@ -213,10 +228,10 @@ enum CoreAudioHelpers {
         return ProcessListListener(block: block, queue: queue)
     }
 
-    /// Removes a previously-registered process list listener.
-    static func removeProcessListListener(_ listener: ProcessListListener) {
+    /// Removes a listener added with `addSystemListener`.
+    static func removeSystemListener(_ selector: AudioObjectPropertySelector, _ listener: ProcessListListener) {
         var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyProcessObjectList,
+            mSelector: selector,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )

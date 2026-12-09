@@ -22,14 +22,13 @@ public actor AudioActivityMonitor {
 
     private var continuations: [UUID: AsyncStream<[AudioProcess]>.Continuation] = [:]
     private var monitoringTask: Task<Void, Never>?
-    private var pollTask: Task<Void, Never>?
     private var lastSnapshot: [AudioProcess] = []
 
-    /// How often the process list is re-read regardless of
-    /// Core Audio's notifications, and how long to wait before registering
-    /// them again after they failed or stopped.
-    private let pollInterval: Duration
+    /// How long to wait before registering Core Audio's notifications again
+    /// after they failed or stopped. Doubles after each registration that
+    /// fails, up to `maxRetryDelay`; a registration that works resets it.
     private let retryDelay: Duration
+    private let maxRetryDelay: Duration
 
     // MARK: - Init
 
@@ -39,20 +38,19 @@ public actor AudioActivityMonitor {
     /// wires the real Core Audio implementation.
     public init(
         source: some ProcessActivitySource,
-        pollInterval: Duration = .seconds(5),
-        retryDelay: Duration = .seconds(10)
+        retryDelay: Duration = .seconds(15),
+        maxRetryDelay: Duration = .seconds(600)
     ) {
         self.source = source
-        self.pollInterval = pollInterval
         self.retryDelay = retryDelay
+        self.maxRetryDelay = maxRetryDelay
     }
 
-    /// Stops the notification and timer loops when the monitor goes away;
-    /// cancelling ends the notification stream, which removes its
-    /// listeners without waiting for another event.
+    /// Stops the notification loop when the monitor goes away; cancelling
+    /// ends the notification stream, which removes its listeners without
+    /// waiting for another event.
     deinit {
         monitoringTask?.cancel()
-        pollTask?.cancel()
     }
 
     // MARK: - Public API
@@ -87,35 +85,41 @@ public actor AudioActivityMonitor {
 
     // MARK: - Internal
 
-    /// Core Audio's notifications are the fast path, but they can stop for
-    /// good: registering them fails when the app starts before coreaudiod is
-    /// ready (launch at login, right after boot), and a coreaudiod restart
-    /// drops them. Either way no meeting was detected until the app was
-    /// relaunched. So the notifications are registered again whenever their
-    /// stream ends, and the process list is also re-read on a timer;
-    /// unchanged snapshots are not emitted.
+    /// Core Audio's notifications can stop for good: registering
+    /// them fails when the app starts before coreaudiod is ready (launch at
+    /// login, right after boot), and a coreaudiod restart drops them (the
+    /// source then ends its stream). Either way no meeting was detected until
+    /// the app was relaunched. So whenever the stream ends, the notifications
+    /// are registered again after `retryDelay`, backing off while they keep
+    /// failing. There is no polling: if coreaudiod stays down, detection waits.
     private func startMonitoring() {
         let source = source
-        let retryDelay = retryDelay
+        let first = retryDelay
+        let maximum = maxRetryDelay
         monitoringTask = Task { [weak self] in
+            var delay = first
             while !Task.isCancelled {
+                var delivered = false
                 for await _ in source.processChanges() {
                     guard !Task.isCancelled, let self else { return }
+                    delivered = true
                     await handleChange()
                 }
                 guard !Task.isCancelled, self != nil else { return }
-                logger.error("Audio process notifications stopped; registering them again")
-                try? await Task.sleep(for: retryDelay)
+                delay = Self.nextRetryDelay(after: delay, delivered: delivered, first: first, maximum: maximum)
+                logger.error("Audio process notifications stopped; registering them again in \(delay, privacy: .public)")
+                try? await Task.sleep(for: delay)
             }
         }
-        let pollInterval = pollInterval
-        pollTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: pollInterval)
-                guard !Task.isCancelled, let self else { return }
-                await handleChange()
-            }
-        }
+    }
+
+    /// The wait before the next registration. A registration that delivered
+    /// anything worked, so the wait starts over; one that ended without
+    /// delivering anything failed, so the wait doubles (up to `maximum`).
+    /// The first retry waits `first`.
+    static func nextRetryDelay(after previous: Duration, delivered: Bool, first: Duration, maximum: Duration) -> Duration {
+        guard !delivered, previous >= first else { return first }
+        return min(previous * 2, maximum)
     }
 
     private func handleChange() {
@@ -132,8 +136,6 @@ public actor AudioActivityMonitor {
         if continuations.isEmpty {
             monitoringTask?.cancel()
             monitoringTask = nil
-            pollTask?.cancel()
-            pollTask = nil
         }
     }
 }

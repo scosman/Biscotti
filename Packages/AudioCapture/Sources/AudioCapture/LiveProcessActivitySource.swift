@@ -52,6 +52,15 @@ final class LiveProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
                 return
             }
 
+            // A coreaudiod restart drops every listener registered here.
+            // Ending the stream lets the monitor register them again.
+            let restartListener = CoreAudioHelpers.addSystemListener(
+                kAudioHardwarePropertyServiceRestarted, queue: listenerQueue
+            ) {
+                logger.notice("coreaudiod restarted — ending the stream so listeners are registered again")
+                continuation.finish()
+            }
+
             // Initial reconcile to register per-process listeners for existing processes.
             listenerQueue.async {
                 reconcile()
@@ -68,6 +77,9 @@ final class LiveProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
                     listeners.removeAll()
                 }
                 CoreAudioHelpers.removeProcessListListener(systemListener)
+                if let restartListener {
+                    CoreAudioHelpers.removeSystemListener(kAudioHardwarePropertyServiceRestarted, restartListener)
+                }
             }
         }
     }

@@ -1,0 +1,131 @@
+import ArgumentParser
+import Foundation
+import STTLabHome
+
+struct FluidCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "fluid",
+        abstract: "Run Fluid transcription models",
+        subcommands: [
+            FluidRunCommand.self,
+            FluidLoadCommand.self,
+            NemotronProbeCommand.self
+        ],
+        defaultSubcommand: FluidRunCommand.self
+    )
+}
+
+// MARK: - fluid run
+
+struct FluidRunCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "run",
+        abstract: "Run a Fluid model on confirmed meetings"
+    )
+
+    @OptionGroup var workspaceOpt: WorkspaceOption
+
+    @Option(name: .long, help: "Fluid method id (e.g. parakeet-ultra-v1)")
+    var method: String
+
+    @Option(
+        name: .long,
+        help: "Override melChunkContext: on or off (default: model default)"
+    )
+    var melChunkContext: String?
+
+    @Option(name: .long, help: "Process only these meeting IDs (e.g. m01 m03)")
+    var meeting: [String] = []
+
+    @Flag(name: .long, help: "Re-run meetings that already have completed output")
+    var force: Bool = false
+
+    func run() async throws {
+        let mcc: Bool? = try parseMelChunkContext(melChunkContext)
+        let ws = workspaceOpt.workspaceURL
+        let log = workspaceOpt.openLog(command: "fluid-run")
+        let (_, failed, _) = try await FluidRunner.run(
+            workspace: ws,
+            methodID: method,
+            melChunkContext: mcc,
+            meetingFilter: meeting,
+            force: force,
+            log: log
+        )
+        if failed > 0 {
+            throw ExitCode(1)
+        }
+    }
+}
+
+// MARK: - fluid load
+
+struct FluidLoadCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "load",
+        abstract: "Load a Fluid model once and measure load time"
+    )
+
+    @OptionGroup var workspaceOpt: WorkspaceOption
+
+    @Option(name: .long, help: "Fluid method id (e.g. parakeet-ultra-v1)")
+    var method: String
+
+    func run() async throws {
+        let ws = workspaceOpt.workspaceURL
+        let log = workspaceOpt.openLog(command: "fluid-load")
+        try await FluidLoadProbe.run(
+            workspace: ws, methodID: method, log: log
+        )
+    }
+}
+
+// MARK: - fluid nemotron-probe
+
+struct NemotronProbeCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "nemotron-probe",
+        abstract: "Run FluidAudioCLI (Nemotron Unified) on confirmed meetings"
+    )
+
+    @OptionGroup var workspaceOpt: WorkspaceOption
+
+    @Option(name: .long, help: "Path to the fluidaudiocli binary")
+    var cli: String
+
+    @Option(name: .long, help: "Process only these meeting IDs (e.g. m01 m03)")
+    var meeting: [String] = []
+
+    @Flag(name: .long, help: "Re-run meetings that already have completed output")
+    var force: Bool = false
+
+    func run() async throws {
+        let ws = workspaceOpt.workspaceURL
+        let log = workspaceOpt.openLog(command: "nemotron-probe")
+        let (_, failed, _) = try await NemotronProbe.run(
+            workspace: ws,
+            cliPath: cli,
+            meetingFilter: meeting,
+            force: force,
+            log: log
+        )
+        if failed > 0 {
+            throw ExitCode(1)
+        }
+    }
+}
+
+// MARK: - Helpers
+
+/// Parse the `--mel-chunk-context` string option into an optional Bool.
+private func parseMelChunkContext(_ value: String?) throws -> Bool? {
+    guard let value else { return nil }
+    switch value.lowercased() {
+    case "on", "true", "1": return true
+    case "off", "false", "0": return false
+    default:
+        throw ValidationError(
+            "Invalid --mel-chunk-context value '\(value)'. Use 'on' or 'off'."
+        )
+    }
+}

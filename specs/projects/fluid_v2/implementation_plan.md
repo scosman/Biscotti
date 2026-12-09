@@ -26,7 +26,7 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
   - Unit tests and `FluidAIModelTests` (`fluid_engine.md` §4–9, §13–14).
 
 ### Stage 2: Test harness and Parakeet runs
-- [ ] **Phase 3: STTLab Fluid tooling.**
+- [x] **Phase 3: STTLab Fluid tooling.**
   - `sttlab fluid` and `fluid-load`.
   - Analysis challenger slot and the judge-file rename, plus `merge_decisions.py --from`.
   - `--segment-params`.

@@ -43,6 +43,26 @@ public struct FluidModel: Sendable, Equatable, Identifiable {
     let melChunkContext: Bool?
 }
 
+public extension FluidModel {
+    /// Return a copy with the `melChunkContext` override changed.
+    /// Used by STTLab for the Ultra A/B test (architecture §8.2).
+    @_spi(STTLab)
+    func with(melChunkContext override: Bool?) -> FluidModel {
+        FluidModel(
+            id: id,
+            family: family,
+            repo: repo,
+            folderName: folderName,
+            revision: revision,
+            estimatedDownloadBytes: estimatedDownloadBytes,
+            languages: languages,
+            asrVersion: asrVersion,
+            encoderPrecision: encoderPrecision,
+            melChunkContext: override
+        )
+    }
+}
+
 /// The catalog of Fluid models known to Biscotti. Every production Fluid method
 /// id resolves through this catalog.
 public enum FluidModelCatalog {

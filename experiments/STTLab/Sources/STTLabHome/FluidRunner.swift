@@ -1,0 +1,184 @@
+import Foundation
+import STTLabCore
+@_spi(STTLab) import Transcription
+import WhisperKit
+
+/// Runs Fluid transcription on each meeting's merged WAV, saving results to
+/// `home/fluid/<runTag>/<mid>.json`. Each meeting is a standalone load-decode-unload cycle.
+public enum FluidRunner {
+    /// Run a Fluid model on each meeting in the bundle.
+    ///
+    /// - Parameters:
+    ///   - workspace: The workspace directory URL.
+    ///   - methodID: The Fluid method id (e.g. "parakeet-ultra-v1").
+    ///   - melChunkContext: Override for the model's `melChunkContext` flag (nil = default).
+    ///   - meetingFilter: If non-empty, only process these meeting IDs.
+    ///   - force: Re-run meetings that already have a completed output.
+    ///   - log: Logger for status output.
+    /// - Returns: Count of (completed, failed, skipped) meetings.
+    @discardableResult
+    public static func run(
+        workspace: URL,
+        methodID: String,
+        melChunkContext: Bool? = nil,
+        meetingFilter: [String] = [],
+        force: Bool = false,
+        log: RunLog
+    ) async throws -> (completed: Int, failed: Int, skipped: Int) {
+        _ = try ConsentGate.require(workspace: workspace)
+        let bundleDir = workspace.appendingPathComponent("bundle")
+        let bundle = try BundleLoader.load(from: bundleDir)
+
+        // Resolve model from catalog.
+        guard var model = FluidModelCatalog.model(forMethodID: methodID) else {
+            throw FluidRunnerError.unknownMethod(methodID)
+        }
+
+        // Apply melChunkContext override.
+        if let mcc = melChunkContext {
+            model = model.with(melChunkContext: mcc)
+        }
+
+        let runTag = Self.runTag(methodID: methodID, melChunkContext: melChunkContext)
+        let outputDir = workspace.appendingPathComponent("home/fluid/\(runTag)")
+
+        let machine = MachineInfo.current()
+        let settings: [String: String] = [
+            "method": model.id,
+            "fluidAudioVersion": "0.18.6",
+            "melChunkContext": melChunkContext.map { String($0) } ?? "default"
+        ]
+
+        var completed = 0
+        var failed = 0
+        var skipped = 0
+
+        let meetingsToProcess = filterMeetings(
+            bundle.manifest.meetings, filter: meetingFilter
+        )
+
+        log.log("Fluid run: method=\(model.id), runTag=\(runTag), "
+            + "\(meetingsToProcess.count) meeting(s)")
+
+        for mid in meetingsToProcess {
+            let outputURL = outputDir.appendingPathComponent("\(mid).json")
+
+            // Skip if already completed (unless force).
+            if !force, FileManager.default.fileExists(atPath: outputURL.path) {
+                let existing: FluidRunOutput? = try? JSONFiles.read(from: outputURL)
+                if existing?.status == .completed {
+                    log.log("\(mid): fluid already completed (skip)")
+                    skipped += 1
+                    continue
+                }
+            }
+
+            log.log("\(mid): running fluid (\(model.id))...")
+
+            do {
+                let meta = bundle.metas.first { $0.meetingID == mid }!
+                let wavURL = bundleDir
+                    .appendingPathComponent("meetings/\(mid)/\(meta.audioFile)")
+                let samples = try AudioProcessor.loadAudioAsFloatArray(fromPath: wavURL.path)
+                let audioDuration = Double(samples.count) / meta.sampleRate
+
+                let sampler = MemorySampler(interval: 0.5, watchSystemProcesses: false)
+                await sampler.start()
+
+                let transcript = try await FluidSTT.transcribe(
+                    samples: samples,
+                    model: model,
+                    status: { msg in log.log("  \(mid): \(msg)") }
+                )
+
+                let memory = await sampler.stop()
+
+                let snapshot = FluidTranscriptSnapshot(
+                    tokens: transcript.tokens.map {
+                        FluidTokenSnapshot(
+                            text: $0.text, start: $0.start,
+                            end: $0.end, confidence: $0.confidence
+                        )
+                    },
+                    words: transcript.words.map {
+                        FluidWordSnapshot(
+                            text: $0.text, start: $0.start,
+                            end: $0.end, probability: $0.probability
+                        )
+                    },
+                    language: transcript.language,
+                    languageConfidence: transcript.languageConfidence,
+                    loadSeconds: transcript.loadSeconds,
+                    decodeSeconds: transcript.decodeSeconds
+                )
+
+                let output = FluidRunOutput(
+                    meetingID: mid,
+                    status: .completed,
+                    runTag: runTag,
+                    methodID: model.id,
+                    modelRevision: model.revision,
+                    fluidAudioVersion: "0.18.6",
+                    settings: settings,
+                    machine: machine,
+                    loadSeconds: transcript.loadSeconds,
+                    decodeSeconds: transcript.decodeSeconds,
+                    audioDurationSeconds: audioDuration,
+                    memory: memory,
+                    transcript: snapshot
+                )
+                try JSONFiles.write(output, to: outputURL)
+
+                let rtf = transcript.decodeSeconds > 0
+                    ? audioDuration / transcript.decodeSeconds : 0
+                log.log("\(mid): done (\(String(format: "%.1f", transcript.decodeSeconds))s, "
+                    + "RTF \(String(format: "%.2f", rtf)))")
+                completed += 1
+
+            } catch {
+                let output = FluidRunOutput(
+                    meetingID: mid,
+                    status: .failed,
+                    runTag: runTag,
+                    methodID: model.id,
+                    modelRevision: model.revision,
+                    fluidAudioVersion: "0.18.6",
+                    settings: settings,
+                    machine: machine,
+                    audioDurationSeconds: 0,
+                    error: ErrorInfo(error)
+                )
+                try? JSONFiles.write(output, to: outputURL)
+                log.log("\(mid): FAILED — \(error)")
+                failed += 1
+            }
+        }
+
+        log.log("Fluid: \(completed) completed, \(failed) failed, \(skipped) skipped")
+        return (completed, failed, skipped)
+    }
+
+    // MARK: - Run tag
+
+    /// Build the run tag from method id and optional melChunkContext override.
+    static func runTag(methodID: String, melChunkContext: Bool?) -> String {
+        switch melChunkContext {
+        case .some(true): return "\(methodID)+mcc-on"
+        case .some(false): return "\(methodID)+mcc-off"
+        case .none: return methodID
+        }
+    }
+}
+
+/// Errors specific to FluidRunner.
+public enum FluidRunnerError: Error, CustomStringConvertible {
+    case unknownMethod(String)
+
+    public var description: String {
+        switch self {
+        case .unknownMethod(let id):
+            return "Unknown Fluid method: \(id). Available: "
+                + FluidModelCatalog.all.map(\.id).joined(separator: ", ")
+        }
+    }
+}

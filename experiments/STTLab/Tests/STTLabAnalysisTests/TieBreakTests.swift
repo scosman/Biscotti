@@ -28,8 +28,8 @@ struct TieBreakTests {
         let rWords = makeWords(["the", "cat", "sat"])
 
         let (regions, counts) = TieBreak.analyze(
-            appleTokens: aTokens, whisperTokens: wTokens, refTokens: rTokens,
-            appleWords: aWords, whisperWords: wWords, refWords: rWords
+            challengerTokens: aTokens, whisperTokens: wTokens, refTokens: rTokens,
+            challengerWords: aWords, whisperWords: wWords, refWords: rWords
         )
 
         #expect(regions.count == 1)
@@ -47,8 +47,8 @@ struct TieBreakTests {
         let rWords = makeWords(["the", "cat", "sat"])
 
         let (regions, _) = TieBreak.analyze(
-            appleTokens: aTokens, whisperTokens: wTokens, refTokens: rTokens,
-            appleWords: aWords, whisperWords: wWords, refWords: rWords
+            challengerTokens: aTokens, whisperTokens: wTokens, refTokens: rTokens,
+            challengerWords: aWords, whisperWords: wWords, refWords: rWords
         )
 
         #expect(regions.count == 1)
@@ -65,8 +65,8 @@ struct TieBreakTests {
         let rWords = makeWords(["the", "fish", "sat"])
 
         let (regions, _) = TieBreak.analyze(
-            appleTokens: aTokens, whisperTokens: wTokens, refTokens: rTokens,
-            appleWords: aWords, whisperWords: wWords, refWords: rWords
+            challengerTokens: aTokens, whisperTokens: wTokens, refTokens: rTokens,
+            challengerWords: aWords, whisperWords: wWords, refWords: rWords
         )
 
         #expect(regions.count == 1)
@@ -80,8 +80,8 @@ struct TieBreakTests {
         let words = makeWords(["hello", "world"])
 
         let (regions, _) = TieBreak.analyze(
-            appleTokens: tokens, whisperTokens: tokens, refTokens: tokens,
-            appleWords: words, whisperWords: words, refWords: words
+            challengerTokens: tokens, whisperTokens: tokens, refTokens: tokens,
+            challengerWords: words, whisperWords: words, refWords: words
         )
 
         #expect(regions.isEmpty)
@@ -98,8 +98,8 @@ struct TieBreakTests {
         let rWords = makeWords(["a", "x", "y", "z", "b"])
 
         let (regions, counts) = TieBreak.analyze(
-            appleTokens: aTokens, whisperTokens: wTokens, refTokens: rTokens,
-            appleWords: aWords, whisperWords: wWords, refWords: rWords
+            challengerTokens: aTokens, whisperTokens: wTokens, refTokens: rTokens,
+            challengerWords: aWords, whisperWords: wWords, refWords: rWords
         )
 
         #expect(regions.count == 1)
@@ -120,8 +120,8 @@ struct TieBreakTests {
         let rWords = makeWords(["a", "x", "c", "y", "e"])
 
         let (regions, _) = TieBreak.analyze(
-            appleTokens: aTokens, whisperTokens: wTokens, refTokens: rTokens,
-            appleWords: aWords, whisperWords: wWords, refWords: rWords
+            challengerTokens: aTokens, whisperTokens: wTokens, refTokens: rTokens,
+            challengerWords: aWords, whisperWords: wWords, refWords: rWords
         )
 
         // Should be one merged region (spanning the x/p and y/q disagreements with c in between).

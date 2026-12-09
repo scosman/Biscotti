@@ -10,6 +10,7 @@ public enum SchemaVersions {
     public static let reference = 1
     public static let selection = 1
     public static let runFile = 1
+    public static let fluid = 1
 }
 
 /// Tool version string embedded in manifests and outputs.

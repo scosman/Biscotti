@@ -63,4 +63,20 @@ public struct FluidTranscript: Sendable, Codable {
 
     /// Time spent decoding, in seconds.
     public var decodeSeconds: Double
+
+    public init(
+        tokens: [FluidToken],
+        words: [FluidWord],
+        language: String,
+        languageConfidence: Double?,
+        loadSeconds: Double,
+        decodeSeconds: Double
+    ) {
+        self.tokens = tokens
+        self.words = words
+        self.language = language
+        self.languageConfidence = languageConfidence
+        self.loadSeconds = loadSeconds
+        self.decodeSeconds = decodeSeconds
+    }
 }

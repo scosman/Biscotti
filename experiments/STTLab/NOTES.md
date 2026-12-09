@@ -181,6 +181,57 @@ When the experiment is done:
 
 ---
 
+## Fluid Models
+
+Run Fluid models through the production `Packages/Transcription` engine on the
+existing run 1 workspace. All commands use `--workspace ~/STTLabData/run1`.
+
+**Stage 2 (Parakeet + Nemotron probe)**
+
+```bash
+export WS=~/STTLabData/run1
+
+# 1. Cold and warm load times for Ultra.
+swift run -c release --package-path experiments/STTLab sttlab fluid load --workspace "$WS" --method parakeet-ultra-v1
+swift run -c release --package-path experiments/STTLab sttlab fluid load --workspace "$WS" --method parakeet-ultra-v1
+
+# 2. Run Ultra (default melChunkContext).
+swift run -c release --package-path experiments/STTLab sttlab fluid run --workspace "$WS" --method parakeet-ultra-v1
+
+# 3. Ultra A/B: melChunkContext on.
+swift run -c release --package-path experiments/STTLab sttlab fluid run --workspace "$WS" --method parakeet-ultra-v1 --mel-chunk-context on
+
+# 4. Cold load + run for v3.
+swift run -c release --package-path experiments/STTLab sttlab fluid load --workspace "$WS" --method parakeet-v3-v1
+swift run -c release --package-path experiments/STTLab sttlab fluid run --workspace "$WS" --method parakeet-v3-v1
+
+# 5. Build FluidAudioCLI and run the Nemotron probe.
+experiments/STTLab/scripts/build_fluidaudiocli.sh
+swift run -c release --package-path experiments/STTLab sttlab fluid nemotron-probe --workspace "$WS" \
+    --cli "$(swift build -c release --package-path experiments/STTLab/build/FluidAudio --show-bin-path)/fluidaudiocli"
+
+# 6. Analyze each run.
+for tag in parakeet-ultra-v1 parakeet-ultra-v1+mcc-on parakeet-v3-v1 nemotron-probe; do
+    swift run -c release --package-path experiments/STTLab sttlab analyze prep \
+        --workspace "$WS" --challenger "fluid:$tag" --analysis-dir "$WS/analysis-$tag"
+done
+
+# 7. Judge (split, run LLM agents, merge — reuse with --from).
+# See scripts/judge/ for the workflow.
+
+# 8. Final analysis.
+for tag in parakeet-ultra-v1 parakeet-ultra-v1+mcc-on parakeet-v3-v1 nemotron-probe; do
+    swift run -c release --package-path experiments/STTLab sttlab analyze final \
+        --workspace "$WS" --challenger "fluid:$tag" --analysis-dir "$WS/analysis-$tag"
+done
+```
+
+**Stage 3** (after Cohere FluidAudio release): same pattern for `cohere-nano-v1`.
+
+**Stage 4:** write up `specs/projects/fluid_v2/results/overview.md` and lock.
+
+---
+
 ## Findings
 
 Run 1 (2026-10-23, 16 meetings, 13.4 h): see

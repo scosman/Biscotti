@@ -290,8 +290,8 @@ struct AnalyzePipelineTests {
         #expect(report.meetings.count == 2)
 
         // Both meetings have Apple completed.
-        #expect(report.meetings[0].appleStatus == "completed")
-        #expect(report.meetings[1].appleStatus == "completed")
+        #expect(report.meetings[0].challengerStatus == "completed")
+        #expect(report.meetings[1].challengerStatus == "completed")
 
         // m01 has all three engines, m02 has Whisper failed.
         #expect(report.meetings[0].whisperStatus == "completed")
@@ -302,43 +302,43 @@ struct AnalyzePipelineTests {
         // WER: both meetings have A-R (both have Apple + Reference).
         let m01 = report.meetings[0]
         let m02 = report.meetings[1]
-        #expect(m01.werAppleVsRef != nil)
-        #expect(m02.werAppleVsRef != nil)
+        #expect(m01.werChallengerVsRef != nil)
+        #expect(m02.werChallengerVsRef != nil)
         // m01 also has W-R, m02 does not (Whisper failed).
         #expect(m01.werWhisperVsRef != nil)
         #expect(m02.werWhisperVsRef == nil)
 
         // Pooled WER.
-        #expect(report.pooledWerAppleVsRef != nil)
+        #expect(report.pooledWerChallengerVsRef != nil)
         #expect(report.pooledWerWhisperVsRef != nil)  // from m01 only
 
         // Overall timing A-W populated (from m01).
-        #expect(report.overallTimingAW != nil)
-        #expect(report.overallTimingAW!.startStats.pairs > 0)
+        #expect(report.overallTimingCW != nil)
+        #expect(report.overallTimingCW!.startStats.pairs > 0)
 
         // Overall timing A-R populated.
-        #expect(report.overallTimingAR != nil)
-        #expect(report.overallTimingAR!.startStats.pairs > 0)
+        #expect(report.overallTimingCR != nil)
+        #expect(report.overallTimingCR!.startStats.pairs > 0)
 
         // Overall timing W-R populated (from m01).
         #expect(report.overallTimingWR != nil)
         #expect(report.overallTimingWR!.startStats.pairs > 0)
 
         // Speaker agreement A-W populated (from m01).
-        #expect(report.overallSpeakerAgreementAW != nil)
-        #expect(m01.speakerAgreementAW != nil)
+        #expect(report.overallSpeakerAgreementCW != nil)
+        #expect(m01.speakerAgreementCW != nil)
 
         // Speaker agreement A-R populated.
-        #expect(report.overallSpeakerAgreementAR != nil)
-        #expect(m01.speakerAgreementAR != nil)
+        #expect(report.overallSpeakerAgreementCR != nil)
+        #expect(m01.speakerAgreementCR != nil)
 
         // Speaker agreement W-R populated (from m01).
         #expect(report.overallSpeakerAgreementWR != nil)
         #expect(m01.speakerAgreementWR != nil)
 
         // Overall speaker agreement has no stale coverage.
-        #expect(report.overallSpeakerAgreementAW?.coverageA == nil)
-        #expect(report.overallSpeakerAgreementAW?.coverageB == nil)
+        #expect(report.overallSpeakerAgreementCW?.coverageA == nil)
+        #expect(report.overallSpeakerAgreementCW?.coverageB == nil)
 
         // Errors list contains the Whisper failure.
         #expect(!report.errors.isEmpty)
@@ -349,21 +349,21 @@ struct AnalyzePipelineTests {
         #expect(report.runnerMachine?.chip == "M4 Pro")
 
         // Memory populated on meetings.
-        #expect(m01.appleMemory != nil)
+        #expect(m01.challengerMemory != nil)
         #expect(m01.whisperMemory != nil)
         #expect(m01.diarizationMemory != nil)
 
         // Per-meeting timing A-W populated for m01.
-        #expect(m01.timingAppleVsWhisper != nil)
-        #expect(m01.timingAppleVsWhisper!.startStats.medianAbs != nil)
+        #expect(m01.timingChallengerVsWhisper != nil)
+        #expect(m01.timingChallengerVsWhisper!.startStats.medianAbs != nil)
 
         // Alignments cached for both meetings.
         #expect(result.alignments["m01"] != nil)
-        #expect(result.alignments["m01"]?.appleAligned != nil)
+        #expect(result.alignments["m01"]?.challengerAligned != nil)
         #expect(result.alignments["m01"]?.whisperAligned != nil)
         #expect(result.alignments["m01"]?.referenceAligned != nil)
         #expect(result.alignments["m02"] != nil)
-        #expect(result.alignments["m02"]?.appleAligned != nil)
+        #expect(result.alignments["m02"]?.challengerAligned != nil)
         // m02 Whisper failed, so no whisper alignment.
         #expect(result.alignments["m02"]?.whisperAligned == nil)
     }
@@ -403,13 +403,13 @@ struct AnalyzePipelineTests {
         #expect(md.contains("### Memory"))
 
         // Timing sections should show real data, not n/a.
-        #expect(md.contains("### Apple vs Whisper"))
-        #expect(md.contains("### Apple vs Reference"))
+        #expect(md.contains("### Challenger vs Whisper"))
+        #expect(md.contains("### Challenger vs Reference"))
         #expect(md.contains("### Whisper vs Reference"))
 
         // Speaker agreement sections rendered.
-        #expect(md.contains("### Apple vs Whisper Agreement"))
-        #expect(md.contains("### Apple vs Reference Agreement"))
+        #expect(md.contains("### Challenger vs Whisper Agreement"))
+        #expect(md.contains("### Challenger vs Reference Agreement"))
         #expect(md.contains("### Whisper vs Reference Agreement"))
 
         // Memory table has data.
@@ -418,7 +418,7 @@ struct AnalyzePipelineTests {
 
         // Per-meeting table has Speakers and Median |ΔStart| columns.
         #expect(md.contains("| Speakers |"))
-        #expect(md.contains("| Median |ΔStart| A-W |"))
+        #expect(md.contains("| Median |ΔStart| C-W |"))
 
         // Summary table has LLM wins and timing vs ref rows.
         #expect(md.contains("LLM wins"))
@@ -459,22 +459,22 @@ struct AnalyzePipelineTests {
         let fm = FileManager.default
 
         // Plain text transcripts for m01 (all three engines).
-        #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m01/apple.txt").path))
+        #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m01/challenger.txt").path))
         #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m01/whisper.txt").path))
         #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m01/reference.txt").path))
 
         // Speaker-annotated transcripts.
-        #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m01/apple.speakers.md").path))
+        #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m01/challenger.speakers.md").path))
         #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m01/whisper.speakers.md").path))
         #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m01/reference.speakers.md").path))
 
         // m02 should have Apple and Reference transcripts but no Whisper.
-        #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m02/apple.txt").path))
+        #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m02/challenger.txt").path))
         #expect(!fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m02/whisper.txt").path))
         #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m02/reference.txt").path))
 
         // m02 has Apple + Reference speaker-annotated, but no Whisper.
-        #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m02/apple.speakers.md").path))
+        #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m02/challenger.speakers.md").path))
         #expect(!fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m02/whisper.speakers.md").path))
         #expect(fm.fileExists(atPath: outDir.appendingPathComponent("transcripts/m02/reference.speakers.md").path))
 

@@ -6,7 +6,7 @@ import WhisperKit
 
 /// Per-meeting aligned transcripts, stored alongside metrics to avoid recomputation.
 public struct MeetingAlignments: Sendable {
-    public var appleAligned: AlignedTranscript?
+    public var challengerAligned: AlignedTranscript?
     public var whisperAligned: AlignedTranscript?
     public var referenceAligned: AlignedTranscript?
 }
@@ -33,6 +33,8 @@ public enum AnalyzePipeline {
         meetingInputs: [MeetingInputs],
         manifest: BundleManifest,
         runFile: RunFile,
+        challengerDisplayName: String = "Challenger",
+        challengerSameMachine: Bool = false,
         log: RunLog
     ) -> PipelineResult {
         var allMeetingMetrics: [MeetingMetrics] = []
@@ -46,10 +48,10 @@ public enum AnalyzePipeline {
         var allAlignments: [String: MeetingAlignments] = [:]
 
         // Accumulators for overall timing (raw deltas pooled across meetings).
-        var allStartDeltasAW: [Double] = []
-        var allEndDeltasAW: [Double] = []
-        var allStartDeltasAR: [Double] = []
-        var allEndDeltasAR: [Double] = []
+        var allStartDeltasCW: [Double] = []
+        var allEndDeltasCW: [Double] = []
+        var allStartDeltasCR: [Double] = []
+        var allEndDeltasCR: [Double] = []
         var allStartDeltasWR: [Double] = []
         var allEndDeltasWR: [Double] = []
 
@@ -62,10 +64,13 @@ public enum AnalyzePipeline {
             )
 
             // Engine statuses.
-            mm.appleStatus = inputs.appleResult.map {
-                $0.status == .completed ? "completed" :
-                    ($0.status == .unsupportedLocale ? "unsupported locale" : "failed")
-            } ?? "not run"
+            if let appleResult = inputs.appleResult {
+                mm.challengerStatus = AnalyzeInputs.engineStatus(appleResult, hasOutput: true)
+            } else if let fluidOutput = inputs.fluidOutput {
+                mm.challengerStatus = AnalyzeInputs.engineStatus(fluidOutput, hasOutput: true)
+            } else {
+                mm.challengerStatus = "not run"
+            }
             mm.whisperStatus = inputs.whisperOutput.map {
                 $0.status == .completed ? "completed" : "failed"
             } ?? "not run"
@@ -78,8 +83,11 @@ public enum AnalyzePipeline {
 
             // Speed.
             if let timing = inputs.appleResult?.timing {
-                mm.appleWallSeconds = timing.wallSeconds
-                mm.appleRTF = inputs.meta.durationSeconds / timing.wallSeconds
+                mm.challengerWallSeconds = timing.wallSeconds
+                mm.challengerRTF = inputs.meta.durationSeconds / timing.wallSeconds
+            } else if let fluidOutput = inputs.fluidOutput, let decSec = fluidOutput.decodeSeconds, decSec > 0 {
+                mm.challengerWallSeconds = decSec
+                mm.challengerRTF = inputs.meta.durationSeconds / decSec
             }
             if let timing = inputs.whisperOutput?.timing {
                 mm.whisperWallSeconds = timing.wallSeconds
@@ -87,22 +95,22 @@ public enum AnalyzePipeline {
             }
 
             // Memory.
-            mm.appleMemory = inputs.appleResult?.memory
+            mm.challengerMemory = inputs.appleResult?.memory ?? inputs.fluidOutput?.memory
             mm.whisperMemory = inputs.whisperOutput?.memory
             mm.diarizationMemory = inputs.diarizationOutput?.memory
 
-            // Apple run stats.
-            mm.appleRunStats = inputs.appleRunStats
+            // Challenger run stats.
+            mm.challengerRunStats = inputs.appleRunStats
 
             // Normalize tokens.
-            let aToks = inputs.apple.map { Normalizer.tokens(for: $0.words) }
+            let aToks = inputs.challenger.map { Normalizer.tokens(for: $0.words) }
             let wToks = inputs.whisper.map { Normalizer.tokens(for: $0.words) }
             let rToks = inputs.reference.map { Normalizer.tokens(for: $0.words) }
 
             // WER.
             if let rt = rToks, let at = aToks {
                 let wer = WER.compute(ref: rt, hyp: at)
-                mm.werAppleVsRef = wer
+                mm.werChallengerVsRef = wer
                 allWerAR.append(wer)
             }
             if let rt = rToks, let wt = wToks {
@@ -112,18 +120,18 @@ public enum AnalyzePipeline {
             }
             if let wt = wToks, let at = aToks {
                 let wer = WER.compute(ref: wt, hyp: at)
-                mm.werAppleVsWhisper = wer
+                mm.werChallengerVsWhisper = wer
                 allWerAW.append(wer)
             }
 
             // Tie-break (needs all three).
             if let at = aToks, let wt = wToks, let rt = rToks,
-               let aw = inputs.apple?.words, let ww = inputs.whisper?.words,
+               let aw = inputs.challenger?.words, let ww = inputs.whisper?.words,
                let rw = inputs.reference?.words
             {
                 let tb = TieBreak.analyze(
-                    appleTokens: at, whisperTokens: wt, refTokens: rt,
-                    appleWords: aw, whisperWords: ww, refWords: rw
+                    challengerTokens: at, whisperTokens: wt, refTokens: rt,
+                    challengerWords: aw, whisperWords: ww, refWords: rw
                 )
                 mm.tieBreakCounts = tb.counts
                 mm.tieBreakRegions = tb.regions
@@ -141,11 +149,11 @@ public enum AnalyzePipeline {
             // Flags.
             var flags: [MeetingFlag] = []
             if let f = Flags.checkWERRatio(
-                appleWER: mm.werAppleVsRef?.wer,
+                challengerWER: mm.werChallengerVsRef?.wer,
                 whisperWER: mm.werWhisperVsRef?.wer
             ) { flags.append(f) }
             let transcriptsForFlags: [(EngineID, EngineTranscript)] = [
-                inputs.apple.map { (.apple, $0) },
+                inputs.challenger.map { (.challenger, $0) },
                 inputs.whisper.map { (.whisper, $0) },
                 inputs.reference.map { (.reference, $0) },
             ].compactMap { $0 }
@@ -154,16 +162,17 @@ public enum AnalyzePipeline {
                 audioDuration: inputs.meta.durationSeconds
             ))
             let emptyCheck: [(EngineID, EngineTranscript?)] = [
-                (.apple, inputs.apple),
+                (.challenger, inputs.challenger),
                 (.whisper, inputs.whisper),
                 (.reference, inputs.reference),
             ]
             flags.append(contentsOf: Flags.checkEmpty(transcripts: emptyCheck))
+            flags.append(contentsOf: Flags.checkRepeatedRuns(transcripts: transcriptsForFlags))
             mm.flags = flags.map { describeFlag($0) }
 
             // Text quality.
-            if let a = inputs.apple {
-                mm.textQualityApple = TextQuality.compute(displayText: a.displayText, words: a.words)
+            if let a = inputs.challenger {
+                mm.textQualityChallenger = TextQuality.compute(displayText: a.displayText, words: a.words)
             }
             if let w = inputs.whisper {
                 mm.textQualityWhisper = TextQuality.compute(displayText: w.displayText, words: w.words)
@@ -173,18 +182,18 @@ public enum AnalyzePipeline {
             }
 
             // Timing — collect raw deltas for overall aggregation.
-            if let at = aToks, let wt = wToks, let aw = inputs.apple?.words, let ww = inputs.whisper?.words {
+            if let at = aToks, let wt = wToks, let aw = inputs.challenger?.words, let ww = inputs.whisper?.words {
                 let aTexts = at.map(\.text)
                 let wTexts = wt.map(\.text)
                 let ops = Aligner.align(wTexts, aTexts)
                 let (ss, es) = Timing.compute(opsXY: ops, xTokens: wt, yTokens: at,
                                                xWords: ww, yWords: aw)
-                mm.timingAppleVsWhisper = TimingResult(engineX: .whisper, engineY: .apple,
-                                                       startStats: ss, endStats: es)
+                mm.timingChallengerVsWhisper = TimingResult(engineX: .whisper, engineY: .challenger,
+                                                            startStats: ss, endStats: es)
                 collectTimingDeltas(ops: ops, xTokens: wt, yTokens: at, xWords: ww, yWords: aw,
-                                    startDeltas: &allStartDeltasAW, endDeltas: &allEndDeltasAW)
+                                    startDeltas: &allStartDeltasCW, endDeltas: &allEndDeltasCW)
             }
-            if let at = aToks, let rt = rToks, let aw = inputs.apple?.words,
+            if let at = aToks, let rt = rToks, let aw = inputs.challenger?.words,
                let rw = inputs.reference?.words, inputs.reference?.hasWordTimes == true
             {
                 let aTexts = at.map(\.text)
@@ -192,10 +201,10 @@ public enum AnalyzePipeline {
                 let ops = Aligner.align(rTexts, aTexts)
                 let (ss, es) = Timing.compute(opsXY: ops, xTokens: rt, yTokens: at,
                                                xWords: rw, yWords: aw)
-                mm.timingAppleVsRef = TimingResult(engineX: .reference, engineY: .apple,
-                                                    startStats: ss, endStats: es)
+                mm.timingChallengerVsRef = TimingResult(engineX: .reference, engineY: .challenger,
+                                                         startStats: ss, endStats: es)
                 collectTimingDeltas(ops: ops, xTokens: rt, yTokens: at, xWords: rw, yWords: aw,
-                                    startDeltas: &allStartDeltasAR, endDeltas: &allEndDeltasAR)
+                                    startDeltas: &allStartDeltasCR, endDeltas: &allEndDeltasCR)
             }
             if let wt = wToks, let rt = rToks, let ww = inputs.whisper?.words,
                let rw = inputs.reference?.words, inputs.reference?.hasWordTimes == true
@@ -215,19 +224,19 @@ public enum AnalyzePipeline {
             if let dia = inputs.diarizationOutput?.diarization {
                 let diaResult = dia.rebuild()
 
-                var appleAligned: AlignedTranscript?
+                var challengerAligned: AlignedTranscript?
                 var whisperAligned: AlignedTranscript?
                 var refAligned: AlignedTranscript?
 
-                if let apple = inputs.apple {
+                if let challenger = inputs.challenger {
                     let aligned = SpeakerAlignment.align(
-                        apple, whisperRaw: nil,
+                        challenger, whisperRaw: nil,
                         diarization: diaResult,
                         audioDuration: inputs.meta.durationSeconds
                     )
-                    appleAligned = aligned
-                    mm.segmentStatsApple = SpeakerMetrics.segmentStats(aligned)
-                    mm.droppedUntimedApple = aligned.droppedUntimedWords
+                    challengerAligned = aligned
+                    mm.segmentStatsChallenger = SpeakerMetrics.segmentStats(aligned)
+                    mm.droppedUntimedChallenger = aligned.droppedUntimedWords
                 }
 
                 if let whisper = inputs.whisper {
@@ -259,8 +268,8 @@ public enum AnalyzePipeline {
                     diaBoundaries.append(Double(seg.endTime))
                 }
 
-                // Speaker agreement A vs W.
-                if let aAligned = appleAligned, let wAligned = whisperAligned {
+                // Speaker agreement C vs W.
+                if let aAligned = challengerAligned, let wAligned = whisperAligned {
                     let (timeAgree, covA, covW) = SpeakerMetrics.timeAgreement(
                         a: aAligned, b: wAligned,
                         audioDuration: inputs.meta.durationSeconds
@@ -274,7 +283,7 @@ public enum AnalyzePipeline {
                         opsAB: opsAW2, aTokens: wt2, bTokens: at2,
                         aWords: wAligned.words, bWords: aAligned.words
                     )
-                    mm.speakerAgreementAW = SpeakerAgreement(
+                    mm.speakerAgreementCW = SpeakerAgreement(
                         timeAgreement: timeAgree, coverageA: covA,
                         coverageB: covW, wordAgreement: wordAgree
                     )
@@ -287,8 +296,8 @@ public enum AnalyzePipeline {
                     )
                 }
 
-                // Speaker agreement A vs R.
-                if let aAligned = appleAligned, let rAligned = refAligned {
+                // Speaker agreement C vs R.
+                if let aAligned = challengerAligned, let rAligned = refAligned {
                     let (timeAgree, covA, covR) = SpeakerMetrics.timeAgreement(
                         a: aAligned, b: rAligned,
                         audioDuration: inputs.meta.durationSeconds
@@ -302,7 +311,7 @@ public enum AnalyzePipeline {
                         opsAB: opsAR2, aTokens: rt2, bTokens: at2,
                         aWords: rAligned.words, bWords: aAligned.words
                     )
-                    mm.speakerAgreementAR = SpeakerAgreement(
+                    mm.speakerAgreementCR = SpeakerAgreement(
                         timeAgreement: timeAgree, coverageA: covA,
                         coverageB: covR, wordAgreement: wordAgree
                     )
@@ -331,7 +340,7 @@ public enum AnalyzePipeline {
 
                 // Store aligned transcripts for transcript writing.
                 allAlignments[inputs.meetingID] = MeetingAlignments(
-                    appleAligned: appleAligned,
+                    challengerAligned: challengerAligned,
                     whisperAligned: whisperAligned,
                     referenceAligned: refAligned
                 )
@@ -345,6 +354,8 @@ public enum AnalyzePipeline {
         log.log("Building report...")
         var report = ReportModel(
             bundleID: manifest.bundleID.uuidString,
+            challengerDisplayName: challengerDisplayName,
+            challengerSameMachine: challengerSameMachine,
             meetings: allMeetingMetrics
         )
 
@@ -375,9 +386,9 @@ public enum AnalyzePipeline {
         if totalCost > 0 { report.referenceTotalCost = totalCost }
 
         // Pooled WER.
-        if !allWerAR.isEmpty { report.pooledWerAppleVsRef = WER.pool(allWerAR) }
+        if !allWerAR.isEmpty { report.pooledWerChallengerVsRef = WER.pool(allWerAR) }
         if !allWerWR.isEmpty { report.pooledWerWhisperVsRef = WER.pool(allWerWR) }
-        if !allWerAW.isEmpty { report.pooledWerAppleVsWhisper = WER.pool(allWerAW) }
+        if !allWerAW.isEmpty { report.pooledWerChallengerVsWhisper = WER.pool(allWerAW) }
 
         // Overall tie-break.
         if !overallTBByRegion.isEmpty {
@@ -386,24 +397,24 @@ public enum AnalyzePipeline {
         }
 
         // Median RTF.
-        let appleRTFs = allMeetingMetrics.compactMap(\.appleRTF)
+        let challengerRTFs = allMeetingMetrics.compactMap(\.challengerRTF)
         let whisperRTFs = allMeetingMetrics.compactMap(\.whisperRTF)
-        if !appleRTFs.isEmpty { report.medianAppleRTF = median(appleRTFs.sorted()) }
+        if !challengerRTFs.isEmpty { report.medianChallengerRTF = median(challengerRTFs.sorted()) }
         if !whisperRTFs.isEmpty { report.medianWhisperRTF = median(whisperRTFs.sorted()) }
 
         // Overall timing (from pooled raw deltas).
-        if !allStartDeltasAW.isEmpty {
-            report.overallTimingAW = TimingResult(
-                engineX: .whisper, engineY: .apple,
-                startStats: Timing.computeStats(allStartDeltasAW),
-                endStats: Timing.computeStats(allEndDeltasAW)
+        if !allStartDeltasCW.isEmpty {
+            report.overallTimingCW = TimingResult(
+                engineX: .whisper, engineY: .challenger,
+                startStats: Timing.computeStats(allStartDeltasCW),
+                endStats: Timing.computeStats(allEndDeltasCW)
             )
         }
-        if !allStartDeltasAR.isEmpty {
-            report.overallTimingAR = TimingResult(
-                engineX: .reference, engineY: .apple,
-                startStats: Timing.computeStats(allStartDeltasAR),
-                endStats: Timing.computeStats(allEndDeltasAR)
+        if !allStartDeltasCR.isEmpty {
+            report.overallTimingCR = TimingResult(
+                engineX: .reference, engineY: .challenger,
+                startStats: Timing.computeStats(allStartDeltasCR),
+                endStats: Timing.computeStats(allEndDeltasCR)
             )
         }
         if !allStartDeltasWR.isEmpty {
@@ -415,11 +426,11 @@ public enum AnalyzePipeline {
         }
 
         // Overall speaker agreement (average).
-        report.overallSpeakerAgreementAW = averageSpeakerAgreement(
-            allMeetingMetrics.compactMap(\.speakerAgreementAW)
+        report.overallSpeakerAgreementCW = averageSpeakerAgreement(
+            allMeetingMetrics.compactMap(\.speakerAgreementCW)
         )
-        report.overallSpeakerAgreementAR = averageSpeakerAgreement(
-            allMeetingMetrics.compactMap(\.speakerAgreementAR)
+        report.overallSpeakerAgreementCR = averageSpeakerAgreement(
+            allMeetingMetrics.compactMap(\.speakerAgreementCR)
         )
         report.overallSpeakerAgreementWR = averageSpeakerAgreement(
             allMeetingMetrics.compactMap(\.speakerAgreementWR)
@@ -454,9 +465,9 @@ public enum AnalyzePipeline {
 
         // Transcript files.
         for inputs in meetingInputs {
-            if let a = inputs.apple {
+            if let a = inputs.challenger {
                 try TranscriptWriter.writePlainText(
-                    displayText: a.displayText, engine: .apple,
+                    displayText: a.displayText, engine: .challenger,
                     meetingID: inputs.meetingID, outputDir: outputDir
                 )
             }
@@ -475,7 +486,7 @@ public enum AnalyzePipeline {
 
             // Speaker-annotated transcripts from cached alignments (no recomputation).
             let cached = result.alignments[inputs.meetingID]
-            if let aligned = cached?.appleAligned {
+            if let aligned = cached?.challengerAligned {
                 try TranscriptWriter.writeSpeakerAnnotated(
                     aligned: aligned, meetingID: inputs.meetingID, outputDir: outputDir
                 )
@@ -498,7 +509,7 @@ public enum AnalyzePipeline {
     public static func describeFlag(_ flag: MeetingFlag) -> String {
         switch flag {
         case let .werRatio(a, w):
-            return "WER ratio: Apple \(String(format: "%.1f%%", a * 100)) vs Whisper \(String(format: "%.1f%%", w * 100))"
+            return "WER ratio: Challenger \(String(format: "%.1f%%", a * 100)) vs Whisper \(String(format: "%.1f%%", w * 100))"
         case let .droppedStretch(engine, start, end, otherExcerpts):
             var desc = "\(engine.rawValue) dropped \(String(format: "%.0f", end - start))s (\(String(format: "%.0f", start))-\(String(format: "%.0f", end))s)"
             for excerpt in otherExcerpts {
@@ -507,6 +518,8 @@ public enum AnalyzePipeline {
             return desc
         case let .emptyResult(engine):
             return "\(engine.rawValue) returned no words"
+        case let .repeatedRun(engine, runLength, repeatCount, at):
+            return "\(engine.rawValue) repeated run: \(runLength) words × \(repeatCount) at \(String(format: "%.0f", at))s"
         }
     }
 
@@ -546,7 +559,11 @@ public enum AnalyzePipeline {
         let mid = inputs.meetingID
         if let appleResult = inputs.appleResult, appleResult.status == .failed {
             let desc = appleResult.error?.description ?? "unknown"
-            errors.append("\(mid): Apple failed — \(desc)")
+            errors.append("\(mid): Challenger failed — \(desc)")
+        }
+        if inputs.appleResult == nil, let fluidOutput = inputs.fluidOutput, fluidOutput.status == .failed {
+            let desc = fluidOutput.error?.description ?? "unknown"
+            errors.append("\(mid): Challenger failed — \(desc)")
         }
         if let whisperOut = inputs.whisperOutput, whisperOut.status == .failed {
             let desc = whisperOut.error?.description ?? "unknown"

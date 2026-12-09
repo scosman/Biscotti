@@ -139,7 +139,8 @@ public enum FluidSTT {
     }
 
     /// Load and immediately unload a model so the Neural Engine compile is cached.
-    static func warmUp(_ model: FluidModel) async throws {
+    @_spi(STTLab)
+    public static func warmUp(_ model: FluidModel) async throws {
         log.info("Warm-up: loading \(model.id)")
         switch model.family {
         case .parakeetTDT:

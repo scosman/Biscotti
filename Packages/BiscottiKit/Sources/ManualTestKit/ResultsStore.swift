@@ -13,6 +13,12 @@ public struct ResultsStore: Sendable {
         self.fileURL = fileURL
     }
 
+    /// Where playbook session logs go: a `logs` folder beside the results
+    /// file, so they resolve the same way and sit in the repo with it.
+    public var logsDirectory: URL {
+        fileURL.deletingLastPathComponent().appendingPathComponent("logs", isDirectory: true)
+    }
+
     // MARK: - Read / write
 
     /// Loads the results dictionary from disk. Returns an empty dictionary if the file

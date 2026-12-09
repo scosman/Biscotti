@@ -2,7 +2,15 @@
 SHELL := /bin/bash
 
 PACKAGES := Packages/BiscottiKit Packages/Transcription Packages/AudioCapture Packages/LocalLLM
+EXPERIMENT_PACKAGES := experiments/STTLab
 LINT_PATHS := $(wildcard Packages App ManualTestApp XPCServices)
+
+# Experiments are built and tested locally but not in CI (GitHub Actions sets CI=true).
+ifndef CI
+  LOCAL_PACKAGES := $(PACKAGES) $(EXPERIMENT_PACKAGES)
+else
+  LOCAL_PACKAGES := $(PACKAGES)
+endif
 
 # SwiftLint is pinned to an exact version. Homebrew cannot pin a formula version
 # in a Brewfile, so a brew-installed SwiftLint drifts between machines and CI —
@@ -82,20 +90,24 @@ generate: ## Generate Xcode projects from project.yml files
 SWIFT_STRICT := -Xswiftc -warnings-as-errors
 
 build: ## Build all SPM packages
-	@for pkg in $(PACKAGES); do echo "==> Building $$pkg"; swift build --package-path $$pkg $(SWIFT_STRICT) || exit 1; done
+	@for pkg in $(LOCAL_PACKAGES); do echo "==> Building $$pkg"; swift build --package-path $$pkg $(SWIFT_STRICT) || exit 1; done
 
 test: ## GATING: run package tests
-	@for pkg in $(PACKAGES); do \
+	@for pkg in $(LOCAL_PACKAGES); do \
 	  echo "==> Testing $$pkg"; \
 	  swift test --no-parallel --package-path $$pkg 2>&1 \
 	    | grep -E 'recorded an issue|with [0-9]+ issue|Test run with [0-9]|Executed [0-9]+ test|: error:|error generated|no such module|cannot find|Build complete!' ; \
 	  rc=$${PIPESTATUS[0]}; [ $$rc -eq 0 ] || exit $$rc; \
 	done
 
-test-ai: ## NON-GATING: heavy AI/model tests (downloads GBs; not in CI)
-	BISCOTTI_RUN_AI_TESTS=1 swift test --package-path Packages/Transcription
-	BISCOTTI_RUN_AI_TESTS=1 swift test --package-path Packages/LocalLLM
-	BISCOTTI_RUN_AI_TESTS=1 swift test --package-path Packages/BiscottiKit --filter IntelligenceAITests
+test-ai: ## NON-GATING: heavy AI/model tests; LLM suites cover every catalog model (downloads GBs; not in CI)
+	@# Run every suite even if an earlier one fails (e.g. a missing model failing
+	@# allCatalogModelsOnDisk), then fail if any did.
+	@status=0; \
+	echo "==> test-ai: Packages/Transcription"; BISCOTTI_RUN_AI_TESTS=1 swift test --package-path Packages/Transcription || status=1; \
+	echo "==> test-ai: Packages/LocalLLM"; BISCOTTI_RUN_AI_TESTS=1 swift test --package-path Packages/LocalLLM || status=1; \
+	echo "==> test-ai: Packages/BiscottiKit (IntelligenceAITests)"; BISCOTTI_RUN_AI_TESTS=1 swift test --package-path Packages/BiscottiKit --filter IntelligenceAITests || status=1; \
+	exit $$status
 
 bench: ## NON-GATING: FTS5 search benchmarks (SLOW ~12 min; prints report)
 	BISCOTTI_RUN_BENCH=1 swift test --no-parallel --package-path Packages/BiscottiKit --filter "SearchBenchmark"
@@ -139,5 +151,6 @@ manual-tests-check: ## Check that all manual test step IDs have been run (expect
 clean: ## Remove build artifacts + generated projects
 	rm -rf .build App/Biscotti.xcodeproj ManualTestApp/ManualTestApp.xcodeproj
 	@for pkg in $(PACKAGES); do rm -rf $$pkg/.build; done
+	@for pkg in $(EXPERIMENT_PACKAGES); do rm -rf $$pkg/.build; done
 	rm -rf ~/Library/Developer/Xcode/DerivedData/Biscotti-*
 	rm -rf ~/Library/Developer/Xcode/DerivedData/ManualTestApp-*

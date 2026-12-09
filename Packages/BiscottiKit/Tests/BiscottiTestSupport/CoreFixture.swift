@@ -1,5 +1,6 @@
 import AppCore
 import AudioCapture
+import AudioImport
 import Calendar
 import DataStore
 import Foundation
@@ -38,9 +39,21 @@ public struct CoreFixture {
     public let modelManager: ModelManager
     public let fakeLLMRunner: FakeCoreLLMRunner
     public let fakeModelProvider: FakeCoreModelProvider
+    public let speechEngines: SpeechEngineManager
+    public let fakeAppleSpeech: FakeAppleSpeech
+    public let managerEngine: FakeTranscriber
+    public let fakeAudioConverter: FakeAudioConverter
 
     public func cleanup() {
         try? FileManager.default.removeItem(at: storageRoot)
+    }
+
+    /// Persists an explicit speech-engine selection and refreshes the
+    /// manager, so `speechEngines.target` follows it even when the engine
+    /// is not yet downloaded (which `choose(_:)` would refuse).
+    public func selectSpeechEngine(_ engine: SpeechEngine) async throws {
+        try await store.updateSettings { $0.sttEngineSelection = engine.rawValue }
+        await speechEngines.refresh()
     }
 
     /// Creates a meeting with present audio files and returns its ID.
@@ -72,6 +85,23 @@ public struct CoreFixture {
                 recordingDuration, for: meetingID
             )
         }
+        return meetingID
+    }
+
+    /// Creates an imported meeting (system-only audio, placeholder title).
+    public func createImportedMeetingWithAudio(
+        title: String = "Imported from test.m4a",
+        duration: TimeInterval = 120
+    ) async throws -> UUID {
+        let meetingID = UUID()
+        try await store.createImportedMeeting(
+            id: meetingID,
+            title: title,
+            start: Date(),
+            duration: duration,
+            audioPath: "/tmp/test/system.aac",
+            audioByteSize: 2048
+        )
         return meetingID
     }
 }
@@ -339,6 +369,8 @@ public final class FakeActivitySource: ActivitySource,
     @unchecked Sendable
 {
     private var continuation: AsyncStream<[AudioProcess]>.Continuation?
+    private let lock = NSLock()
+    private var current: [AudioProcess] = []
 
     public init() {}
 
@@ -350,9 +382,22 @@ public final class FakeActivitySource: ActivitySource,
         return stream
     }
 
+    /// The current state: the last `emit`ted snapshot, or one set by
+    /// `setCurrentWithoutNotification(_:)`.
+    public func currentSnapshot() async -> [AudioProcess] {
+        lock.withLock { current }
+    }
+
     /// Push a snapshot into the stream for test consumption.
     public func emit(_ processes: [AudioProcess]) {
+        lock.withLock { current = processes }
         continuation?.yield(processes)
+    }
+
+    /// Changes the current state with no notification — like a process
+    /// that starts input while its IO already runs.
+    public func setCurrentWithoutNotification(_ processes: [AudioProcess]) {
+        lock.withLock { current = processes }
     }
 
     /// Finish the stream.
@@ -364,10 +409,14 @@ public final class FakeActivitySource: ActivitySource,
 // MARK: - Fake LLM fakes for CoreFixture
 
 /// A simple fake LLM runner for AppCore integration tests.
-/// Records session usage; does not return meaningful LLM output.
+/// Records session usage; does not return meaningful LLM output
+/// unless `generateResult` is set.
 public final class FakeCoreLLMRunner: LLMRunning, @unchecked Sendable {
     /// Number of times `withSession` was called.
     public var sessionCount = 0
+
+    /// String returned by `FakeCoreLLMSession.generate()`. Default empty.
+    public var generateResult: String = ""
 
     public init() {}
 
@@ -377,12 +426,20 @@ public final class FakeCoreLLMRunner: LLMRunning, @unchecked Sendable {
         _ body: @Sendable (any LLMSession) async throws -> T
     ) async throws -> T {
         sessionCount += 1
-        return try await body(FakeCoreLLMSession())
+        return try await body(
+            FakeCoreLLMSession(generateResult: generateResult)
+        )
     }
 }
 
-/// A minimal fake LLM session that returns empty responses.
-public struct FakeCoreLLMSession: LLMSession {
+/// A minimal fake LLM session that returns configurable responses.
+public struct FakeCoreLLMSession: LLMSession, @unchecked Sendable {
+    private let result: String
+
+    public init(generateResult: String = "") {
+        result = generateResult
+    }
+
     public func countTokens(
         messages _: [LocalLLM.LLMMessage]
     ) async throws -> Int {
@@ -395,7 +452,7 @@ public struct FakeCoreLLMSession: LLMSession {
         messages _: [LocalLLM.LLMMessage],
         options _: LocalLLM.GenerationOptions
     ) async throws -> String {
-        ""
+        result
     }
 
     public func generateStreaming(
@@ -499,6 +556,13 @@ public func makeCoreFixture(
     hardwareRAMBytes: UInt64 = 32_000_000_000,
     hardwareDiskBytes: Int64? = 100_000_000_000,
     mcpServerPort: Int = 0,
+    appleAvailability: AppleSpeechAvailability = .requiresOSUpdate(currentMajor: 15),
+    appleLocales: [String] = [],
+    appleEquivalent: String? = nil,
+    appleInstalled: Set<String> = [],
+    whisperPresent: Bool = false,
+    speakerIDPresent: Bool = false,
+    sendEnvironment: SendEnvironment? = nil,
     testName: String = "Test"
 ) throws -> CoreFixture {
     let store = try DataStore(storage: .inMemory)
@@ -533,10 +597,30 @@ public func makeCoreFixture(
     )
 
     let fakeEngine = FakeTranscriber()
+    // Separate engine for the SpeechEngineManager (mirrors production dual-Transcriber)
+    let managerEngine = FakeTranscriber()
+    managerEngine.backing.componentPresent[.whisper] = whisperPresent
+    managerEngine.backing.componentPresent[.speakerID] = speakerIDPresent
+    let fakeAppleSpeech = FakeAppleSpeech(
+        availability: appleAvailability,
+        locales: appleLocales,
+        equivalent: appleEquivalent,
+        installed: appleInstalled
+    )
+    var transcriptionRef: TranscriptionService?
+    let speechEngines = SpeechEngineManager(
+        store: store,
+        transcriber: managerEngine,
+        apple: fakeAppleSpeech,
+        diskProbe: { hardwareDiskBytes },
+        isJobInFlight: { transcriptionRef?.isJobInFlight ?? false }
+    )
     let transcription = TranscriptionService(
         store: store, engine: fakeEngine,
-        vocabulary: VocabularyService(store: store)
+        vocabulary: VocabularyService(store: store),
+        engines: speechEngines
     )
+    transcriptionRef = transcription
 
     let fakeEventStore = FakeEventStore(
         authStatus: calendarAuthStatus,
@@ -608,6 +692,13 @@ public func makeCoreFixture(
         }
     )
 
+    let fakeAudioConverter = FakeAudioConverter()
+    let audioImportCtrl = AudioImportController(
+        store: store,
+        recordingsRoot: storageRoot,
+        converter: fakeAudioConverter
+    )
+
     let core = AppCore(
         store: store,
         permissions: permissions,
@@ -619,7 +710,10 @@ public func makeCoreFixture(
         intelligence: intelligence,
         modelManager: modelManager,
         scheduler: scheduler,
-        mcpServer: MCPServerController(store: store, port: mcpServerPort)
+        mcpServer: MCPServerController(store: store, port: mcpServerPort),
+        speechEngines: speechEngines,
+        sendEnvironment: sendEnvironment ?? .live,
+        audioImport: audioImportCtrl
     )
 
     return CoreFixture(
@@ -639,6 +733,10 @@ public func makeCoreFixture(
         intelligence: intelligence,
         modelManager: modelManager,
         fakeLLMRunner: fakeLLMRunner,
-        fakeModelProvider: fakeModelProvider
+        fakeModelProvider: fakeModelProvider,
+        speechEngines: speechEngines,
+        fakeAppleSpeech: fakeAppleSpeech,
+        managerEngine: managerEngine,
+        fakeAudioConverter: fakeAudioConverter
     )
 }

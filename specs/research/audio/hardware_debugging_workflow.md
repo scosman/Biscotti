@@ -2,6 +2,8 @@
 
 How to diagnose, fix and validate audio-capture behaviour on real hardware. It worked well on the `audio_change_handling` work (2026-10-06): 0-byte `mic.aac`, mic/system reconnect gaps, and a false-gap-fill regression were each found, fixed and confirmed from evidence, not guesses. **Use this loop for any change to `Packages/AudioCapture`** (or other audio code), in addition to the manual-test rules in `CLAUDE.md`.
 
+For mic-user / meeting-detection blips (auto-stop countdown on a short dropout) use the ManualTestApp playbook and its log analysis in [§7](#7-meeting-detection-playbook-how-claude-analyses-the-log).
+
 The loop:
 
 1. **Evidence first.** Before you read code, get the facts: the recording files on disk and the unified log for that recording. Diagnose from them.
@@ -109,6 +111,7 @@ Other tools, when they are needed: `afinfo` / `afconvert` (they fail in the sand
 - Confirm the build has the change: `strings …/Biscotti.debug.dylib | grep -c '<new log message>'`.
 - Confirm the test ran the new build: look for a log line that only the new code writes (for example `Mic setup:`).
 - Tell the human: quit the installed Biscotti first. The Debug build is ad-hoc signed, so macOS may ask for mic/system-audio permission again.
+- **Launch the `.app` from Finder, not with Run in Xcode,** for tests where another app also uses the mic (Meet in Safari, Zoom, and so on). When Xcode launches Biscotti, macOS attributes Biscotti's VPIO to Xcode (`AVAUVoiceIOInitializeListenersForBundleID: for net.scosman.biscotti -> com.apple.dt.Xcode`) and the debugger is attached. In that state (Dec 2026), Safari's mic stopped when a Meet call joined while Biscotti recorded, and it came back only when Biscotti released the mic (2 of 2 runs). This gave a false auto-stop. The same Debug build launched from Finder, and the installed Release build, did not fail.
 - Give **one concrete scenario with timings** and the log lines that show success. Then check the logs and files yourself; do not ask the human to read them.
 - Intermittent bugs need several runs in **one app process**. Report how many runs actually hit the failure condition (the log shows it), not only how many passed.
 
@@ -138,3 +141,61 @@ hooks-mcp runs `make` in the session's main checkout, not in a worktree. To buil
 | System track short after an output change | system 22.66 s vs mic 23.64 s after AirPods switched the output twice | Same gap fill for `LiveSystemCaptureEngine` | AirPods in and out with system audio playing: `System gap fill` 0.81 s + 0.35 s; mic 66.30 s, system 66.39 s for 66.25 s wall time |
 | Long gap fill blocks the mic tap callback | CR review: at the 300 s cap, `fillGapWithSilence` runs ~879 `ExtAudioFileWrite` calls under the session lock; later callbacks drop buffers and `stop()` stalls | Move all mic writes to a writer thread via a pre-allocated SPSC ring buffer (mirrors `LiveSystemCaptureEngine`). Gap detection preserves input-buffer host time + duration from ring entry metadata | Test: 60 s gap fill does not drop subsequent buffers (file duration matches) |
 | Mic garbled but audible on every recording (regression from the writer-thread change) | Human A/B: clean at `07da284`, garbled after `e3566bf`. Log: no `Mic gap fill` lines and no `Mic ring overflow` lines, so the timing was correct and the samples were corrupt | The writer thread reused one input buffer for the 48 → 24 kHz `AVAudioConverter`; the converter reads unconsumed frames from it on the next call. Make a new buffer per entry | Content test (decoded tone, 4-channel tap, 441-frame buffers): worst window 0.27 → >0.9 tone energy |
+
+## 7. Meeting-detection playbook: how Claude analyses the log
+
+The ManualTestApp **Meeting Detection** tab (script `meeting_detection`, steps `md_*`) runs a live production `MeetingDetector` — no recording, no AppCore, so no auto-stop — and writes everything it reports to a plain-text session log. It answers one question: when a real-world blip (Meet account switch, Meet mic switch, plugging in a DAC) triggers the auto-stop countdown, was the non-self mic-user dropout really ≥ 5 s at the Core Audio level, or did the detector miss / see late the "mic is back" transition?
+
+### Where the file is
+
+`ManualTestApp/Results/logs/meeting_detection_<YYYY-MM-DD_HH-mm-ss>.log` (local start time), one file per Start Detector press, beside `manual_test_results.json` (same `SRCROOT` / `MANUAL_TEST_RESULTS_PATH` resolution; ad-hoc launches fall back to `~/Documents/ManualTestApp/logs/`). The tab shows the path with Reveal in Finder / Copy Path. Read it directly if the session runs on the Mac; otherwise the human pastes or commits it.
+
+### Line format
+
+`<local time, ms> [<active step ID or ->] <message>` — e.g.
+`2026-12-08 17:42:05.250 [md_meet_account_switch] mic users dropped (1->0): now=[] was=[com.google.Chrome.helper pid=123 obj=45] ignoredSelf=[] ignoredSystem=[]`.
+The step column is whatever the human had selected in the tab's Current step picker; `===== STEP <id> BEGIN =====` lines mark each switch. The same detector lines (without the step column) are logged at `.notice` in the unified log, subsystem `net.scosman.biscotti`, category `Detection` — so they also appear for real Biscotti runs.
+
+| Line | Meaning |
+|---|---|
+| `session start: … micStopDebounce=5.0 seconds …` | Detector timings for this run |
+| `mic users appeared (0->N)` / `dropped (N->0)` / `changed (N->M)` | Non-self mic-user set changed; `now=`/`was=` list bundle ID, pid, Core Audio object ID; `ignoredSelf=` (Biscotti/ManualTestApp) and `ignoredSystem=` (non-meeting `com.apple.*`) show what was not counted |
+| `mic-stop debounce started (5.00s)` | Set went empty; the 5 s debounce is running |
+| `mic-stop debounce cancelled: dropout absorbed, gap=X.XXs` | Users came back within the debounce — **no event, no countdown** |
+| `EVENT allMicUsersStopped: mic-stop debounce fired, gap=5.00s` | Dropout lasted ≥ 5 s — in Biscotti this starts the 10 s auto-stop countdown |
+| `EVENT micUsersResumed: total gap=X.XXs` | Users came back after the stop event — in Biscotti this cancels the countdown |
+| `EVENT started: …` / `EVENT stopped: …` | Meeting-app detection (3 s start / 8 s stop debounce) |
+
+### Pass/fail rule (each of `md_meet_account_switch`, `md_meet_mic_switch`, `md_dac_route_change`)
+
+Take the lines attributed to that step (from its `STEP … BEGIN` marker to the next one):
+
+- **PASS** if there is no `EVENT allMicUsersStopped`, or every `EVENT allMicUsersStopped` is followed by an `EVENT micUsersResumed` while the human was still in the meeting (in Biscotti the countdown would have been cancelled).
+- **FAIL** if an `EVENT allMicUsersStopped` has no following `EVENT micUsersResumed` although the human kept the mic on — the "mic is back" transition was missed.
+- **Report the numbers** for every dropout: each `dropped` → `appeared` pair and its gap (`debounce cancelled` or `micUsersResumed` gap), which processes left and which came back (a new pid/obj ID after a tab reload is expected), and whether the returning process was ignored (self/system). A gap well over 5 s with a clean `appeared` line means the blip is genuinely long at the Core Audio level (a debounce-length question, not a detection bug).
+
+Give the human a one-paragraph verdict per step; on FAIL they paste it into that step's note.
+
+### Rule: auto-stop confirms actively that the mic stopped
+
+Meeting detection (start and stop of a meeting) is driven by Core Audio notifications. The auto-stop path does not trust the notifications alone, because a false stop loses audio. When the non-self mic-user set goes empty, `MeetingDetector`:
+
+1. Reads the Core Audio state again every 1 s (`micActiveCheckInterval`). It stops when mic users come back, or after `micStopDebounce + micStopConfirmWindow` (5 s + 15 s, which covers AppCore's 10 s countdown).
+2. Reads the state again before it emits `allMicUsersStopped`.
+
+Before the countdown stops the recording, AppCore calls `MeetingDetector.confirmMicUsersStopped()` for one more read. If a mic user is back, AppCore cancels the countdown and the recording continues.
+
+Why: Core Audio does not send a notification for every mic change. On 2026-12-08, Safari switched its Meet mic to a USB mic (Big Blue Microphone). `IsRunning` fired while Safari's input was still off, and Safari's input started 0.3 s later with no notification. The detector saw the mic go away and never saw it come back, but the meeting continued. In the logs, the only listener that fired was `IsRunning`. No `IsRunningInput` fire was seen, in this run or in earlier runs.
+
+In a session log, a mic return found by an active read looks the same as a notified one (`mic users appeared`, then `debounce cancelled` or `micUsersResumed`). The difference: no `Listener fired` line for that process at that time. AppCore logs `Auto-stop countdown cancelled: reason=micUsersResumed` both when the final check finds the mic and when the `micUsersResumed` event cancels the countdown.
+
+### Going deeper: listener-level evidence
+
+If a resume looks missed or late, check whether Core Audio told us. AudioCapture logs (subsystem `net.scosman.biscotti.audiocapture`): category `ProcessActivity` — `Reconcile (process-list listener|initial): added=[obj…] removed=[obj…] tracked=N` (`.notice`), `Listener fired: obj=N IsRunningInput` (`.info`); category `AudioActivityMonitor` — `Snapshot changed: N processes; mic=[…]` (`.info`). The `.info` lines need the one-time `log config` from [§1](#1-logging). Use the session file's timestamps for the window:
+
+```
+/usr/bin/log show --style compact --info --start '2026-12-08 17:42:00' --end '2026-12-08 17:44:00' --predicate \
+  'subsystem BEGINSWITH "net.scosman.biscotti" AND (category == "Detection" OR category == "ProcessActivity" OR category == "AudioActivityMonitor")'
+```
+
+No `Listener fired: obj=<new obj> IsRunningInput` for the returning process → Core Audio never reported it (or we had no listener: look for its obj ID in a `Reconcile … added=` line). A listener fire with no `Snapshot changed` showing it in `mic=[…]` → the monitor's snapshot did not see `IsRunningInput` true. For a real Biscotti run, the AppCore side is in category `Detection`: `Auto-stop countdown begin: 10s`, `Auto-stop countdown cancelled: reason=keepRecording|micUsersResumed|recordingStopped`, `Auto-stop countdown fired: reason=fired`, and `Received .allMicUsersStopped|.micUsersResumed -- …` when an event caused no countdown change.

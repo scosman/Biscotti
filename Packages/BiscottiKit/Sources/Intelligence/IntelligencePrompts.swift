@@ -76,51 +76,46 @@ public enum IntelligencePrompts {
 
     /// Instructions for the speaker-identification task appended to the first
     /// user turn when the speaker turn will run.
+    ///
+    /// The output is name-first, one line per person ("Steve | Speaker 0 |
+    /// ..."). With one line per speaker ("0 | Steve | ..."), small models
+    /// (E2B, E4B) fill the lines with the invitees in list order and ignore
+    /// the transcript (issue #143). Thinking also fixes that, but is ~25x
+    /// slower and does not scale to long meetings.
     public static let speakerTaskInstructions = """
-    Match diarization speakers (Speaker 0, Speaker 1, ...) to real people using \
-    evidence from the transcript (direct address like "Hi Daniel", \
-    self-introductions, hand-offs) and the invitee list. Prefer matching to an \
-    invitee so we capture their email. If a speaker cannot be confidently \
-    identified, omit them.
+    Task: match people to the diarization speakers (Speaker 0, Speaker 1, ...). \
+    The people are the invitees, the people named in <voiceprint_matches>, and \
+    anyone named in the transcript.
 
-    If a <voiceprint_matches> section is provided, it compares each speaker's voice \
-    with speakers from earlier meetings. Voice evidence and transcript evidence are \
-    independent. When they agree, that is strong evidence. A high confidence match \
-    with an email is normally correct. A speaker with no match is probably new; \
-    identify them from the transcript. Do not invent an email that is not listed.
+    How to find who a name belongs to:
+    - "I'm Jeff" or "This is Jeff": the speaker who says it is Jeff.
+    - "Thanks, Jeff" or "Thanks for that, Jeff": Jeff is the previous speaker.
+    - "Hi Jeff" or "Jeff, can you...": Jeff is the person being spoken to. In a \
+    2-person conversation, that is the other speaker.
+    - The speaker who says a name is NOT that person, except in "I'm Jeff".
 
-    The known-people list can contain more than one entry for the same human. For \
-    example, one meeting can record only a first name, and another meeting can \
-    record a full name with an email.
+    How to read the <voiceprint_matches> section (if present):
+    - "High confidence match to X": that speaker is X.
+    - "close to more than one known person": if the names can be the same human \
+    (a short form or nickname), treat them as one person and use the entry with \
+    an email. If they are different people, use the transcript to pick one.
 
-    When a speaker's voice is close to more than one known person, use the names \
-    to decide:
-    - If the names can refer to the same human (a short form, a nickname, or a \
-    name and a matching email), treat them as one person and use the entry that \
-    has an email.
-    - If the names clearly refer to different people, their voices are only \
-    similar. Use the transcript to choose between them, or leave the speaker \
-    unassigned.
+    Rules:
+    - Write "none" for a person with no clue. Never assign people to speakers in \
+    list order.
+    - Never give the same speaker to two different people.
+    - Use the email from the invitee list or voiceprint section. Never invent an \
+    email.
+    - If a <user_speaker_person_mapping> section is provided, those speakers are \
+    already correctly assigned. Leave them out.
 
-    If a <user_speaker_person_mapping> section is provided above, those speakers \
-    are already correctly assigned -- do not change them. Only assign the \
-    currently unassigned speakers.
+    Output ONLY one line per person, in this exact format, and nothing else:
+    <Name> | Speaker <number> or none | <email-or-blank>
 
-    Output ONLY one line per newly identified speaker and nothing else -- no \
-    preamble, no commentary, no markdown table, no numbering, no surrounding \
-    text. Each line MUST follow this EXACT format, using " | " (space pipe \
-    space) to separate exactly three fields:
-
-    ```
-    <speakerIndex> | <Full Name> | <email-or-blank>
-    ```
-
-    For example, your entire response must look exactly like this:
-
-    ```
-    0 | Daniel Lee | daniel@acme.com
-    1 | Priya Patel |
-    ```
+    Example output (other names and numbers):
+    Jeff Smith | Speaker 3 | jeff@example.com
+    Ana | none |
+    Lee | Speaker 1 |
     """
 
     /// The factory-default summary instruction. Editable copies start from this;

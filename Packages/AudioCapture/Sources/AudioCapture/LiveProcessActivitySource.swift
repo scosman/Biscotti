@@ -32,8 +32,9 @@ final class LiveProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
             let processListeners = Mutex<[AudioObjectID: [CoreAudioHelpers.ProcessPropertyListener]]>([:])
 
             // Reconcile per-process listeners against the current process list.
-            let reconcile: @Sendable () -> Void = {
+            let reconcile: @Sendable (_ trigger: String) -> Void = { trigger in
                 Self.reconcileListeners(
+                    trigger: trigger,
                     processListeners: processListeners,
                     queue: listenerQueue,
                     continuation: continuation
@@ -42,8 +43,7 @@ final class LiveProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
 
             // Register the system process list listener.
             let systemListener = CoreAudioHelpers.addProcessListListener(queue: listenerQueue) {
-                logger.debug("Process list changed — reconciling")
-                reconcile()
+                reconcile("process-list listener")
             }
 
             guard let systemListener else {
@@ -54,7 +54,7 @@ final class LiveProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
 
             // Initial reconcile to register per-process listeners for existing processes.
             listenerQueue.async {
-                reconcile()
+                reconcile("initial")
             }
 
             // Cleanup on termination.
@@ -82,11 +82,66 @@ final class LiveProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
         kAudioProcessPropertyIsRunningOutput
     ]
 
+    /// Log name for a monitored property selector.
+    static func propertyName(_ selector: AudioObjectPropertySelector) -> String {
+        switch selector {
+        case kAudioProcessPropertyIsRunning: "IsRunning"
+        case kAudioProcessPropertyIsRunningInput: "IsRunningInput"
+        case kAudioProcessPropertyIsRunningOutput: "IsRunningOutput"
+        default: "selector \(selector)"
+        }
+    }
+
+    /// `[12, 45]` — sorted object IDs for log lines.
+    static func idList(_ ids: Set<AudioObjectID>) -> String {
+        "[" + ids.sorted().map { String($0) }.joined(separator: ", ") + "]"
+    }
+
+    /// Registers one listener per monitored property on `processID`; each
+    /// fire yields into `continuation` so the monitor re-snapshots.
+    private static func registerListeners(
+        processID: AudioObjectID,
+        queue: DispatchQueue,
+        continuation: AsyncStream<Void>.Continuation
+    ) -> [CoreAudioHelpers.ProcessPropertyListener] {
+        monitoredProperties.compactMap { property in
+            let name = propertyName(property)
+            return CoreAudioHelpers.addProcessPropertyListener(
+                processID: processID,
+                property: property,
+                queue: queue,
+                handler: {
+                    // Per-fire noise: .info (persisted only with `log config`).
+                    logger.info("Listener fired: obj=\(processID, privacy: .public) \(name, privacy: .public)")
+                    continuation.yield()
+                }
+            )
+        }
+    }
+
+    /// Process-list changes are `.notice` (the evidence for a process
+    /// being replaced, e.g. on a tab reload); no-op reconciles are `.info`.
+    private static func logReconcile(
+        trigger: String,
+        added: Set<AudioObjectID>,
+        removed: Set<AudioObjectID>,
+        tracked: Int
+    ) {
+        if added.isEmpty, removed.isEmpty {
+            logger.info("Reconcile (\(trigger, privacy: .public)): no process changes, tracked=\(tracked, privacy: .public)")
+        } else {
+            logger.notice(
+                "Reconcile (\(trigger, privacy: .public)): added=\(idList(added), privacy: .public) removed=\(idList(removed), privacy: .public) tracked=\(tracked, privacy: .public)"
+            )
+        }
+    }
+
     /// Reconciles per-process property listeners against the current
     /// system process list. Adds listeners for new processes, removes
     /// all listeners for departed ones, then yields into the
     /// continuation so the monitor re-snapshots.
     private static func reconcileListeners(
+        trigger: String,
         processListeners: borrowing Mutex<[AudioObjectID: [CoreAudioHelpers.ProcessPropertyListener]]>,
         queue: DispatchQueue,
         continuation: AsyncStream<Void>.Continuation
@@ -105,9 +160,11 @@ final class LiveProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
 
         processListeners.withLock { listeners in
             let trackedIDs = Set(listeners.keys)
+            let removedIDs = trackedIDs.subtracting(currentIDs)
+            let addedIDs = currentIDs.subtracting(trackedIDs)
 
             // Remove departed — remove ALL listeners for each process
-            for removedID in trackedIDs.subtracting(currentIDs) {
+            for removedID in removedIDs {
                 if let removed = listeners.removeValue(forKey: removedID) {
                     for listener in removed {
                         CoreAudioHelpers.removeProcessPropertyListener(listener)
@@ -116,25 +173,14 @@ final class LiveProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
             }
 
             // Add new — register a listener for each monitored property
-            for newID in currentIDs.subtracting(trackedIDs) {
-                var registered: [CoreAudioHelpers.ProcessPropertyListener] = []
-                for property in monitoredProperties {
-                    if let listener = CoreAudioHelpers.addProcessPropertyListener(
-                        processID: newID,
-                        property: property,
-                        queue: queue,
-                        handler: {
-                            logger.debug("Process \(newID) running state changed")
-                            continuation.yield()
-                        }
-                    ) {
-                        registered.append(listener)
-                    }
-                }
+            for newID in addedIDs {
+                let registered = registerListeners(processID: newID, queue: queue, continuation: continuation)
                 if !registered.isEmpty {
                     listeners[newID] = registered
                 }
             }
+
+            logReconcile(trigger: trigger, added: addedIDs, removed: removedIDs, tracked: listeners.count)
         }
 
         // Intentional trailing yield: triggers a re-snapshot in the monitor

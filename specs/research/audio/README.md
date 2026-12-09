@@ -114,6 +114,8 @@ We can poll or listen for changes to `kAudioHardwarePropertyProcessObjectList` a
 
 **Caveat**: `kAudioProcessPropertyIsRunningOutput` reports IO registration, not non-zero sample contribution. A muted Zoom call still reports `true`. This is acceptable for our use case (we want to know when a meeting is active, not when someone is speaking).
 
+**Caveat (found 2026-12-08)**: per-process listeners do not report every input change. On macOS 15.6.1, only `kAudioProcessPropertyIsRunning` listeners fired; no `kAudioProcessPropertyIsRunningInput` fire was seen. A process that starts input while its IO already runs sends no notification (Safari after a Meet mic switch to a USB mic: `IsRunning` fired, input started 0.3 s later, no notification). Thus a notification-only detector can miss a mic that comes back. The auto-stop path reads the state actively before it stops a recording; see `hardware_debugging_workflow.md` §7, "Rule: auto-stop confirms actively that the mic stopped".
+
 **Sources:**
 - [Apple: kAudioHardwarePropertyProcessObjectList](https://developer.apple.com/documentation/coreaudio/kaudiohardwarepropertyprocessobjectlist)
 - [Apple: kAudioHardwarePropertyProcessIsAudible](https://developer.apple.com/documentation/coreaudio/kaudiohardwarepropertyprocessisaudible)

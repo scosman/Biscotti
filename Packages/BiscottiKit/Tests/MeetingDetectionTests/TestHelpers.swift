@@ -241,9 +241,12 @@ final class GateClock: Clock, @unchecked Sendable {
     private let lock = NSLock()
     private var isOpen = false
     private var sleepers: [ContinuationBox] = []
+    private var offset: Swift.Duration = .zero
 
+    /// Stands still until the test calls `advance(by:)`, so measured
+    /// intervals (diagnostic gap durations) are exact.
     var now: Instant {
-        .zero
+        lock.withLock { Instant(offset: offset) }
     }
 
     var minimumResolution: Swift.Duration {
@@ -289,14 +292,26 @@ final class GateClock: Clock, @unchecked Sendable {
             box.resume()
         }
     }
+
+    /// Moves `now` forward. Does not resume parked sleepers — only
+    /// `open()` does — so the test controls timer firing separately.
+    func advance(by duration: Swift.Duration) {
+        lock.withLock { offset += duration }
+    }
 }
 
 // MARK: - FakeActivitySource
 
 /// Fake `ActivitySource` that yields scripted snapshots on demand.
+///
+/// `currentSnapshot()` returns the current state: the last `emit`ted
+/// snapshot, or one set by `setCurrentWithoutNotification(_:)`.
 final class FakeActivitySource: ActivitySource, @unchecked Sendable {
     let continuation: AsyncStream<[AudioProcess]>.Continuation
     let stream: AsyncStream<[AudioProcess]>
+    private let lock = NSLock()
+    private var current: [AudioProcess] = []
+    private var reads = 0
 
     init() {
         var cont: AsyncStream<[AudioProcess]>.Continuation!
@@ -308,8 +323,27 @@ final class FakeActivitySource: ActivitySource, @unchecked Sendable {
         stream
     }
 
+    func currentSnapshot() async -> [AudioProcess] {
+        lock.withLock {
+            reads += 1
+            return current
+        }
+    }
+
+    /// Number of `currentSnapshot()` calls (active reads) so far.
+    var currentSnapshotReads: Int {
+        lock.withLock { reads }
+    }
+
     func emit(_ snapshot: [AudioProcess]) {
+        lock.withLock { current = snapshot }
         continuation.yield(snapshot)
+    }
+
+    /// Changes the current state with no notification — like a process
+    /// that starts input while its IO already runs.
+    func setCurrentWithoutNotification(_ snapshot: [AudioProcess]) {
+        lock.withLock { current = snapshot }
     }
 
     func finish() {
@@ -404,6 +438,53 @@ final class EventCollector {
     func settle() async {
         try? await Task.sleep(for: .milliseconds(50))
         await Task.yield()
+    }
+
+    func cancel() {
+        task?.cancel()
+    }
+}
+
+// MARK: - DiagnosticCollector
+
+/// Collects `MeetingDetector.diagnostics()` records, mirroring
+/// `EventCollector`.
+@MainActor
+final class DiagnosticCollector {
+    private(set) var diagnostics: [DetectionDiagnostic] = []
+    private(set) var finished = false
+    private var task: Task<Void, Never>?
+
+    func start(from detector: MeetingDetector) {
+        let stream = detector.diagnostics()
+        task = Task { [weak self] in
+            for await diagnostic in stream {
+                guard !Task.isCancelled else { break }
+                self?.diagnostics.append(diagnostic)
+            }
+            self?.finished = true
+        }
+    }
+
+    /// Waits until at least `count` diagnostics arrived or gives up
+    /// (iteration-bounded, like `EventCollector.waitForEvents`).
+    func waitFor(count: Int, maxIterations: Int = 500) async {
+        var iteration = 0
+        while diagnostics.count < count, iteration < maxIterations {
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(10))
+            iteration += 1
+        }
+    }
+
+    /// Waits until the stream finished or gives up.
+    func waitForFinish(maxIterations: Int = 500) async {
+        var iteration = 0
+        while !finished, iteration < maxIterations {
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(10))
+            iteration += 1
+        }
     }
 
     func cancel() {

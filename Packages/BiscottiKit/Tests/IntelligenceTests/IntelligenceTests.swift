@@ -1,9 +1,9 @@
-import DataStore
 import Foundation
 import LocalLLM
 import Testing
 import Transcription
 import VoiceprintMatching
+@testable import DataStore
 @testable import Intelligence
 
 // MARK: - Fakes
@@ -452,6 +452,64 @@ struct SpeakerMappingParserTests {
         let result = SpeakerMappingParser.parse(raw)
         #expect(result.isEmpty)
     }
+
+    @Test("index may use the transcript label")
+    func speakerLabelIndex() {
+        let raw = """
+        Speaker 2 | Marcus | marcus@kiln.tech
+        speaker 0 | Steve |
+        Speaker | Nobody |
+        """
+        let result = SpeakerMappingParser.parse(raw)
+        #expect(result.count == 2)
+        #expect(result[2]?.name == "Marcus")
+        #expect(result[2]?.email == "marcus@kiln.tech")
+        #expect(result[0]?.name == "Steve")
+    }
+
+    @Test("parses name-first lines; none means no speaker")
+    func nameFirst() {
+        let raw = """
+        Steve | Speaker 0 | steve@kiln.tech
+        Olivia | none | olivia@kiln.tech
+        Marcus | speaker 2 |
+        Lee | 3
+        """
+        let result = SpeakerMappingParser.parse(raw)
+        #expect(result.count == 3)
+        #expect(result[0] == .init(name: "Steve", email: "steve@kiln.tech"))
+        #expect(result[2] == .init(name: "Marcus", email: nil))
+        #expect(result[3]?.name == "Lee")
+    }
+
+    @Test("a line without an email does not replace one with an email")
+    func duplicateKeepsEmail() {
+        let raw = """
+        Jen | Speaker 0 | jen@kiln.tech
+        Jennifer | Speaker 0 |
+        """
+        let result = SpeakerMappingParser.parse(raw)
+        #expect(result[0] == .init(name: "Jen", email: "jen@kiln.tech"))
+    }
+
+    /// Placeholders E2B writes for speakers it could not identify (issue #143).
+    @Test("placeholder names are skipped")
+    func placeholderNames() {
+        let raw = """
+        0 | Unknown |
+        1 | no clue |
+        2 | (unknown) |
+        3 | Speaker 0 | blank
+        4 | <Full Name> |
+        5 | N/A |
+        6 | Speakerman |
+        7 | Steve | steve@kiln.tech
+        """
+        let result = SpeakerMappingParser.parse(raw)
+        #expect(result.count == 2)
+        #expect(result[6]?.name == "Speakerman")
+        #expect(result[7]?.name == "Steve")
+    }
 }
 
 // MARK: - TranscriptFormatter Tests
@@ -679,8 +737,20 @@ struct IntelligencePromptsTests {
         #expect(result.contains("Speaker 0: Hello"))
         #expect(result.contains("Speaker 1: Hi"))
         #expect(result.contains("</transcript>"))
-        #expect(result.contains("Match diarization speakers"))
-        #expect(result.contains("<speakerIndex> | <Full Name>"))
+        #expect(result.contains("Task: match people to the diarization speakers"))
+        #expect(result.contains("<Name> | Speaker <number> or none | <email-or-blank>"))
+    }
+
+    @Test("speakerTaskInstructions lists the name rules, one bullet per line")
+    func speakerTaskInstructionsNameRules() {
+        let expectedRules = """
+        How to find who a name belongs to:
+        - "I'm Jeff" or "This is Jeff": the speaker who says it is Jeff.
+        - "Thanks, Jeff" or "Thanks for that, Jeff": Jeff is the previous speaker.
+        - "Hi Jeff" or "Jeff, can you...": Jeff is the person being spoken to. In a 2-person conversation, that is the other speaker.
+        - The speaker who says a name is NOT that person, except in "I'm Jeff".
+        """
+        #expect(IntelligencePrompts.speakerTaskInstructions.contains(expectedRules))
     }
 
     @Test("summaryOnlyFirstUser includes named transcript and summary task")
@@ -697,7 +767,7 @@ struct IntelligencePromptsTests {
         #expect(result.contains("Alice: Hello"))
         #expect(result.contains("</transcript>"))
         #expect(result.contains("## Action Items"))
-        #expect(!result.contains("Match diarization"))
+        #expect(!result.contains("match people to the diarization speakers"))
     }
 
     @Test("summaryFollowUpUser is the summary instructions")
@@ -1353,7 +1423,7 @@ struct IntelligencePromptsTitleTests {
         #expect(result.contains("</transcript>"))
         #expect(result.lowercased().contains("title"))
         // Should NOT contain speaker-ID or summary instructions
-        #expect(!result.contains("Match diarization"))
+        #expect(!result.contains("match people to the diarization speakers"))
         #expect(!result.contains("## Action Items"))
     }
 }
@@ -2305,7 +2375,7 @@ struct IntelligenceVoiceprintIntegrationTests {
         #expect(sentUserContent.contains("<meeting_details>"))
         #expect(sentUserContent.contains("<voiceprint_matches>"))
         #expect(sentUserContent.contains("<transcript>"))
-        #expect(sentUserContent.contains("Match diarization speakers"))
+        #expect(sentUserContent.contains("Task: match people to the diarization speakers"))
 
         // Verify ordering: voiceprint block before transcript
         let vpRange = sentUserContent.range(of: "<voiceprint_matches>")
@@ -2341,10 +2411,106 @@ struct IntelligenceVoiceprintIntegrationTests {
 
         // But the rest of the prompt is intact
         #expect(userContent.contains("<transcript>"))
-        #expect(userContent.contains("Match diarization speakers"))
+        #expect(userContent.contains("Task: match people to the diarization speakers"))
 
         // Run completed successfully
         #expect(fixture.intel.jobs[meetingID] == .completed)
+    }
+}
+
+// MARK: - Placeholder title gating tests
+
+@Suite("Placeholder title intelligence gating")
+struct PlaceholderTitleGatingTests {
+    @Test("auto-run generates AI title for placeholder-titled meeting")
+    @MainActor func autoRun_placeholderTitle_getsAITitle() async throws {
+        let store = try makeStore()
+        let (meetingID, _) = try await makeMeetingWithTranscript(
+            store: store, title: "Imported from clip.m4a"
+        )
+
+        // Mark as placeholder via isolated actor access
+        try await store.read { iso in
+            let meeting = try #require(try iso.meeting(id: meetingID))
+            meeting.titleIsPlaceholder = true
+            try iso.save()
+        }
+
+        let session = FakeSession()
+        // generate call 1: speakers, generate call 2: title
+        session.generateResponses = ["0 | Alice |", "Sprint Planning"]
+        session.streamingTokens = [["Summary"]]
+
+        let fixture = makeIntelligence(store: store, session: session)
+        await fixture.intel.runAutoEnhancements(meetingID: meetingID)
+
+        let detail = try await store.meetingDetail(id: meetingID)
+        #expect(detail?.title == "Sprint Planning")
+        #expect(detail?.titleIsPlaceholder == false)
+    }
+
+    @Test("auto-run after AI title does not re-title")
+    @MainActor func autoRun_afterAITitle_doesNotRetitle() async throws {
+        let store = try makeStore()
+        let (meetingID, _) = try await makeMeetingWithTranscript(
+            store: store, title: "Imported from clip.m4a"
+        )
+
+        // Mark as placeholder via isolated actor access
+        try await store.read { iso in
+            let meeting = try #require(try iso.meeting(id: meetingID))
+            meeting.titleIsPlaceholder = true
+            try iso.save()
+        }
+
+        // First run: AI generates a title
+        let session1 = FakeSession()
+        session1.generateResponses = ["0 | Alice |", "Sprint Planning"]
+        session1.streamingTokens = [["Summary"]]
+        let fixture1 = makeIntelligence(store: store, session: session1)
+        await fixture1.intel.runAutoEnhancements(meetingID: meetingID)
+
+        let afterFirst = try await store.meetingDetail(id: meetingID)
+        #expect(afterFirst?.title == "Sprint Planning")
+
+        // Second run: title is no longer placeholder or default, so no title turn
+        let session2 = FakeSession()
+        session2.generateResponses = ["0 | Alice |"]
+        session2.streamingTokens = [["Updated summary"]]
+        let fixture2 = makeIntelligence(store: store, session: session2)
+        await fixture2.intel.runAutoEnhancements(meetingID: meetingID)
+
+        // Title unchanged -- only 1 generate call (speakers), no title turn
+        #expect(session2.generateCalls.count == 1)
+        let afterSecond = try await store.meetingDetail(id: meetingID)
+        #expect(afterSecond?.title == "Sprint Planning")
+    }
+
+    @Test("auto-run does not touch user-edited title")
+    @MainActor func autoRun_editedTitle_untouched() async throws {
+        let store = try makeStore()
+        let (meetingID, _) = try await makeMeetingWithTranscript(
+            store: store, title: "Imported from clip.m4a"
+        )
+
+        // Mark as placeholder, then user renames (clears placeholder, sets edited)
+        try await store.read { iso in
+            let meeting = try #require(try iso.meeting(id: meetingID))
+            meeting.titleIsPlaceholder = true
+            try iso.save()
+        }
+        try await store.setTitle("My Name For This", for: meetingID)
+
+        let session = FakeSession()
+        session.generateResponses = ["0 | Alice |"]
+        session.streamingTokens = [["Summary"]]
+        let fixture = makeIntelligence(store: store, session: session)
+        await fixture.intel.runAutoEnhancements(meetingID: meetingID)
+
+        // No title turn (only 1 generate call for speakers)
+        #expect(session.generateCalls.count == 1)
+        let detail = try await store.meetingDetail(id: meetingID)
+        #expect(detail?.title == "My Name For This")
     }
 }
 

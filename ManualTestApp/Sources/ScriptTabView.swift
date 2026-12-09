@@ -15,7 +15,7 @@ struct ScriptTabView: View {
     var body: some View {
         TabView {
             ForEach(wiredScripts) { script in
-                ScriptRunnerView(script: script, store: resultsStore)
+                runner(for: script)
                     .tabItem {
                         Text(script.title)
                     }
@@ -25,6 +25,17 @@ struct ScriptTabView: View {
         .padding()
     }
 
+    /// The standard step list, or the live playbook for scripts that need
+    /// their own panel above it.
+    @ViewBuilder
+    private func runner(for script: TestScript) -> some View {
+        if script.id == TestScript.meetingDetection.id {
+            MeetingDetectionPlaybookView(script: script, store: resultsStore)
+        } else {
+            ScriptRunnerView(script: script, store: resultsStore)
+        }
+    }
+
     /// Returns the path to the results JSON file.
     ///
     /// Resolution order:
@@ -32,6 +43,8 @@ struct ScriptTabView: View {
     /// 2. Repo-relative `ManualTestApp/Results/manual_test_results.json` resolved via
     ///    Xcode's `SRCROOT` build setting (the ManualTestApp project root).
     /// 3. Fallback: `~/Documents/ManualTestApp/manual_test_results.json`.
+    ///
+    /// Playbook session logs go in `ResultsStore.logsDirectory`, a `logs` folder beside it.
     ///
     /// During normal development builds (Xcode or `xcodebuild`), option 2 resolves to the
     /// checked-in results file so the app reads/writes the same file the CI gate checks.

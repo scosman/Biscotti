@@ -174,6 +174,14 @@ public enum FluidModelStore {
         let hasVocab = fileManager.fileExists(
             atPath: dir.appendingPathComponent("vocab.json").path
         )
-        return hasEncoder && hasDecoder && hasVocab
+        // Word timestamp heads: required so the adapter gets per-word timings
+        // instead of falling back to a single token for the entire audio.
+        let hasAlignmentHead = fileManager.fileExists(
+            atPath: dir.appendingPathComponent("cohere_alignment_head.mlmodelc").path
+        )
+        let hasAlignmentTokenizer = fileManager.fileExists(
+            atPath: dir.appendingPathComponent("alignment_tokenizer.json").path
+        )
+        return hasEncoder && hasDecoder && hasVocab && hasAlignmentHead && hasAlignmentTokenizer
     }
 }

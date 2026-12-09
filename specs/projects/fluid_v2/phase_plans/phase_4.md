@@ -2,13 +2,13 @@
 status: complete
 ---
 
-# Phase 5a: Cohere Adapter Build
+# Phase 4: Cohere Adapter Build
 
 ## Overview
 
-Build the Cohere adapter and supporting code (Phase 5's build items), ahead of Phase 4, against FluidAudio pinned to `main` revision `4f2da07` (which includes PR #1240's host-side word timestamp aligner and the #1243 fp16 pow fix). The hardware runs (Parakeet-leader re-run after the pin bump, Cohere STTLab run/analyze/judge) are deferred to a Mac run step.
+Build the Cohere adapter and supporting code against FluidAudio pinned to `main` revision `4f2da07` (which includes PR #1240's host-side word timestamp aligner and the #1243 fp16 pow fix). The hardware runs (Parakeet and Cohere STTLab runs, analyze, judge) are in Phase 5.
 
-User decision: pin to `main` now instead of waiting for a release. If Cohere shows timing issues in testing, wait for #1237 (native `alignment_head` timestamps) before locking. Record this decision in `implementation_plan.md`.
+User decision (2026-12-09): pin to `main` now instead of waiting for a release. If Cohere shows timing issues in testing, wait for #1237 before locking.
 
 ## Steps
 

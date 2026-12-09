@@ -118,10 +118,8 @@ public enum FluidModelCatalog {
             family: .cohere,
             repo: "FluidInference/cohere-transcribe-2.0-nano-coreml",
             folderName: "cohere-transcribe-2.0-nano",
-            // Placeholder: to be recorded from public HF API once a human
-            // verifies on hardware. The repo has q8/ and f16/ subdirectories;
-            // FluidAudio's Repo.cohereTranscribe2NanoCoreml points to q8/.
-            revision: "placeholder-needs-hardware-verification",
+            // Recorded from public HF API on 2026-12-09.
+            revision: "98f452ae43451bd13c66d9a9ef697f439c5e8a61",
             estimatedDownloadBytes: 600_000_000,
             languages: cohereLanguages,
             asrVersion: nil,

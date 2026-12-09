@@ -45,10 +45,7 @@ struct FluidModelCatalogTests {
     @Test("revision SHAs are 40-char hex strings (not placeholders)")
     func revisionsAreSHAs() {
         let hexPattern = /^[0-9a-f]{40}$/
-        // TODO: Phase 5b — record the real Cohere Nano HF revision SHA on hardware
-        // and remove this exception set.
-        let pendingRevisionModels: Set<String> = [TranscriptionMethod.cohereNanoV1.id]
-        for model in FluidModelCatalog.all where !pendingRevisionModels.contains(model.id) {
+        for model in FluidModelCatalog.all {
             #expect(model.revision.wholeMatch(of: hexPattern) != nil,
                     "\(model.id) has non-SHA revision: \(model.revision)")
         }

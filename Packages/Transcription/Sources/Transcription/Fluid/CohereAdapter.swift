@@ -7,8 +7,8 @@ import os.log
 /// Wraps FluidAudio's `CoherePipeline` with pause-aligned chunking (20 s max),
 /// verbatim mode, and language detection off (Biscotti's `FluidLanguageLabeler`
 /// handles language post-decode). The adapter maps `tokenTimings` to
-/// `[FluidToken]` so the shared `FluidWordBuilder` path is bypassed — Cohere's
-/// word aligner already delivers word-level timings.
+/// `[FluidToken]` so the tokens go through `FluidWordBuilder` like Parakeet
+/// (punctuation end-time, monotonic enforcement, probability clamping still apply).
 ///
 /// The decode-loop cap (256-slot KV cache) is surfaced as `cappedWindows`; the
 /// caller (STTLab, `FluidSTT`) decides whether to treat it as a warning or an
@@ -82,6 +82,11 @@ actor CohereAdapter: FluidFamilyAdapter {
             )
         }
 
+        // Surface partial alignment failures so STTLab runs can flag them.
+        if let alignmentError = result.alignmentError {
+            Self.log.warning("Cohere alignment: \(alignmentError)")
+        }
+
         // Prefer tokenTimings (word-level from the CTC aligner) when available.
         // Fall back to building tokens from the raw text if the aligner was not loaded.
         if let timings = result.tokenTimings {
@@ -95,9 +100,10 @@ actor CohereAdapter: FluidFamilyAdapter {
             }
         }
 
-        // No word timestamps: return a single token with the full text.
-        // FluidWordBuilder will handle splitting on `▁` boundaries.
-        Self.log.info("Cohere: no tokenTimings, returning full text as single token")
+        // No word timestamps: the alignment head was not loaded or all words
+        // failed alignment. This produces one giant "word" for the entire audio,
+        // which is unusable for STTLab evaluation.
+        Self.log.warning("Cohere: no tokenTimings, returning full text as single token")
         let duration = Double(samples.count) / 16000.0
         return result.text.isEmpty ? [] : [
             FluidToken(

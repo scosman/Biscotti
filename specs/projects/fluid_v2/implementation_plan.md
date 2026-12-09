@@ -6,7 +6,7 @@ status: complete
 
 Phases follow the delivery stages in `functional_spec.md` §9. Details live in `architecture.md` and `components/`. Every phase that touches `Packages/Transcription` marks the `tx_*` manual tests `not-run` (CLAUDE.md staleness rule).
 
-**Mac needed:** Phase 1 (build check, revision SHAs) and Phases 4, 5, 6 (hardware runs). The other phases can be coded on the Linux VM; CI builds and tests them.
+**Mac needed:** Phase 1 (build check, revision SHAs), Phase 4 (build check), and Phases 5, 6 (hardware runs). The other phases can be coded on the Linux VM; CI builds and tests them.
 
 ## Phases
 
@@ -25,7 +25,7 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
   - CLI `--engine fluid --method`.
   - Unit tests and `FluidAIModelTests` (`fluid_engine.md` §4–9, §13–14).
 
-### Stage 2: Test harness and Parakeet runs
+### Stage 2: Test harness and Cohere build
 - [x] **Phase 3: STTLab Fluid tooling.**
   - `sttlab fluid` and `fluid-load`.
   - Analysis challenger slot and the judge-file rename, plus `merge_decisions.py --from`.
@@ -33,29 +33,28 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
   - `repeatedRun` flag (builds the pure repeated-run detector that `CohereLoopGuard` reuses later).
   - `nemotron-probe` and `build_fluidaudiocli.sh`.
   - NOTES.md runbook and tests (`sttlab_fluid.md` §1–5, §7, §9).
-- [ ] **Phase 4: Parakeet runs (Mac).**
-  - Runs: Ultra (default and `melChunkContext` on), v3, and the Nemotron probe.
-  - Analyze, then judge (with reuse).
-  - Segment tuning: commit the `FluidSegmenter.Parameters.tuned` values and write `results/segmenting.md`.
-  - Interim `results/parakeet.md`. If Nemotron clearly wins, stop and amend the spec (functional spec §8.3).
-
-### Stage 3: Cohere
-- [x] **Phase 5a: Cohere adapter build.** *User decision (2026-12-09): build now, ahead of Phase 4, with FluidAudio pinned to `main` revision `4f2da07` (PR #1240 word aligner + #1243 fp16 pow fix). Re-pin to a tagged release when one ships. If Cohere shows timing issues in testing, wait for #1237 before locking.*
+- [x] **Phase 4: Cohere adapter build.** *User decision (2026-12-09): build now, ahead of Mac runs, with FluidAudio pinned to `main` revision `4f2da07` (PR #1240 word aligner + #1243 fp16 pow fix). Re-pin to a tagged release when one ships. If Cohere shows timing issues in testing, wait for #1237 before locking.*
   - Bump the FluidAudio pin to `main` revision `4f2da071b5c4d2fd948676163fb55a4a78e5de3c`.
   - Cohere API addendum to `fluid_engine.md` (from the real API at the pinned revision).
-  - `CohereAdapter`, `CohereChunker`, `CohereLoopGuard`, capped windows, spaceless-script bridge rule.
+  - `CohereAdapter`, `CohereLoopGuard`, capped windows, spaceless-script bridge rule.
   - Catalog entry, plus unit and AI tests.
   - Update `build_fluidaudiocli.sh` to the same revision.
-- [ ] **Phase 5b: Mac runs (Parakeet re-run + Cohere).** *Runs on hardware alongside Phase 4.*
-  - Re-run the Parakeet leader after the pin bump (functional spec §4.5).
-  - Cohere STTLab run, analyze and judge.
+
+### Stage 3: Mac runs
+- [ ] **Phase 5: Mac runs (Mac).**
+  - Runs: Parakeet Ultra (default and `melChunkContext` on), Parakeet v3, the Nemotron probe, and Cohere Nano — all on the pinned `main` revision.
+  - Analyze, then judge (with reuse).
+  - Segment tuning: commit the `FluidSegmenter.Parameters.tuned` values and write `results/segmenting.md`.
+  - Interim `results/parakeet.md` plus Cohere results. If Nemotron clearly wins, stop and amend the spec (functional spec §8.3).
 
 ### Stage 4: Lock
 - [ ] **Phase 6: Results and model lock.**
+  - Re-pin FluidAudio to a tagged release containing PR #1240 (or later) if one has shipped; if Cohere showed timing issues, wait for #1237 before locking.
   - Write `results/overview.md` with the pass/fail table (`sttlab_fluid.md` §8).
   - **User decision.** If nothing passes, record why and stop the project here.
   - Set `fluidCurrent` (a new id if the `melChunkContext` setting changed).
   - Delete the other family's adapter, catalog entries and tests (D9).
+  - If Cohere is locked: build the deferred loop-guard split-and-re-decode and capped-window re-decode-as-two-halves (functional spec §4.4), informed by the loop patterns seen in the Phase 5 runs.
   - Measure the `{Size}`, `{N}`, `{LangCount}` values for the UI.
   - Decide the default (functional spec §7.5).
 

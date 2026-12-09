@@ -13,40 +13,58 @@ public actor SpeakerAnalyzer {
         category: "SpeakerAnalyzer"
     )
 
+    private let modelCache: ModelCache
     private var speakerKit: SpeakerKit?
 
-    public init() {}
+    /// Set when a download replaced the model files; the next ``analyze``
+    /// loads again. Not unloaded at download time, so an analysis in
+    /// progress keeps its instance.
+    private var isStale = false
 
-    /// Downloads SpeakerKit models into ``ModelStorage`` if missing.
-    public func ensureModelsDownloaded() async throws {
-        if speakerKit == nil {
-            Self.log.info("SpeakerAnalyzer: downloading SpeakerKit models")
-            try Self.removeIncompleteModels()
-            do {
-                speakerKit = try await SpeakerKit(
-                    SpeakerKitConfigFactory.make(download: true, load: false)
-                )
-            } catch {
-                throw TranscriptionError.downloadFailed(
-                    "SpeakerKit: \(error.localizedDescription)"
-                )
-            }
-            Self.log.info("SpeakerAnalyzer: models ready")
-        }
+    public init() {
+        modelCache = .live()
     }
 
-    /// Run diarization on mic + system audio and return embedding sets and
-    /// speech durations without running STT.
-    public func analyze(micPath: String, systemPath: String) async throws -> SpeakerAnalysis {
+    /// Downloads SpeakerKit models into ``ModelStorage`` if missing, repairing
+    /// a partial download the same way the transcription engine does (see
+    /// ``ModelCache``). The only place this actor downloads: ``analyze``
+    /// loads read-only.
+    ///
+    /// - Throws: ``TranscriptionError``, or `CancellationError` if cancelled.
+    public func ensureModelsDownloaded() async throws {
+        Self.log.info("SpeakerAnalyzer: ensuring SpeakerKit models")
+        do {
+            if try await modelCache.ensureDownloaded(.speakerID).replacedFiles {
+                isStale = true
+            }
+        } catch {
+            if error is CancellationError || Task.isCancelled {
+                throw CancellationError()
+            }
+            throw error as? TranscriptionError
+                ?? .downloadFailed("SpeakerKit: \(error.localizedDescription)")
+        }
+        Self.log.info("SpeakerAnalyzer: models ready")
+    }
+
+    /// Run diarization on audio and return embedding sets and speech
+    /// durations without running STT. At least one path must be non-nil.
+    /// Call ``ensureModelsDownloaded()`` first.
+    public func analyze(micPath: String?, systemPath: String?) async throws -> SpeakerAnalysis {
         let mergeResult = try AudioLoading.loadAndMerge(
             micPath: micPath, systemPath: systemPath
         )
 
+        if isStale {
+            isStale = false
+            await unload()
+        }
         if speakerKit == nil {
-            try Self.removeIncompleteModels()
-            speakerKit = try await SpeakerKit(
-                SpeakerKitConfigFactory.make(download: true, load: false)
-            )
+            // Read-only load: no download, network or cache writes.
+            speakerKit = try await SpeakerKit(SpeakerKitConfigFactory.forLoading(
+                modelFolder: modelCache.componentDirectory(.speakerID),
+                downloadBase: modelCache.downloadBase
+            ))
         } else {
             try await speakerKit?.ensureModelsLoaded()
         }
@@ -73,20 +91,6 @@ public actor SpeakerAnalyzer {
     public func unload() async {
         await speakerKit?.unloadModels()
         speakerKit = nil
-    }
-
-    /// Delete incomplete SpeakerKit model folders so the SDK re-downloads them
-    /// (its own cache check accepts a partial download; see ``ModelIntegrity``).
-    ///
-    /// - Throws: ``TranscriptionError/downloadFailed(_:)`` if a folder cannot be deleted.
-    private static func removeIncompleteModels() throws {
-        let incomplete = try ModelIntegrity.removeIncompleteComponents(
-            ModelIntegrity.speakerKitComponents,
-            root: ModelIntegrity.speakerKitRoot
-        )
-        if !incomplete.isEmpty {
-            log.notice("SpeakerAnalyzer: models missing or incomplete (\(incomplete.count) component(s)); downloading")
-        }
     }
 }
 

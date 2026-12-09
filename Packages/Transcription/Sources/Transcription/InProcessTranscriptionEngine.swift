@@ -15,99 +15,102 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
     )
 
     private let method: TranscriptionMethod
-    private let resolvedSettings: ResolvedMethodSettings
+    private let defaultSettings: ResolvedMethodSettings
     private let statusMachine: ModelStatusMachine
     private let diskSpaceChecker: DiskSpaceChecking
+    private let modelCache: ModelCache
     private var whisperKit: WhisperKit?
     private var speakerKit: SpeakerKit?
 
-    /// The model download in progress, if any. Concurrent callers join it
-    /// rather than starting their own: the actor is re-entered while a download
-    /// awaits the SDK, and a second repair pass would delete the folders the
-    /// first one is still writing.
-    private var modelDownload: Task<Void, Error>?
+    /// Components whose files a download replaced since they were loaded.
+    /// The next load drops the old instance and loads again. Never unloaded
+    /// at download time: a job may be using the instance (``processAudio``
+    /// does not hold ``modelWork`` while it transcribes or diarizes).
+    private var staleComponents: Set<ModelComponent> = []
 
-    /// Status callbacks of every caller waiting on ``modelDownload``.
-    private var downloadStatusObservers: [@Sendable (String) -> Void] = []
+    /// Serializes this engine's model downloads, repairs, loads and deletes.
+    /// The actor is re-entered at every `await`, so without this two
+    /// overlapping calls could interleave. This is per engine instance (the
+    /// XPC worker runs one engine per connection); engines and processes
+    /// coordinate through ``ModelCache``'s per-component file lock.
+    private let modelWork = AsyncSerialLock()
 
-    /// The last stage message of ``modelDownload``, replayed to callers that join it.
-    private var downloadStage: String?
-
-    /// Estimated bytes required for model download (STT + diarization).
-    /// Sized per model variant (on-disk size + headroom) + SpeakerKit ~33 MB.
-    /// We use a conservative estimate based on the model name.
-    private var estimatedDownloadBytes: Int64 {
-        if resolvedSettings.sttModel.contains("1307MB") {
+    /// Estimated bytes required for the Whisper model download.
+    private var estimatedWhisperDownloadBytes: Int64 {
+        if defaultSettings.sttModel.contains("1307MB") {
             1_400_000_000 // ~1.3 GB + headroom
-        } else if resolvedSettings.sttModel.contains("1049MB") {
+        } else if defaultSettings.sttModel.contains("1049MB") {
             1_150_000_000
-        } else if resolvedSettings.sttModel.contains("954MB") {
+        } else if defaultSettings.sttModel.contains("954MB") {
             1_050_000_000
-        } else if resolvedSettings.sttModel.contains("626MB") {
-            750_000_000 // ~626 MB + headroom + SpeakerKit ~33 MB
+        } else if defaultSettings.sttModel.contains("626MB") {
+            750_000_000
         } else {
             3_300_000_000 // full-precision ~3.1 GB + headroom
         }
     }
 
+    /// Estimated bytes for SpeakerKit download.
+    private static let estimatedSpeakerIDDownloadBytes: Int64 = 50_000_000
+
     public init(
         method: TranscriptionMethod = .current
     ) {
-        self.method = method
-        resolvedSettings = MethodResolver.resolve(method)
-        statusMachine = ModelStatusMachine(initial: .needsDownload)
-        diskSpaceChecker = SystemDiskSpaceChecker()
+        self.init(method: method, diskSpaceChecker: SystemDiskSpaceChecker())
     }
 
-    /// Internal init for testing with an injected disk-space checker.
+    /// Internal init for testing with an injected disk-space checker and
+    /// model cache (file listing + SDK download seams).
     init(
         method: TranscriptionMethod = .current,
-        diskSpaceChecker: DiskSpaceChecking
+        diskSpaceChecker: DiskSpaceChecking,
+        modelCache: ModelCache = .live()
     ) {
         self.method = method
-        resolvedSettings = MethodResolver.resolve(method)
+        defaultSettings = MethodResolver.resolve(method)
         statusMachine = ModelStatusMachine(initial: .needsDownload)
         self.diskSpaceChecker = diskSpaceChecker
+        self.modelCache = modelCache
     }
 
     // MARK: - TranscriptionEngine
 
     public func ensureModelsDownloaded(
+        components: Set<ModelComponent>,
         status: @escaping @Sendable (String) -> Void
     ) async throws {
-        if let running = modelDownload {
-            Self.log.debug("ensureModelsDownloaded: joining download in progress")
-            downloadStatusObservers.append(status)
-            if let downloadStage { status(downloadStage) }
-            do {
-                try await running.value
-            } catch where running.isCancelled && !Task.isCancelled {
-                // The caller that started the download was cancelled, but this
-                // one still needs the models: start a new download.
-                Self.log.debug("ensureModelsDownloaded: shared download was cancelled; retrying")
-                endDownload(running)
-                try await ensureModelsDownloaded(status: status)
-            }
-            return
+        await modelWork.acquire()
+        defer { modelWork.release() }
+        // Waiting for modelWork does not observe cancellation; stop here
+        // rather than check disk, take the file lock and hit the network.
+        try Task.checkCancellation()
+        Self.log.debug("ensureModelsDownloaded: begin, components=\(components.map(\.rawValue))")
+        try await checkDiskSpace(components: components)
+        await statusMachine.transition(to: .downloading(progress: 0.0))
+
+        // No numeric progress: the SDK's only progress signal is file-count
+        // weighted (one ~3 GB file counts the same as a tiny config), which is
+        // misleading, so we report a status message per stage instead.
+        if components.contains(.whisper) {
+            status("Downloading speech-to-text model")
+            try await syncModel(.whisper)
         }
-        let download = Task { try await self.downloadModels() }
-        modelDownload = download
-        downloadStatusObservers = [status]
-        defer { endDownload(download) }
-        try await withTaskCancellationHandler {
-            try await download.value
-        } onCancel: {
-            download.cancel()
+        if components.contains(.speakerID) {
+            status("Downloading speaker ID model")
+            try await syncModel(.speakerID)
         }
+        Self.log.debug("ensureModelsDownloaded: complete")
     }
 
     public func processAudio(
-        micPath: String,
-        systemPath: String,
-        customVocabulary: [String]
+        micPath: String?,
+        systemPath: String?,
+        customVocabulary: [String],
+        config: TranscriptionConfig
     ) async throws -> TranscriptResult {
-        Self.log.debug("processAudio: begin")
+        Self.log.debug("processAudio: begin, engine=\(config.engine.rawValue)")
         let startTime = CFAbsoluteTimeGetCurrent()
+        let settings = MethodResolver.resolve(config.method)
 
         let mergeResult = try loadAndMergeAudio(
             micPath: micPath, systemPath: systemPath
@@ -115,19 +118,44 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
 
         await statusMachine.transition(to: .running)
 
-        let sttResults = try await runSTT(
-            audioArray: mergeResult.samples, customVocabulary: customVocabulary
-        )
+        let sttResults: [TranscriptionResult]
+        switch settings.engine {
+        case .whisper:
+            sttResults = try await runWhisperSTT(
+                audioArray: mergeResult.samples,
+                customVocabulary: customVocabulary,
+                settings: settings
+            )
+            if settings.sequentialLoading { await unloadWhisperKit() }
 
-        if resolvedSettings.sequentialLoading { await unloadWhisperKit() }
+        case .apple:
+            guard let locale = config.locale else {
+                throw TranscriptionError.engineUnavailable("No locale specified for Apple Speech")
+            }
+            sttResults = try await runAppleSTT(
+                samples: mergeResult.samples,
+                duration: mergeResult.duration,
+                locale: locale,
+                status: { _ in } // status messages go through the XPC status channel
+            )
+        }
 
         let diarization = try await runDiarization(audioArray: mergeResult.samples)
 
-        if resolvedSettings.sequentialLoading { await unloadSpeakerKit() }
+        if settings.sequentialLoading { await unloadSpeakerKit() }
+
+        let language: String = switch settings.engine {
+        case .whisper:
+            sttResults.first?.language ?? "unknown"
+        case .apple:
+            config.locale ?? "unknown"
+        }
 
         let result = assembleResult(
             sttResults: sttResults, diarization: diarization,
-            audioDuration: mergeResult.duration, startTime: startTime
+            audioDuration: mergeResult.duration, startTime: startTime,
+            methodId: config.method.id, language: language,
+            settings: settings
         )
 
         await statusMachine.transition(to: .ready)
@@ -143,15 +171,19 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
         Self.log.debug("unloadModels: complete")
     }
 
-    public func modelsPresent() async -> Bool {
-        Self.log.debug("modelsPresent: checking disk")
-        let sttPresent = Self.whisperKitModelsPresent(
-            repo: resolvedSettings.sttModelRepo,
-            model: resolvedSettings.sttModel
-        )
-        let speakerPresent = Self.speakerKitModelsPresent()
-        Self.log.debug("modelsPresent: stt=\(sttPresent), speaker=\(speakerPresent)")
-        return sttPresent && speakerPresent
+    public func modelsPresent(components: Set<ModelComponent>) async -> Bool {
+        Self.log.debug("modelsPresent: checking components=\(components.map(\.rawValue))")
+        return components.allSatisfy { modelCache.isPresent(source(for: $0)) }
+    }
+
+    public func deleteModels(_ components: Set<ModelComponent>) async throws {
+        await modelWork.acquire()
+        defer { modelWork.release() }
+        Self.log.debug("deleteModels: \(components.map(\.rawValue))")
+        await unloadModels()
+        for component in components.sorted(by: { $0.rawValue < $1.rawValue }) {
+            try await modelCache.delete(source(for: component))
+        }
     }
 
     public func status() async -> ModelStatus {
@@ -162,34 +194,18 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
 // MARK: - Read-only disk checks
 
 extension InProcessTranscriptionEngine {
-    /// Check if WhisperKit model files are present on disk at the expected
-    /// download location. Does NOT load, compile, or download anything.
-    ///
-    /// The Hub client writes models to:
-    ///   `downloadBase/models/<repo>/<model>/`
-    /// Every expected `.mlmodelc` bundle and config file must be present (see
-    /// ``ModelIntegrity``), so a partial download reports as not present.
-    static func whisperKitModelsPresent(
-        repo: String,
-        model: String
+    /// Whether `component` is on disk in the shared model cache, without
+    /// loading, downloading or touching the network (see ``ModelCache/isPresent(_:)``).
+    static func componentPresent(
+        _ component: ModelComponent,
+        settings: ResolvedMethodSettings
     ) -> Bool {
-        ModelIntegrity.isComplete(
-            [ModelIntegrity.whisperKitComponent(modelName: model)],
-            root: ModelIntegrity.whisperKitRoot(repo: repo)
-        )
+        ModelCache.live().isPresent(.forComponent(component, settings: settings))
     }
 
-    /// Check if SpeakerKit (Pyannote) model files are present on disk.
-    ///
-    /// SpeakerKit downloads to:
-    ///   `downloadBase/models/argmaxinc/speakerkit-coreml/`
-    /// Every component (segmenter, embedder, PLDA) must have all its expected
-    /// files (see ``ModelIntegrity``), so a partial download reports as not present.
-    static func speakerKitModelsPresent() -> Bool {
-        ModelIntegrity.isComplete(
-            ModelIntegrity.speakerKitComponents,
-            root: ModelIntegrity.speakerKitRoot
-        )
+    /// The model source for `component` under this engine's method.
+    func source(for component: ModelComponent) -> ModelSource {
+        .forComponent(component, settings: defaultSettings)
     }
 }
 
@@ -197,20 +213,22 @@ extension InProcessTranscriptionEngine {
 
 private extension InProcessTranscriptionEngine {
     func loadAndMergeAudio(
-        micPath: String, systemPath: String
+        micPath: String?, systemPath: String?
     ) throws -> AudioLoading.MergeResult {
         try AudioLoading.loadAndMerge(micPath: micPath, systemPath: systemPath)
     }
 
-    func runSTT(
-        audioArray: [Float], customVocabulary: [String]
+    func runWhisperSTT(
+        audioArray: [Float],
+        customVocabulary: [String],
+        settings: ResolvedMethodSettings
     ) async throws -> [TranscriptionResult] {
         do {
             try await ensureWhisperKitLoaded()
 
             var decodingOptions = DecodingOptions(
-                detectLanguage: resolvedSettings.detectLanguage,
-                wordTimestamps: resolvedSettings.enableWordTimestamps
+                detectLanguage: settings.detectLanguage,
+                wordTimestamps: settings.enableWordTimestamps
             )
 
             if let promptText = VocabularyFormatter.formatPrompt(from: customVocabulary) {
@@ -225,6 +243,36 @@ private extension InProcessTranscriptionEngine {
             return try await whisper.transcribe(
                 audioArray: audioArray,
                 decodeOptions: decodingOptions
+            )
+        } catch let error as TranscriptionError {
+            await statusMachine.transition(to: .error(error))
+            throw error
+        } catch {
+            let wrappedError = TranscriptionError.transcriptionFailed(error.localizedDescription)
+            await statusMachine.transition(to: .error(wrappedError))
+            throw wrappedError
+        }
+    }
+
+    func runAppleSTT(
+        samples: [Float],
+        duration: TimeInterval,
+        locale: String,
+        status: @escaping @Sendable (String) -> Void
+    ) async throws -> [TranscriptionResult] {
+        do {
+            #if canImport(Speech)
+                if #available(macOS 26, *) {
+                    return try await AppleSpeechSTT.transcribe(
+                        samples: samples,
+                        duration: duration,
+                        locale: locale,
+                        status: status
+                    )
+                }
+            #endif
+            throw TranscriptionError.engineUnavailable(
+                "Apple Speech requires macOS 26 or later"
             )
         } catch let error as TranscriptionError {
             await statusMachine.transition(to: .error(error))
@@ -257,13 +305,17 @@ private extension InProcessTranscriptionEngine {
         }
     }
 
+    // swiftlint:disable:next function_parameter_count
     func assembleResult(
         sttResults: [TranscriptionResult],
         diarization: DiarizationResult,
         audioDuration: TimeInterval,
-        startTime: CFAbsoluteTime
+        startTime: CFAbsoluteTime,
+        methodId: String,
+        language: String,
+        settings: ResolvedMethodSettings
     ) -> TranscriptResult {
-        let strategy: SpeakerInfoStrategy = switch resolvedSettings.diarizationStrategy {
+        let strategy: SpeakerInfoStrategy = switch settings.diarizationStrategy {
         case .subsegment: .subsegment
         case .segment: .segment
         }
@@ -273,13 +325,12 @@ private extension InProcessTranscriptionEngine {
             strategy: strategy
         )
 
-        let language = sttResults.first?.language ?? "unknown"
         let segments = SegmentBuilder.buildSegments(from: speakerSegmentGroups)
         let elapsed = CFAbsoluteTimeGetCurrent() - startTime
         let spans = SpeakerDurations.spans(from: diarization)
 
         let rawResult = TranscriptResult(
-            transcriptionMethodId: method.id,
+            transcriptionMethodId: methodId,
             language: language,
             speakerCount: diarization.speakerCount,
             segments: segments,
@@ -295,21 +346,24 @@ private extension InProcessTranscriptionEngine {
 // MARK: - Model lifecycle helpers
 
 private extension InProcessTranscriptionEngine {
+    /// Loads WhisperKit if needed, read-only: from the files in the cache,
+    /// with no download, network or cache writes (see
+    /// ``WhisperKitConfigFactory/forLoading(model:repo:modelFolder:downloadBase:)``).
+    /// Downloading and repair only happen in
+    /// ``ensureModelsDownloaded(components:status:)``, which callers run
+    /// first. Serialized with this engine's downloads.
     func ensureWhisperKitLoaded() async throws {
-        if whisperKit == nil {
-            await waitForRunningDownload()
-            try await removeIncompleteModels(
-                [ModelIntegrity.whisperKitComponent(modelName: resolvedSettings.sttModel)],
-                root: ModelIntegrity.whisperKitRoot(repo: resolvedSettings.sttModelRepo)
-            )
+        await modelWork.acquire()
+        defer { modelWork.release() }
+        if staleComponents.remove(.whisper) != nil {
+            Self.log.info("WhisperKit: model files changed; reloading")
+            await unloadWhisperKit()
         }
         if whisperKit == nil {
             Self.log.info("WhisperKit: loading model (first init)")
             await statusMachine.transition(to: .loading)
             do {
-                whisperKit = try await WhisperKit(
-                    makeWhisperConfig(load: true, download: true)
-                )
+                whisperKit = try await WhisperKit(makeWhisperLoadConfig())
             } catch {
                 let wrappedError = TranscriptionError.modelLoadFailed(
                     "WhisperKit: \(error.localizedDescription)"
@@ -325,20 +379,18 @@ private extension InProcessTranscriptionEngine {
         }
     }
 
+    /// Loads SpeakerKit if needed, read-only; see ``ensureWhisperKitLoaded()``.
     func ensureSpeakerKitLoaded() async throws {
-        if speakerKit == nil {
-            await waitForRunningDownload()
-            try await removeIncompleteModels(
-                ModelIntegrity.speakerKitComponents,
-                root: ModelIntegrity.speakerKitRoot
-            )
+        await modelWork.acquire()
+        defer { modelWork.release() }
+        if staleComponents.remove(.speakerID) != nil {
+            Self.log.info("SpeakerKit: model files changed; reloading")
+            await unloadSpeakerKit()
         }
         if speakerKit == nil {
             Self.log.info("SpeakerKit: loading model (first init)")
             do {
-                speakerKit = try await SpeakerKit(
-                    makeSpeakerConfig(download: true, load: false)
-                )
+                speakerKit = try await SpeakerKit(makeSpeakerLoadConfig())
             } catch {
                 let wrappedError = TranscriptionError.modelLoadFailed(
                     "SpeakerKit: \(error.localizedDescription)"
@@ -367,54 +419,24 @@ private extension InProcessTranscriptionEngine {
 // MARK: - Download helpers
 
 private extension InProcessTranscriptionEngine {
-    /// The body of ``ensureModelsDownloaded(status:)``; runs at most once at a time.
-    func downloadModels() async throws {
-        Self.log.debug("ensureModelsDownloaded: begin")
-        try await checkDiskSpace()
-        await statusMachine.transition(to: .downloading(progress: 0.0))
-
-        // No numeric progress: the SDK's only progress signal is file-count
-        // weighted (one ~3 GB file counts the same as a tiny config), which is
-        // misleading, so we report a status message per stage instead.
-        try await downloadWhisperKitIfNeeded()
-        try await downloadSpeakerKitIfNeeded()
-        Self.log.debug("ensureModelsDownloaded: complete")
-    }
-
-    /// Sends a stage message to every caller waiting on the download.
-    func reportStage(_ message: String) {
-        downloadStage = message
-        for observer in downloadStatusObservers {
-            observer(message)
+    func checkDiskSpace(components: Set<ModelComponent>) async throws {
+        var requiredBytes: Int64 = 0
+        if components.contains(.whisper), !modelCache.isPresent(source(for: .whisper)) {
+            requiredBytes += estimatedWhisperDownloadBytes
         }
-    }
-
-    /// Clears the download state, unless a newer download has replaced `download`.
-    func endDownload(_ download: Task<Void, Error>) {
-        guard modelDownload == download else { return }
-        modelDownload = nil
-        downloadStatusObservers = []
-        downloadStage = nil
-    }
-
-    /// Waits for a download started by ``ensureModelsDownloaded(status:)`` so
-    /// the load path doesn't repair folders that are still being written. Its
-    /// error is ignored here; the load path repairs and downloads on its own.
-    func waitForRunningDownload() async {
-        if let running = modelDownload {
-            _ = try? await running.value
+        if components.contains(.speakerID), !modelCache.isPresent(source(for: .speakerID)) {
+            requiredBytes += Self.estimatedSpeakerIDDownloadBytes
         }
-    }
+        guard requiredBytes > 0 else { return }
 
-    func checkDiskSpace() async throws {
         do {
-            try diskSpaceChecker.checkAvailableSpace(requiredBytes: estimatedDownloadBytes)
+            try diskSpaceChecker.checkAvailableSpace(requiredBytes: requiredBytes)
         } catch let error as TranscriptionError {
             await statusMachine.transition(to: .error(error))
             throw error
         } catch {
             let wrappedError = TranscriptionError.insufficientDisk(
-                requiredBytes: estimatedDownloadBytes,
+                requiredBytes: requiredBytes,
                 availableBytes: 0
             )
             await statusMachine.transition(to: .error(wrappedError))
@@ -422,83 +444,47 @@ private extension InProcessTranscriptionEngine {
         }
     }
 
-    func downloadWhisperKitIfNeeded() async throws {
-        let components = [ModelIntegrity.whisperKitComponent(modelName: resolvedSettings.sttModel)]
-        let root = ModelIntegrity.whisperKitRoot(repo: resolvedSettings.sttModelRepo)
-        if try await removeIncompleteModels(components, root: root) {
-            await unloadWhisperKit()
-        }
-        guard whisperKit == nil else { return }
-        reportStage("Downloading speech-to-text model")
-        do {
-            whisperKit = try await WhisperKit(makeWhisperConfig(load: false, download: true))
-            try ModelIntegrity.requireComplete(components, root: root, label: "WhisperKit")
-        } catch {
-            await unloadWhisperKit()
-            let wrappedError = error as? TranscriptionError
-                ?? .downloadFailed("WhisperKit: \(error.localizedDescription)")
-            await statusMachine.transition(to: .error(wrappedError))
-            throw wrappedError
-        }
-    }
-
-    func downloadSpeakerKitIfNeeded() async throws {
-        let components = ModelIntegrity.speakerKitComponents
-        let root = ModelIntegrity.speakerKitRoot
-        if try await removeIncompleteModels(components, root: root) {
-            await unloadSpeakerKit()
-        }
-        guard speakerKit == nil else { return }
-        reportStage("Downloading speaker ID model")
-        do {
-            speakerKit = try await SpeakerKit(makeSpeakerConfig(download: true, load: false))
-            try ModelIntegrity.requireComplete(components, root: root, label: "SpeakerKit")
-        } catch {
-            await unloadSpeakerKit()
-            let wrappedError = error as? TranscriptionError
-                ?? .downloadFailed("SpeakerKit: \(error.localizedDescription)")
-            await statusMachine.transition(to: .error(wrappedError))
-            throw wrappedError
-        }
-    }
-
-    /// Delete incomplete model folders so the following SDK download fetches
-    /// them again. The SDK's own cache check accepts a partial download as
-    /// valid ([argmax-oss-swift#491](https://github.com/argmaxinc/argmax-oss-swift/issues/491)).
+    /// Brings `component` up to date through the model cache: downloads it if
+    /// missing, repairs a partial download, and lets the SDK fetch updates
+    /// (see ``ModelCache``). Always runs the SDK step. Runs with
+    /// ``modelWork`` held.
     ///
-    /// - Returns: `true` if any component was incomplete, so the caller drops
-    ///   the in-memory instance that was created from those files.
-    @discardableResult
-    func removeIncompleteModels(
-        _ components: [ModelComponent],
-        root: URL
-    ) async throws -> Bool {
+    /// Rethrows cancellation as `CancellationError` (status back to
+    /// `needsDownload`); wraps any other failure as a ``TranscriptionError``.
+    func syncModel(_ component: ModelComponent) async throws {
+        let modelSource = source(for: component)
         do {
-            let incomplete = try ModelIntegrity.removeIncompleteComponents(components, root: root)
-            if !incomplete.isEmpty {
-                Self.log.notice("Models missing or incomplete (\(incomplete.count) component(s)); downloading")
+            if try await modelCache.ensureDownloaded(modelSource).replacedFiles {
+                // Reload on next use; a running job keeps its instance.
+                staleComponents.insert(component)
             }
-            return !incomplete.isEmpty
-        } catch let error as TranscriptionError {
-            await statusMachine.transition(to: .error(error))
-            throw error
+        } catch {
+            if error is CancellationError || Task.isCancelled {
+                await statusMachine.forceSet(.needsDownload)
+                throw CancellationError()
+            }
+            let wrappedError = error as? TranscriptionError
+                ?? .downloadFailed("\(modelSource.label): \(error.localizedDescription)")
+            await statusMachine.transition(to: .error(wrappedError))
+            throw wrappedError
         }
     }
 
-    /// Build a WhisperKit configuration anchored at the shared cache location.
-    func makeWhisperConfig(load: Bool, download: Bool) -> WhisperKitConfig {
-        WhisperKitConfig(
-            model: resolvedSettings.sttModel,
-            downloadBase: ModelStorage.downloadBase,
-            modelRepo: resolvedSettings.sttModelRepo,
-            verbose: false,
-            load: load,
-            download: download
+    /// The read-only WhisperKit load configuration for this engine's model.
+    func makeWhisperLoadConfig() -> WhisperKitConfig {
+        WhisperKitConfigFactory.forLoading(
+            model: defaultSettings.sttModel,
+            repo: defaultSettings.sttModelRepo,
+            modelFolder: modelCache.componentDirectory(source(for: .whisper)),
+            downloadBase: modelCache.downloadBase
         )
     }
 
-    /// Build a SpeakerKit (Pyannote) configuration anchored at the shared cache.
-    func makeSpeakerConfig(download: Bool, load: Bool) -> PyannoteConfig {
-        SpeakerKitConfigFactory.make(download: download, load: load)
+    /// The read-only SpeakerKit load configuration.
+    func makeSpeakerLoadConfig() -> PyannoteConfig {
+        SpeakerKitConfigFactory.forLoading(
+            modelFolder: modelCache.componentDirectory(source(for: .speakerID)),
+            downloadBase: modelCache.downloadBase
+        )
     }
 }

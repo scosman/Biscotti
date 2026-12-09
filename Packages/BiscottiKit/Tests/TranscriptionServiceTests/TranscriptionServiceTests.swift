@@ -399,6 +399,44 @@ struct TranscriptionConcurrencyTests {
         #expect(service.jobs[meetingID1] == .completed)
     }
 
+    @Test("Duplicate request for the in-flight meeting does not clobber its status")
+    @MainActor
+    func duplicateRequestForInFlightMeetingIsNoOp() async throws {
+        // Regression: a double stop (e.g. double-clicked Stop) enqueued two
+        // transcriptions for the same meeting. The second hit the in-flight
+        // guard and overwrote the live job's status with "Another
+        // transcription is already in progress." even though the first job
+        // went on to succeed.
+        let blockingEngine = BlockingFakeTranscriber()
+        let store = try DataStore(storage: .inMemory)
+        let service = TranscriptionService(
+            store: store, engine: blockingEngine, vocabulary: VocabularyService(store: store)
+        )
+        let meetingID = try await store.createMeeting(title: "Meeting")
+        let mic = AudioFileRef(role: .mic, path: "/tmp/d/mic.aac", byteSize: 100, isPresent: true)
+        let sys = AudioFileRef(role: .system, path: "/tmp/d/system.aac", byteSize: 100, isPresent: true)
+        try await store.attachAudio([mic, sys], to: meetingID)
+
+        let firstJobTask = Task { @MainActor in
+            await service.transcribe(meetingID: meetingID)
+        }
+        for _ in 0 ..< 200 {
+            if blockingEngine.backing.processAudioCallCount > 0 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(service.jobs[meetingID] == .transcribing)
+
+        // Duplicate request for the same meeting while it is in flight.
+        await service.transcribe(meetingID: meetingID)
+        #expect(service.jobs[meetingID] == .transcribing)
+
+        blockingEngine.backing.unblock()
+        await firstJobTask.value
+
+        #expect(service.jobs[meetingID] == .completed)
+        #expect(blockingEngine.backing.processAudioCallCount == 1)
+    }
+
     @Test("Status progresses through downloadingModel, transcribing, completed")
     @MainActor
     func statusProgression() async throws {
@@ -490,18 +528,10 @@ struct TranscriptionShutdownReentrancyTests {
         // shutdown was called exactly once (the original job's teardown).
         #expect(reentrantEngine.backing.shutdownCallCount == 1)
 
-        // The re-entrant transcribe() was rejected by the in-flight guard,
-        // so the final job status is the "already in progress" failure
-        // (the guard's rejection overwrites the original .completed).
-        // The critical invariant is that no second engine call was made.
-        if case let .failed(message, retriable) = service.jobs[meetingID] {
-            #expect(message.contains("already in progress"))
-            #expect(retriable == true)
-        } else {
-            // .completed is also acceptable if the re-entrant call was
-            // rejected before it could overwrite the status.
-            #expect(service.jobs[meetingID] == .completed)
-        }
+        // The re-entrant transcribe() targets the in-flight meeting, so the
+        // guard drops it without touching that meeting's status: the
+        // original job's .completed survives.
+        #expect(service.jobs[meetingID] == .completed)
     }
 
     @Test("Engine is callable again after runJob fully completes (no permanent lockout)")
@@ -543,22 +573,26 @@ private struct ReentrantShutdownFakeTranscriber: Transcribing, @unchecked Sendab
     let backing = Backing()
 
     func ensureModelsDownloaded(
+        _: Set<ModelComponent>,
         status _: (@Sendable (String) -> Void)?
     ) async throws {
         backing.ensureModelsCallCount += 1
     }
 
     func processAudio(
-        mic _: URL,
-        system _: URL,
-        customVocabulary _: [String]
+        mic _: URL?,
+        system _: URL?,
+        customVocabulary _: [String],
+        config _: TranscriptionConfig
     ) async throws -> TranscriptResult {
         FakeTranscriber.defaultResult
     }
 
-    func modelsPresent() async -> Bool {
+    func modelsPresent(_: Set<ModelComponent>) async -> Bool {
         true
     }
+
+    func deleteModels(_: Set<ModelComponent>) async throws {}
 
     func shutdown() async {
         backing.shutdownCallCount += 1
@@ -583,6 +617,20 @@ private struct BlockingFakeTranscriber: Transcribing, @unchecked Sendable {
 
         let blocker: UnsafeContinuation<Void, Never>?
         var processAudioCalled = false
+        /// Guards `_unblocked` and `_processAudioCallCount`: both are written
+        /// and read from both the MainActor test and the off-actor
+        /// `processAudio` poll loop.
+        private let callCountLock = NSLock()
+        private var _processAudioCallCount = 0
+
+        /// Number of `processAudio` calls so far.
+        var processAudioCallCount: Int {
+            callCountLock.withLock { _processAudioCallCount }
+        }
+
+        func recordProcessAudioCall() {
+            callCountLock.withLock { _processAudioCallCount += 1 }
+        }
 
         init() {
             blocker = nil
@@ -590,28 +638,31 @@ private struct BlockingFakeTranscriber: Transcribing, @unchecked Sendable {
         }
 
         func unblock() {
-            _unblocked = true
+            callCountLock.withLock { _unblocked = true }
         }
 
         var isUnblocked: Bool {
-            _unblocked
+            callCountLock.withLock { _unblocked }
         }
     }
 
     let backing = Backing()
 
     func ensureModelsDownloaded(
+        _: Set<ModelComponent>,
         status _: (@Sendable (String) -> Void)?
     ) async throws {
         // no-op
     }
 
     func processAudio(
-        mic _: URL,
-        system _: URL,
-        customVocabulary _: [String]
+        mic _: URL?,
+        system _: URL?,
+        customVocabulary _: [String],
+        config _: TranscriptionConfig
     ) async throws -> TranscriptResult {
         backing.processAudioCalled = true
+        backing.recordProcessAudioCall()
         // Poll until unblocked (simulates a long-running operation)
         while !backing.isUnblocked {
             try? await Task.sleep(for: .milliseconds(10))
@@ -619,9 +670,11 @@ private struct BlockingFakeTranscriber: Transcribing, @unchecked Sendable {
         return FakeTranscriber.defaultResult
     }
 
-    func modelsPresent() async -> Bool {
+    func modelsPresent(_: Set<ModelComponent>) async -> Bool {
         true
     }
+
+    func deleteModels(_: Set<ModelComponent>) async throws {}
 
     func shutdown() async {}
 }
@@ -900,6 +953,7 @@ private struct BlockingOnDownloadFakeTranscriber: Transcribing, @unchecked Senda
     let backing = Backing()
 
     func ensureModelsDownloaded(
+        _: Set<ModelComponent>,
         status: (@Sendable (String) -> Void)?
     ) async throws {
         status?("Downloading speech-to-text model")
@@ -910,16 +964,59 @@ private struct BlockingOnDownloadFakeTranscriber: Transcribing, @unchecked Senda
     }
 
     func processAudio(
-        mic _: URL,
-        system _: URL,
-        customVocabulary _: [String]
+        mic _: URL?,
+        system _: URL?,
+        customVocabulary _: [String],
+        config _: TranscriptionConfig
     ) async throws -> TranscriptResult {
         FakeTranscriber.defaultResult
     }
 
-    func modelsPresent() async -> Bool {
+    func modelsPresent(_: Set<ModelComponent>) async -> Bool {
         true
     }
 
+    func deleteModels(_: Set<ModelComponent>) async throws {}
+
     func shutdown() async {}
+}
+
+// MARK: - Single-track meeting tests
+
+@Suite("TranscriptionService -- single-track meetings")
+struct TranscriptionSingleTrackTests {
+    @Test("Transcribe single-track meeting passes nil mic URL to engine")
+    @MainActor
+    func transcribe_singleTrackMeeting_passesNilMic() async throws {
+        let store = try DataStore(storage: .inMemory)
+        let fakeEngine = FakeTranscriber()
+        let service = TranscriptionService(
+            store: store,
+            engine: fakeEngine,
+            vocabulary: VocabularyService(store: store)
+        )
+
+        let meetingID = try await store.createMeeting(title: "Import Test")
+
+        // Attach only a system audio ref (no mic)
+        let sysRef = AudioFileRef(
+            role: .system,
+            path: "/tmp/test/system.aac",
+            byteSize: 2048,
+            isPresent: true
+        )
+        try await store.attachAudio([sysRef], to: meetingID)
+
+        await service.transcribe(meetingID: meetingID)
+
+        // Engine received nil mic and non-nil system
+        #expect(fakeEngine.backing.processAudioCalled == true)
+        #expect(fakeEngine.backing.lastMicURL == nil)
+        #expect(fakeEngine.backing.lastSystemURL?.path == "/tmp/test/system.aac")
+
+        // Transcript was persisted
+        #expect(service.jobs[meetingID] == .completed)
+        let detail = try await store.meetingDetail(id: meetingID)
+        #expect(detail?.preferredTranscript != nil)
+    }
 }

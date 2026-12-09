@@ -1,0 +1,90 @@
+import Foundation
+import SpeakerKit
+import WhisperKit
+
+/// Shared SpeakerKit configuration builder used by ``InProcessTranscriptionEngine``,
+/// ``SpeakerAnalyzer`` and the SDK download step (``SDKModelDownloader``).
+enum SpeakerKitConfigFactory {
+    /// Build a SpeakerKit (Pyannote) configuration anchored at the shared cache.
+    ///
+    /// - Parameter modelFolder: When set, the SDK loads from this folder (the
+    ///   repo root holding the model folders) and never downloads.
+    static func make(
+        download: Bool,
+        load: Bool,
+        downloadBase: URL = ModelStorage.downloadBase,
+        modelFolder: URL? = nil
+    ) -> PyannoteConfig {
+        PyannoteConfig(
+            downloadBase: downloadBase.path,
+            modelFolder: modelFolder?.path,
+            download: download,
+            load: load,
+            verbose: false
+        )
+    }
+
+    /// A read-only configuration for the load path: uses the files in
+    /// `modelFolder` (``ModelCache/componentDirectory(_:)``) and never
+    /// downloads, touches the network or writes to the cache. All downloading
+    /// goes through ``ModelCache`` under its lock. Models load lazily on the
+    /// first diarization (or `ensureModelsLoaded()`).
+    static func forLoading(
+        modelFolder: URL,
+        downloadBase: URL = ModelStorage.downloadBase
+    ) -> PyannoteConfig {
+        make(download: false, load: false, downloadBase: downloadBase, modelFolder: modelFolder)
+    }
+}
+
+/// Shared WhisperKit configuration builder used by ``InProcessTranscriptionEngine``
+/// and the SDK download step (``SDKModelDownloader``).
+enum WhisperKitConfigFactory {
+    /// Build a WhisperKit configuration anchored at the shared cache.
+    ///
+    /// With `download: true` and no `modelFolder`, `WhisperKit.init` goes
+    /// through `WhisperKit.download` (online listing + snapshot), not
+    /// `ModelDownloader.resolveRepo`.
+    static func make(
+        model: String,
+        repo: String,
+        load: Bool,
+        download: Bool,
+        downloadBase: URL = ModelStorage.downloadBase,
+        modelFolder: URL? = nil
+    ) -> WhisperKitConfig {
+        WhisperKitConfig(
+            model: model,
+            downloadBase: downloadBase,
+            modelRepo: repo,
+            modelFolder: modelFolder?.path,
+            verbose: false,
+            load: load,
+            download: download
+        )
+    }
+
+    /// A read-only configuration for the load path: loads the model in
+    /// `modelFolder` (``ModelCache/componentDirectory(_:)``) without listing
+    /// or downloading model files. All model downloading goes through
+    /// ``ModelCache`` under its lock.
+    ///
+    /// The tokenizer still resolves as before: from the model folder or the
+    /// SDK's tokenizer cache under `downloadBase`, fetched from the Hub only
+    /// if neither has it (a separate repo that ``ModelCache`` does not manage).
+    static func forLoading(
+        model: String,
+        repo: String,
+        modelFolder: URL,
+        downloadBase: URL = ModelStorage.downloadBase
+    ) -> WhisperKitConfig {
+        make(
+            model: model,
+            repo: repo,
+            load: true,
+            download: false,
+            downloadBase: downloadBase,
+            modelFolder: modelFolder
+        )
+    }
+}

@@ -1,0 +1,475 @@
+import Foundation
+import os.log
+
+/// Keeps downloaded models complete, working around the SDK accepting a
+/// partial download as a valid cache.
+///
+/// The SDK's cache check (`ModelDownloader.resolveRepo`) only requires each
+/// pattern folder to be non-empty, and its offline snapshot hashes only the
+/// files that are present; it never compares against the repo's file list.
+/// An interrupted download is therefore accepted on every launch and CoreML
+/// fails at load ([argmax-oss-swift#491](https://github.com/argmaxinc/argmax-oss-swift/issues/491)).
+///
+/// A source is in one of three states:
+/// - **complete**: our manifest is present and every file it lists exists.
+///   Checked offline. The SDK download still runs, so upstream model updates
+///   arrive, but a failure there (e.g. offline) is logged and the complete
+///   local copy is kept.
+/// - **incomplete**: a file the manifest or a fresh listing expects is
+///   missing. Only a fresh listing (which also shows the Hub is reachable)
+///   decides what to repair; this is the only state that deletes anything.
+///   Without a listing (offline), nothing is deleted: the SDK download runs,
+///   and if files the manifest lists are still missing the call fails with
+///   a retriable error (no breaker), rather than succeeding on a partial copy.
+/// - **unknown**: no manifest and no listing (offline, Hub error, or a
+///   listing that matches none of the source's folders). Nothing is deleted
+///   and no manifest is written; the SDK's own download runs as it would
+///   without this type.
+///
+/// Repair deletes only the folders holding missing files, and only where the
+/// SDK would otherwise skip them (``ModelSource/repairNeedsFolderRemoval``),
+/// runs the SDK download once, and verifies against the listing. If files
+/// are still missing and a second listing confirms it (so a network drop
+/// mid-download is not mistaken for it), the detector disagrees with the SDK
+/// (drift), so a persistent circuit breaker turns repair off for that
+/// component until the user deletes the models or the SDK version changes.
+/// Each call does at most one delete and one download per source and never
+/// retries, and repair only runs when a caller asks to download, so there is
+/// no download loop.
+///
+/// Every download, repair and delete holds the component's cross-process
+/// lock (``ModelCacheFileLock``). Load paths never download: they build the
+/// SDK objects read-only from ``componentDirectory(_:)``.
+struct ModelCache {
+    /// What ``ensureDownloaded(_:)`` did.
+    enum Outcome: Equatable {
+        /// Complete before the call (per manifest, or a listing check that
+        /// adopted the files by writing one) and the model files on disk are
+        /// unchanged as far as the listing shows. The SDK download step may
+        /// have run (and may have failed, e.g. offline).
+        case alreadyComplete
+        /// Complete before the call; the SDK download brought the files in
+        /// line with a changed upstream listing and the manifest was rewritten.
+        case updated
+        /// Missing files (all of them, on a fresh install) were downloaded and
+        /// the result verified against the listing.
+        case downloaded
+        /// The state was unknown or the breaker is tripped, so the SDK's own
+        /// download ran unverified.
+        case deferredToSDK
+
+        /// Whether files on disk changed in a way a loaded model should pick up.
+        var replacedFiles: Bool {
+            self == .updated || self == .downloaded
+        }
+    }
+
+    private static let log = Logger(
+        subsystem: "net.scosman.biscotti",
+        category: "ModelCache"
+    )
+
+    /// Base directory handed to the SDK; models land in `<downloadBase>/models/<repo>/`.
+    let downloadBase: URL
+    let lister: any ModelFileListing
+    let downloader: any ModelSourceDownloading
+
+    /// The argmax-oss-swift version in use; scopes the circuit breaker.
+    var sdkVersion = ArgmaxSDK.version
+
+    /// Time between attempts to take the cross-process lock.
+    var lockPollInterval: Duration = .milliseconds(250)
+
+    /// The production cache at ``ModelStorage/downloadBase``, using the SDK.
+    static func live(downloadBase: URL = ModelStorage.downloadBase) -> ModelCache {
+        ModelCache(
+            downloadBase: downloadBase,
+            lister: HubModelFileLister(downloadBase: downloadBase),
+            downloader: SDKModelDownloader(downloadBase: downloadBase)
+        )
+    }
+
+    var modelsDirectory: URL {
+        downloadBase.appendingPathComponent("models", isDirectory: true)
+    }
+
+    var records: ModelCacheRecords {
+        ModelCacheRecords(directory: modelsDirectory.appendingPathComponent(".biscotti", isDirectory: true))
+    }
+
+    /// Where the Hub client writes `source`'s repo (`<downloadBase>/models/<repo>`).
+    func repoDirectory(_ source: ModelSource) -> URL {
+        modelsDirectory.appendingPathComponent(source.repo, isDirectory: true)
+    }
+
+    // MARK: - Download
+
+    /// Makes sure `source` is downloaded, repairing a partial download and
+    /// letting the SDK fetch upstream updates for a complete one.
+    ///
+    /// Holds the component's cross-process lock throughout, so another
+    /// process cannot delete files this call is downloading (or the reverse).
+    ///
+    /// - Throws: `CancellationError` if cancelled; ``ModelCacheError/lockUnavailable(_:)``;
+    ///   the SDK's download error (never when the source was already
+    ///   complete); or ``TranscriptionError/downloadFailed(_:)`` if files are
+    ///   still missing after the download (retriable when no listing confirms
+    ///   it) or a folder cannot be deleted.
+    @discardableResult
+    func ensureDownloaded(_ source: ModelSource) async throws -> Outcome {
+        let lock = try await takeLock(for: source.component)
+        defer { lock.release() }
+
+        let manifest = records.manifest(for: source)
+        if let manifest, missing(manifest.files, of: source).isEmpty {
+            return try await refresh(source, from: manifest)
+        }
+        if records.isBreakerTripped(for: source.component, sdkVersion: sdkVersion) {
+            Self.log.notice("\(source.label, privacy: .public): repair is off after an earlier verification mismatch; using the SDK download as-is")
+            try await downloader.download(source)
+            return .deferredToSDK
+        }
+        guard let expected = try await expectedFiles(of: source) else {
+            try await downloader.download(source)
+            if let manifest {
+                // Incomplete per the manifest, but no listing to repair against.
+                return try verifyAgainstManifest(manifest, of: source)
+            }
+            return .deferredToSDK
+        }
+
+        let missingBefore = missing(expected, of: source)
+        guard !missingBefore.isEmpty else {
+            return try await refresh(source, from: writeManifest(expected, for: source))
+        }
+        Self.log.notice("\(source.label, privacy: .public): \(missingBefore.count) file(s) missing; repairing (\(Self.summary(of: missingBefore), privacy: .public))")
+        if source.repairNeedsFolderRemoval {
+            try removeFolders(holding: missingBefore, of: source)
+        }
+        try await downloader.download(source)
+        try await verifyDownload(of: source, expected: expected)
+        return .downloaded
+    }
+
+    /// Runs the SDK download for a source that is complete per `manifest`, so
+    /// upstream updates arrive (WhisperKit lists and snapshots online;
+    /// SpeakerKit's own cache check keeps a valid local copy without network).
+    ///
+    /// Never fails the call or trips the breaker, except on cancellation:
+    /// the local copy is complete, so a failed download (e.g. offline) is
+    /// logged and the local copy kept. After a successful WhisperKit download,
+    /// the manifest is rewritten if the listing changed and every listed file
+    /// is on disk. SpeakerKit skips that listing (see the comment below).
+    private func refresh(_ source: ModelSource, from manifest: ModelManifest) async throws -> Outcome {
+        do {
+            try await downloader.download(source)
+        } catch {
+            try Self.rethrowIfCancelled(error)
+            Self.log.info("\(source.label, privacy: .public): update check failed (\(error.localizedDescription, privacy: .public)); keeping the complete local copy")
+            return .alreadyComplete
+        }
+        // SpeakerKit's download keeps a valid local copy without fetching
+        // additions, so a listing here could only log that, on every job.
+        guard !source.repairNeedsFolderRemoval else { return .alreadyComplete }
+        guard let expected = try await expectedFiles(of: source), expected != manifest.files else {
+            return .alreadyComplete
+        }
+        let notFetched = missing(expected, of: source)
+        guard notFetched.isEmpty else {
+            // The SDK reported success yet left listed files out; the local
+            // copy is complete per its manifest, so keep it rather than delete it.
+            Self.log.notice("\(source.label, privacy: .public): the listing has \(notFetched.count) file(s) the SDK did not fetch; keeping the complete local copy (\(Self.summary(of: notFetched), privacy: .public))")
+            return .alreadyComplete
+        }
+        Self.log.notice("\(source.label, privacy: .public): upstream file list changed; manifest updated")
+        writeManifest(expected, for: source)
+        return .updated
+    }
+
+    /// The files the repo lists for `source`, or `nil` when the state is
+    /// unknown (listing failed or matched nothing in the source's folders).
+    private func expectedFiles(of source: ModelSource) async throws -> [String]? {
+        let listed: [String]
+        do {
+            listed = try await lister.listFiles(repo: source.repo, revision: source.revision, matching: source.patterns)
+        } catch {
+            try Self.rethrowIfCancelled(error)
+            Self.log.info("\(source.label, privacy: .public): file listing unavailable (\(error.localizedDescription, privacy: .public))")
+            return nil
+        }
+        let expected = source.expectedFiles(from: listed)
+        if expected.isEmpty {
+            Self.log.info("\(source.label, privacy: .public): file listing matched none of its folders")
+            return nil
+        }
+        return expected
+    }
+
+    /// Checks a download the SDK reported as successful. On a mismatch
+    /// confirmed by a fresh listing, trips the breaker so later calls stop
+    /// repairing, and throws once.
+    private func verifyDownload(of source: ModelSource, expected: [String]) async throws {
+        guard !missing(expected, of: source).isEmpty else {
+            writeManifest(expected, for: source)
+            return
+        }
+        // List again before blaming the SDK. If the network dropped after the
+        // first listing, the SDK's snapshot runs offline, validates only the
+        // files present and reports success, which looks just like drift.
+        guard let relisted = try await expectedFiles(of: source) else {
+            let stillMissing = missing(expected, of: source)
+            Self.log.error("\(source.label, privacy: .public): files still missing after download and the file list is now unavailable; not turning repair off (\(Self.summary(of: stillMissing), privacy: .public))")
+            throw TranscriptionError.downloadFailed(
+                "\(source.label) files still missing after download; check the network and try again (\(Self.summary(of: stillMissing)))"
+            )
+        }
+        let stillMissing = missing(relisted, of: source)
+        guard !stillMissing.isEmpty else {
+            writeManifest(relisted, for: source)
+            return
+        }
+        Self.log.fault("\(source.label, privacy: .public): files still missing after a successful SDK download; turning repair off for SDK \(sdkVersion, privacy: .public). Missing: \(stillMissing.joined(separator: ", "), privacy: .public)")
+        let record = RepairBreakerRecord(sdkVersion: sdkVersion, missingFiles: stillMissing, trippedAt: Date())
+        do {
+            try records.removeManifest(for: source.component)
+            try records.tripBreaker(record, for: source.component)
+        } catch {
+            Self.log.error("\(source.label, privacy: .public): could not record the repair breaker: \(error.localizedDescription, privacy: .public)")
+        }
+        throw TranscriptionError.downloadFailed(
+            "\(source.label) files still missing after download (\(Self.summary(of: stillMissing)))"
+        )
+    }
+
+    /// After an SDK download with no listing to check against (offline),
+    /// checks the files a manifest from an earlier complete download lists.
+    /// Missing ones fail the call (retriable) without deleting anything or
+    /// tripping the breaker: SpeakerKit's offline cache check accepts a
+    /// partial folder, and the job would otherwise fail later at diarization.
+    private func verifyAgainstManifest(_ manifest: ModelManifest, of source: ModelSource) throws -> Outcome {
+        let stillMissing = missing(manifest.files, of: source)
+        guard !stillMissing.isEmpty else { return .downloaded }
+        Self.log.error("\(source.label, privacy: .public): \(stillMissing.count) file(s) missing and the file list is unavailable; cannot repair until online (\(Self.summary(of: stillMissing), privacy: .public))")
+        throw TranscriptionError.downloadFailed(
+            "\(source.label) files are missing and could not be re-downloaded; check the network and try again (\(Self.summary(of: stillMissing)))"
+        )
+    }
+
+    /// Records that `files` are all present. Best effort: without a manifest
+    /// the next download call re-checks against the listing.
+    @discardableResult
+    private func writeManifest(_ files: [String], for source: ModelSource) -> ModelManifest {
+        let manifest = ModelManifest(
+            repo: source.repo,
+            revision: source.revision,
+            patterns: source.patterns,
+            files: files,
+            sdkVersion: sdkVersion,
+            writtenAt: Date()
+        )
+        do {
+            try records.writeManifest(manifest, for: source.component)
+        } catch {
+            Self.log.error("\(source.label, privacy: .public): could not write the model manifest: \(error.localizedDescription, privacy: .public)")
+        }
+        return manifest
+    }
+
+    /// Deletes each folder that holds a missing file, so the SDK's cache
+    /// check fails and it re-downloads. Never touches anything outside
+    /// ``modelsDirectory``.
+    private func removeFolders(holding missingFiles: [String], of source: ModelSource) throws {
+        let folders = Set(missingFiles.compactMap(source.folder(containing:)))
+        for folder in folders.sorted() {
+            let url = repoDirectory(source).appendingPathComponent(folder, isDirectory: true)
+            do {
+                try removeInsideModelsDirectory(url)
+            } catch {
+                throw TranscriptionError.downloadFailed(
+                    "Could not remove incomplete model folder \(folder): \(error.localizedDescription)"
+                )
+            }
+        }
+    }
+
+    // MARK: - Presence
+
+    /// Whether `source` is on disk, without touching the network.
+    ///
+    /// With a manifest, every file it lists must exist. Without one (an
+    /// install from before manifests, one whose repair was switched off, or
+    /// one whose repair download failed), every folder the source fills must
+    /// be non-empty ignoring hidden files (stricter than the SDK's `patternsExistLocally`, which counts them) and hold a
+    /// `.mlmodelc`, as before; the next download call checks it against the
+    /// listing.
+    func isPresent(_ source: ModelSource) -> Bool {
+        if let manifest = records.manifest(for: source) {
+            return missing(manifest.files, of: source).isEmpty
+        }
+        let repo = repoDirectory(source)
+        let foldersFilled = source.folders.allSatisfy { folder in
+            Self.hasVisibleItems(repo.appendingPathComponent(folder, isDirectory: true))
+        }
+        return foldersFilled && Self.containsCompiledModel(componentDirectory(source))
+    }
+
+    /// Repo-relative `files` that do not exist on disk.
+    func missing(_ files: [String], of source: ModelSource) -> [String] {
+        let repo = repoDirectory(source)
+        return files.filter { file in
+            !FileManager.default.fileExists(atPath: repo.appendingPathComponent(file).path)
+        }
+    }
+}
+
+// MARK: - Delete
+
+extension ModelCache {
+    /// Deletes `source`'s models, manifest and circuit breaker (an explicit
+    /// user Delete is what re-arms repair). Waits for the component's lock so
+    /// it never deletes files another process is downloading.
+    ///
+    /// - Throws: ``ModelCacheError`` if the lock cannot be taken or a file
+    ///   cannot be deleted, or `CancellationError` if cancelled while waiting.
+    func delete(_ source: ModelSource) async throws {
+        let lock = try await takeLock(for: source.component)
+        defer { lock.release() }
+        do {
+            try records.removeManifest(for: source.component)
+            try records.resetBreaker(for: source.component)
+            try removeInsideModelsDirectory(componentDirectory(source))
+        } catch let error as ModelCacheError {
+            throw error
+        } catch {
+            throw ModelCacheError.deleteFailed(
+                "Could not delete the \(source.label) models: \(error.localizedDescription)"
+            )
+        }
+    }
+
+    /// Deletes everything in the model cache (all models, manifests and
+    /// breakers) except the lock files, holding every component's lock.
+    ///
+    /// The lock files stay: unlinking one while another process holds it
+    /// would let the next caller lock a fresh file and run alongside it.
+    func deleteAll() async throws {
+        var locks: [ModelCacheFileLock] = []
+        defer { locks.forEach { $0.release() } }
+        // Always in the same order, so two wipes cannot deadlock.
+        for component in ModelComponent.allCases.sorted(by: { $0.rawValue < $1.rawValue }) {
+            let lock = try await takeLock(for: component)
+            locks.append(lock)
+        }
+        do {
+            for item in try contents(of: modelsDirectory) {
+                if item.lastPathComponent == records.directory.lastPathComponent {
+                    let recordFiles = try contents(of: item).filter {
+                        $0.pathExtension != ModelCacheRecords.lockFileExtension
+                    }
+                    for recordFile in recordFiles {
+                        try FileManager.default.removeItem(at: recordFile)
+                    }
+                } else {
+                    try FileManager.default.removeItem(at: item)
+                }
+            }
+        } catch {
+            throw ModelCacheError.deleteFailed("Could not clear the model cache: \(error.localizedDescription)")
+        }
+    }
+
+    /// The directory holding all of `source`'s files: the model folder for
+    /// WhisperKit (its repo holds other variants), the whole repo for SpeakerKit.
+    func componentDirectory(_ source: ModelSource) -> URL {
+        switch source.kind {
+        case let .whisper(model):
+            repoDirectory(source).appendingPathComponent(model, isDirectory: true)
+        case .speakerID:
+            repoDirectory(source)
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func takeLock(for component: ModelComponent) async throws -> ModelCacheFileLock {
+        try await ModelCacheFileLock.acquire(records.lockFile(for: component), pollInterval: lockPollInterval)
+    }
+
+    private func removeInsideModelsDirectory(_ url: URL) throws {
+        let root = modelsDirectory.standardizedFileURL.path
+        let target = url.standardizedFileURL.path
+        guard target.hasPrefix(root + "/") else {
+            throw ModelCacheError.deleteFailed("Refusing to delete \(target): outside the model cache")
+        }
+        try ModelStorage.removeDirectory(url)
+    }
+
+    /// The items in `directory` (hidden ones included), or none if it does not exist.
+    private func contents(of directory: URL) throws -> [URL] {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+    }
+
+    /// Rethrows a cancellation (thrown as one, or any error once the task is
+    /// cancelled) so callers see `CancellationError`, not a download failure.
+    static func rethrowIfCancelled(_ error: any Error) throws {
+        if error is CancellationError { throw error }
+        try Task.checkCancellation()
+    }
+
+    private static func hasVisibleItems(_ directory: URL) -> Bool {
+        let items = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+        )
+        return !(items ?? []).isEmpty
+    }
+
+    private static func containsCompiledModel(_ directory: URL) -> Bool {
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else { return false }
+        for case let url as URL in enumerator where url.pathExtension == "mlmodelc" {
+            return true
+        }
+        return false
+    }
+
+    /// The first few of `files` for a log line or error message.
+    static func summary(of files: [String], limit: Int = 3) -> String {
+        let shown = files.prefix(limit).joined(separator: ", ")
+        let hidden = files.count - limit
+        return hidden > 0 ? "\(shown) and \(hidden) more" : shown
+    }
+}
+
+/// The argmax-oss-swift release this package builds against. Scopes the
+/// repair circuit breaker; a unit test keeps it in step with this package's
+/// `Package.resolved`.
+///
+/// The app and ManualTestApp projects are generated and resolve the
+/// dependency (`from: "1.1.1"`) on their own, so a build there can pick up a
+/// newer SDK than this constant says. That fails safe: the breaker is then
+/// scoped to this string rather than the real version, so a new SDK does not
+/// re-arm repair until this constant (and `Package.resolved`) are bumped.
+enum ArgmaxSDK {
+    static let version = "1.1.1"
+}
+
+/// Model cache failures that are not about downloading: taking a lock, or
+/// deleting models. A download call reports these wrapped in
+/// ``TranscriptionError/downloadFailed(_:)``; a Delete reports them as-is.
+enum ModelCacheError: Error, LocalizedError, Equatable {
+    /// A component's cross-process lock file could not be opened or locked.
+    case lockUnavailable(String)
+    /// Models or cache records could not be deleted.
+    case deleteFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case let .lockUnavailable(detail), let .deleteFailed(detail):
+            detail
+        }
+    }
+}

@@ -6,12 +6,14 @@ import AudioCapture
 /// This adapter bridges the async actor call into a synchronous
 /// `AsyncStream` return by spawning a relay task internally.
 public struct LiveActivitySource: ActivitySource, Sendable {
+    private let monitor = AudioActivityMonitor.live()
+
     public init() {}
 
     public func activityStream() -> AsyncStream<[AudioProcess]> {
-        AsyncStream { continuation in
+        let monitor = monitor
+        return AsyncStream { continuation in
             let task = Task {
-                let monitor = AudioActivityMonitor.live()
                 let stream = await monitor.activityStream()
                 for await snapshot in stream {
                     guard !Task.isCancelled else { break }
@@ -24,5 +26,9 @@ public struct LiveActivitySource: ActivitySource, Sendable {
                 task.cancel()
             }
         }
+    }
+
+    public func currentSnapshot() async -> [AudioProcess] {
+        await monitor.currentSnapshot()
     }
 }

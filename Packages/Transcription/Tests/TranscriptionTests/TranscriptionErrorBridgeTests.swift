@@ -13,7 +13,8 @@ struct TranscriptionErrorBridgeTests {
         .workerInterrupted,
         .invalidInput("empty file"),
         .transcriptionFailed("decoder error"),
-        .diarizationFailed("CoreML load failed")
+        .diarizationFailed("CoreML load failed"),
+        .engineUnavailable("Apple Speech requires macOS 26 or later")
     ]
 
     /// Encodes and decodes `error` with secure coding, as NSXPC does for reply errors.

@@ -34,6 +34,10 @@ public enum TranscriptionError: Error, LocalizedError, Codable, Sendable, Equata
     /// SpeakerKit diarization returned an error.
     case diarizationFailed(String)
 
+    /// The requested engine is not available (e.g. Apple Speech on macOS < 26,
+    /// or an unsupported locale).
+    case engineUnavailable(String)
+
     public var errorDescription: String? {
         switch self {
         case .needsDownload:
@@ -54,6 +58,8 @@ public enum TranscriptionError: Error, LocalizedError, Codable, Sendable, Equata
             "Transcription failed: \(detail)"
         case let .diarizationFailed(detail):
             "Speaker diarization failed: \(detail)"
+        case let .engineUnavailable(detail):
+            "Speech engine unavailable: \(detail)"
         }
     }
 }

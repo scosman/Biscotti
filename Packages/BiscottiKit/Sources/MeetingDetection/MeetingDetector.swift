@@ -52,6 +52,16 @@ private struct MergedFlags {
 ///
 /// Uses the `MeetingCatalog` watchlist to filter relevant apps and resolves
 /// helper processes to their parent app.
+///
+/// **Rule: the stop path confirms actively.** Detection is driven by Core
+/// Audio notifications, but they can miss a change: a process that starts
+/// input while its IO already runs (e.g. Safari after a Meet mic switch)
+/// sends no notification. `.allMicUsersStopped` drives auto-stop, and a
+/// false stop loses audio, so while the non-self mic-user set is empty
+/// the detector also reads the state actively every
+/// `micActiveCheckInterval` (for `micStopDebounce + micStopConfirmWindow`),
+/// reads it again before it emits `.allMicUsersStopped`, and offers
+/// `confirmMicUsersStopped()` for a last check before the stop.
 @MainActor @Observable
 public final class MeetingDetector {
     // MARK: - Dependencies
@@ -81,6 +91,10 @@ public final class MeetingDetector {
     /// Cancelled when a non-self mic user reappears before the debounce elapses.
     private var micStopDebounceTask: Task<Void, Never>?
 
+    /// Reads the activity state every `micActiveCheckInterval` while the
+    /// non-self mic-user set is empty (see the type's stop-path rule).
+    private var micActiveCheckTask: Task<Void, Never>?
+
     /// Whether `.allMicUsersStopped` was emitted for the current gap and
     /// no `.micUsersResumed` has followed it yet.
     private var awaitingMicUsersResume = false
@@ -90,6 +104,14 @@ public final class MeetingDetector {
     public let startDebounce: Duration = .seconds(3)
     public let stopDebounce: Duration = .seconds(8)
     public let micStopDebounce: Duration = .seconds(5)
+
+    /// Interval of the active mic-user reads while the set is empty.
+    public let micActiveCheckInterval: Duration = .seconds(1)
+
+    /// How long the active reads continue after `micStopDebounce`. Covers
+    /// AppCore's 10 s auto-stop countdown, so a mic user that returns
+    /// without a notification cancels the countdown within about 1 s.
+    public let micStopConfirmWindow: Duration = .seconds(15)
 
     /// The bundle ID prefix of the current app, used to exclude Biscotti's
     /// own mic usage from the "non-self mic users" set. Matches any
@@ -167,6 +189,21 @@ public final class MeetingDetector {
         }
     }
 
+    /// Reads the activity state now and processes it like a notified
+    /// snapshot, so a mic user that came back without a notification
+    /// emits `.micUsersResumed`. Call this right before acting on
+    /// `.allMicUsersStopped` (AppCore does, before an auto-stop).
+    ///
+    /// - Returns: `true` if no non-self process uses the mic. Also `true`
+    ///   when the detector is not running (nothing to confirm against).
+    public func confirmMicUsersStopped() async -> Bool {
+        guard observeTask != nil else { return true }
+        let snapshot = await source.currentSnapshot()
+        guard observeTask != nil else { return true }
+        processSnapshot(snapshot)
+        return nonSelfMicUsers.isEmpty
+    }
+
     /// Stop observing. Emits `.stopped` for any active/pending-stop apps
     /// and finishes the event stream.
     public func stop() {
@@ -180,6 +217,8 @@ public final class MeetingDetector {
 
         micStopDebounceTask?.cancel()
         micStopDebounceTask = nil
+        micActiveCheckTask?.cancel()
+        micActiveCheckTask = nil
 
         for (_, state) in appStates {
             switch state.phase {
@@ -411,8 +450,35 @@ extension MeetingDetector {
         report(.micStopDebounceStarted(debounce: debounce))
         micStopDebounceTask = Task { [weak self] in
             try? await clock.sleep(for: debounce)
+            guard !Task.isCancelled, let self else { return }
+            // Confirm actively before emitting: a mic user that came back
+            // without a notification cancels this task (absorbed dropout).
+            let snapshot = await source.currentSnapshot()
             guard !Task.isCancelled else { return }
-            self?.resolveMicStopDebounce()
+            processSnapshot(snapshot)
+            guard !Task.isCancelled else { return }
+            resolveMicStopDebounce()
+        }
+        startMicActiveChecks()
+    }
+
+    /// Reads the activity state every `micActiveCheckInterval` until mic
+    /// users return (`handleMicUsersReturned` cancels this task) or
+    /// `micStopDebounce + micStopConfirmWindow` has passed.
+    private func startMicActiveChecks() {
+        micActiveCheckTask?.cancel()
+
+        let clock = clock
+        let interval = micActiveCheckInterval
+        let checks = Int((micStopDebounce + micStopConfirmWindow) / interval)
+        micActiveCheckTask = Task { [weak self] in
+            for _ in 0 ..< checks {
+                try? await clock.sleep(for: interval)
+                guard !Task.isCancelled, let self else { return }
+                let snapshot = await source.currentSnapshot()
+                guard !Task.isCancelled else { return }
+                processSnapshot(snapshot)
+            }
         }
     }
 
@@ -438,6 +504,8 @@ extension MeetingDetector {
     private func handleMicUsersReturned() {
         let gap = gapSinceMicUsersDropped()
         micUsersDroppedAt = nil
+        micActiveCheckTask?.cancel()
+        micActiveCheckTask = nil
 
         if let pending = micStopDebounceTask {
             pending.cancel()

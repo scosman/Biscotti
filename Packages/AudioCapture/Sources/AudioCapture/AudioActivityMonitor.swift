@@ -64,6 +64,15 @@ public actor AudioActivityMonitor {
         }
     }
 
+    /// Reads the current audio processes now, without waiting for a
+    /// change notification. Core Audio does not notify every change
+    /// (e.g. a process that starts input while its IO already runs), so
+    /// consumers that must not miss one call this to check actively.
+    /// Does not yield to the streams.
+    public func currentSnapshot() -> [AudioProcess] {
+        source.currentProcesses()
+    }
+
     // MARK: - Internal
 
     private func startMonitoring() {

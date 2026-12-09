@@ -1508,8 +1508,16 @@ extension AppCore {
             }
             guard !Task.isCancelled else { return }
 
-            // Timer reached 0 -- auto-stop
+            // Timer reached 0. A false stop loses audio, so confirm
+            // actively that the mic is still unused before stopping: Core
+            // Audio does not notify every mic-user return.
             guard let self else { return }
+            guard await detector.confirmMicUsersStopped() else {
+                guard !Task.isCancelled else { return }
+                cancelAutoStopCountdown(meetingID: meetingID, reason: .micUsersResumed)
+                return
+            }
+            guard !Task.isCancelled else { return }
             await stopRecording(endingCountdownBecause: .fired)
         }
     }

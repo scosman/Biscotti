@@ -761,6 +761,40 @@ struct AppCoreMicResumeTests {
         #expect(fix.core.recording.state.isRecording == false)
         #expect(fix.core.autoStop == nil)
     }
+
+    @Test("a mic user back without a notification keeps the recording (active confirm)")
+    @MainActor
+    func activeConfirmKeepsRecording() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true,
+            useImmediateDetectorClock: true,
+            testName: "Pipeline"
+        )
+        defer { fix.cleanup() }
+        let fakeScheduler = try #require(fix.fakeScheduler)
+
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+        await fix.core.onLaunch()
+        let meetingID = try await startDetectedRecording(fix)
+        let pendingBeforeCountdown = fakeScheduler.pendingCount
+
+        fix.fakeActivitySource.emit(zoomOut)
+        try await pollUntil { fakeScheduler.pendingCount > pendingBeforeCountdown }
+        #expect(fix.core.autoStop?.meetingID == meetingID)
+
+        // Zoom uses the mic again, but Core Audio sends no notification
+        // (e.g. Safari after a Meet mic switch). Only an active read sees it.
+        fix.fakeActivitySource.setCurrentWithoutNotification(zoomIn)
+        fakeScheduler.advance(by: .seconds(10))
+        try await pollUntil { fix.core.autoStop == nil }
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(fix.core.autoStop == nil)
+        #expect(fix.core.runState == .recording(meetingID))
+        #expect(fix.core.recording.state.isRecording == true)
+
+        _ = await fix.core.stopRecording()
+    }
 }
 
 // MARK: - Notification action dispatch

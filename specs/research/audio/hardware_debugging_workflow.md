@@ -176,6 +176,19 @@ Take the lines attributed to that step (from its `STEP … BEGIN` marker to the 
 
 Give the human a one-paragraph verdict per step; on FAIL they paste it into that step's note.
 
+### Rule: auto-stop confirms actively that the mic stopped
+
+Meeting detection (start and stop of a meeting) is driven by Core Audio notifications. The auto-stop path does not trust the notifications alone, because a false stop loses audio. When the non-self mic-user set goes empty, `MeetingDetector`:
+
+1. Reads the Core Audio state again every 1 s (`micActiveCheckInterval`). It stops when mic users come back, or after `micStopDebounce + micStopConfirmWindow` (5 s + 15 s, which covers AppCore's 10 s countdown).
+2. Reads the state again before it emits `allMicUsersStopped`.
+
+Before the countdown stops the recording, AppCore calls `MeetingDetector.confirmMicUsersStopped()` for one more read. If a mic user is back, AppCore cancels the countdown and the recording continues.
+
+Why: Core Audio does not send a notification for every mic change. On 2026-12-08, Safari switched its Meet mic to a USB mic (Big Blue Microphone). `IsRunning` fired while Safari's input was still off, and Safari's input started 0.3 s later with no notification. The detector saw the mic go away and never saw it come back, but the meeting continued. In the logs, the only listener that fired was `IsRunning`. No `IsRunningInput` fire was seen, in this run or in earlier runs.
+
+In a session log, a mic return found by an active read looks the same as a notified one (`mic users appeared`, then `debounce cancelled` or `micUsersResumed`). The difference: no `Listener fired` line for that process at that time. AppCore logs `Auto-stop countdown cancelled: reason=micUsersResumed` both when the final check finds the mic and when the `micUsersResumed` event cancels the countdown.
+
 ### Going deeper: listener-level evidence
 
 If a resume looks missed or late, check whether Core Audio told us. AudioCapture logs (subsystem `net.scosman.biscotti.audiocapture`): category `ProcessActivity` — `Reconcile (process-list listener|initial): added=[obj…] removed=[obj…] tracked=N` (`.notice`), `Listener fired: obj=N IsRunningInput` (`.info`); category `AudioActivityMonitor` — `Snapshot changed: N processes; mic=[…]` (`.info`). The `.info` lines need the one-time `log config` from [§1](#1-logging). Use the session file's timestamps for the window:

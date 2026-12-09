@@ -303,9 +303,15 @@ final class GateClock: Clock, @unchecked Sendable {
 // MARK: - FakeActivitySource
 
 /// Fake `ActivitySource` that yields scripted snapshots on demand.
+///
+/// `currentSnapshot()` returns the current state: the last `emit`ted
+/// snapshot, or one set by `setCurrentWithoutNotification(_:)`.
 final class FakeActivitySource: ActivitySource, @unchecked Sendable {
     let continuation: AsyncStream<[AudioProcess]>.Continuation
     let stream: AsyncStream<[AudioProcess]>
+    private let lock = NSLock()
+    private var current: [AudioProcess] = []
+    private var reads = 0
 
     init() {
         var cont: AsyncStream<[AudioProcess]>.Continuation!
@@ -317,8 +323,27 @@ final class FakeActivitySource: ActivitySource, @unchecked Sendable {
         stream
     }
 
+    func currentSnapshot() async -> [AudioProcess] {
+        lock.withLock {
+            reads += 1
+            return current
+        }
+    }
+
+    /// Number of `currentSnapshot()` calls (active reads) so far.
+    var currentSnapshotReads: Int {
+        lock.withLock { reads }
+    }
+
     func emit(_ snapshot: [AudioProcess]) {
+        lock.withLock { current = snapshot }
         continuation.yield(snapshot)
+    }
+
+    /// Changes the current state with no notification — like a process
+    /// that starts input while its IO already runs.
+    func setCurrentWithoutNotification(_ snapshot: [AudioProcess]) {
+        lock.withLock { current = snapshot }
     }
 
     func finish() {

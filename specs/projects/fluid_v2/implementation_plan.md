@@ -89,3 +89,5 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
   - `tx_fluid_*` manual-test steps (architecture §8).
   - CLAUDE.md and `specs/research/` updates (new engine, STTLab Fluid runbook).
   - Human hardware pass, including the XPC first-load check; commit the results.
+
+- [ ] **Phase 12: Backlog.** Decide each open backlog item with the user, then close or dismiss them all.

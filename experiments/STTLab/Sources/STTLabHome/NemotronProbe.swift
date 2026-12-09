@@ -2,18 +2,30 @@ import Foundation
 import STTLabCore
 @_spi(STTLab) import Transcription
 
-/// JSON output from FluidAudioCLI 0.18.6's `transcribe --output-json`.
+/// JSON output from FluidAudioCLI's `transcribe --output-json`.
+///
+/// Mirrors `TranscriptionJSONOutput` in FluidAudioCLI.  The probe only
+/// reads `text` and `wordTimings`; the remaining fields are decoded but
+/// otherwise ignored so a schema addition does not break parsing.
 struct NemotronCLIOutput: Codable, Sendable {
-    var transcription: NemotronTranscription
+    var text: String
+    var wordTimings: [NemotronWordTiming]
 
-    struct NemotronTranscription: Codable, Sendable {
-        var wordTimings: [NemotronWordTiming]
-    }
+    // Decoded but unused — kept so unknown-key errors surface quickly.
+    var audioFile: String?
+    var mode: String?
+    var modelVersion: String?
+    var durationSeconds: Double?
+    var processingTimeSeconds: Double?
+    var rtfx: Float?
+    var confidence: Float?
+    var timingsConfirmed: Bool?
 
     struct NemotronWordTiming: Codable, Sendable {
-        var token: String
+        var word: String
         var startTime: Double
         var endTime: Double
+        var confidence: Float
     }
 }
 
@@ -112,17 +124,17 @@ public enum NemotronProbe {
                 let cliOutput = try parseCLIOutput(at: tmpJSON)
 
                 // Build words from the CLI word timings.
-                let words = cliOutput.transcription.wordTimings.map { wt in
+                let words = cliOutput.wordTimings.map { wt in
                     FluidWordSnapshot(
-                        text: wt.token,
+                        text: wt.word,
                         start: wt.startTime,
                         end: wt.endTime,
-                        probability: 1.0
+                        probability: wt.confidence
                     )
                 }
 
-                // Detect language from the full text.
-                let fullText = words.map(\.text).joined(separator: " ")
+                // Use the CLI's own joined text for language detection.
+                let fullText = cliOutput.text
                 let (langCode, langConfidence) = FluidLanguageLabeler.label(
                     text: fullText,
                     allowed: parakeetLanguages
@@ -184,6 +196,10 @@ public enum NemotronProbe {
     // MARK: - Private
 
     /// Run the fluidaudiocli process.
+    ///
+    /// Both stdout and stderr are captured so that the CLI's console
+    /// transcript (which it `print()`s to stdout) never leaks into the
+    /// probe's run log.  On failure, only stderr is surfaced.
     private static func runCLI(
         cliPath: String,
         audioPath: String,
@@ -197,15 +213,17 @@ public enum NemotronProbe {
             "--output-json", outputPath
         ]
 
-        let pipe = Pipe()
-        process.standardError = pipe
+        let stderrPipe = Pipe()
+        process.standardError = stderrPipe
+        // Discard stdout — the CLI prints the full transcript text there.
+        process.standardOutput = FileHandle.nullDevice
 
         try process.run()
         process.waitUntilExit()
 
         guard process.terminationStatus == 0 else {
             let stderr = String(
-                data: pipe.fileHandleForReading.readDataToEndOfFile(),
+                data: stderrPipe.fileHandleForReading.readDataToEndOfFile(),
                 encoding: .utf8
             ) ?? "(no stderr)"
             throw NemotronProbeError.cliFailed(

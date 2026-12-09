@@ -17,10 +17,14 @@ struct EngineModelWorkTests {
     /// blocks part-way) and checks the second never deletes what the first
     /// is writing: it waits, finds the source complete, and only runs the
     /// SDK's update download.
+    ///
+    /// - Parameter waitUntilSecondIsQueued: Returns once the second call is
+    ///   waiting for the first.
     private func checkOverlappingRepair(
         first: InProcessTranscriptionEngine,
         second: InProcessTranscriptionEngine,
-        fixture: ModelCacheFixture
+        fixture: ModelCacheFixture,
+        waitUntilSecondIsQueued: () async -> Void
     ) async throws {
         try fixture.write(Array(files.dropFirst()), in: .speakerID)
         // The first download re-writes the segmenter folder minus its first
@@ -32,7 +36,7 @@ struct EngineModelWorkTests {
         #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
 
         let secondCall = startSpeakerDownload(second)
-        try await Task.sleep(for: .milliseconds(100))
+        await waitUntilSecondIsQueued()
         #expect(fixture.exists(inFlight, in: .speakerID))
 
         await fixture.downloader.releaseBlockedDownload()
@@ -50,7 +54,9 @@ struct EngineModelWorkTests {
         defer { fixture.cleanUp() }
         let engine = fixture.makeEngine()
 
-        try await checkOverlappingRepair(first: engine, second: engine, fixture: fixture)
+        try await checkOverlappingRepair(first: engine, second: engine, fixture: fixture) {
+            #expect(await eventually { await engine.queuedModelWorkCount == 1 })
+        }
     }
 
     @Test("two engines sharing the cache (as the XPC worker's connections do) are serialized by the file lock")
@@ -58,7 +64,11 @@ struct EngineModelWorkTests {
         let fixture = try ModelCacheFixture()
         defer { fixture.cleanUp() }
 
-        try await checkOverlappingRepair(first: fixture.makeEngine(), second: fixture.makeEngine(), fixture: fixture)
+        let lockFile = fixture.records.lockFile(for: .speakerID)
+
+        try await checkOverlappingRepair(first: fixture.makeEngine(), second: fixture.makeEngine(), fixture: fixture) {
+            #expect(await eventually { ModelCacheFileLock.waiterCount(on: lockFile) == 1 })
+        }
     }
 
     @Test("overlapping calls for different components both get their component")
@@ -73,6 +83,7 @@ struct EngineModelWorkTests {
         }
         #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
         let speakerCall = startSpeakerDownload(engine)
+        #expect(await eventually { await engine.queuedModelWorkCount == 1 })
         await fixture.downloader.releaseBlockedDownload()
         try await whisperCall.value
         try await speakerCall.value
@@ -91,6 +102,7 @@ struct EngineModelWorkTests {
         let firstCall = startSpeakerDownload(engine)
         #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
         let secondCall = startSpeakerDownload(engine)
+        #expect(await eventually { await engine.queuedModelWorkCount == 1 })
         firstCall.cancel()
 
         await #expect(throws: CancellationError.self) { try await firstCall.value }
@@ -109,7 +121,7 @@ struct EngineModelWorkTests {
         let listings = await fixture.lister.callCount
 
         let queuedCall = startSpeakerDownload(engine)
-        try await Task.sleep(for: .milliseconds(100))
+        #expect(await eventually { await engine.queuedModelWorkCount == 1 })
         queuedCall.cancel()
         await fixture.downloader.releaseBlockedDownload()
 
@@ -247,12 +259,13 @@ struct ModelCacheFileLockTests {
             await secondAcquired.set()
             lock.release()
         }
-        try await Task.sleep(for: .milliseconds(100))
+        #expect(await eventually { ModelCacheFileLock.waiterCount(on: file) == 1 })
         #expect(await !secondAcquired.isSet)
 
         first.release()
         try await second.value
         #expect(await secondAcquired.isSet)
+        #expect(ModelCacheFileLock.waiterCount(on: file) == 0)
     }
 
     @Test("a cancelled waiter gives up without taking or leaking the lock")
@@ -265,9 +278,11 @@ struct ModelCacheFileLockTests {
             let lock = try await ModelCacheFileLock.acquire(file, pollInterval: .milliseconds(5))
             lock.release()
         }
+        #expect(await eventually { ModelCacheFileLock.waiterCount(on: file) == 1 })
         waiter.cancel()
 
         await #expect(throws: CancellationError.self) { try await waiter.value }
+        #expect(ModelCacheFileLock.waiterCount(on: file) == 0)
         first.release()
         let next = try await ModelCacheFileLock.acquire(file, pollInterval: .milliseconds(5))
         next.release()
@@ -307,8 +322,9 @@ struct ModelCacheFileLockTests {
 
     private func acquireAndDrop(_ file: URL) async throws {
         let lock = try await ModelCacheFileLock.acquire(file, pollInterval: .milliseconds(5))
-        #expect(!isFree(file))
-        _ = lock
+        withExtendedLifetime(lock) {
+            #expect(!isFree(file))
+        }
     }
 
     /// Whether the lock on `file` is free right now: one non-blocking try on
@@ -359,8 +375,8 @@ struct AsyncSerialLockTests {
                 await order.append(index)
                 lock.release()
             })
-            // Let each waiter queue before starting the next.
-            try? await Task.sleep(for: .milliseconds(50))
+            // Each waiter queues before the next one starts.
+            #expect(await eventually { lock.waiterCount == index + 1 })
         }
         lock.release()
         for waiter in waiters {

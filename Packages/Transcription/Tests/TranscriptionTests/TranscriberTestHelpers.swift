@@ -72,6 +72,10 @@ actor StubTranscriptionEngine: TranscriptionEngine {
         processAudioError = error
     }
 
+    func setEnsureModelsError(_ error: any Error) {
+        ensureModelsError = error
+    }
+
     func setStatus(_ status: ModelStatus) {
         currentStatus = status
     }

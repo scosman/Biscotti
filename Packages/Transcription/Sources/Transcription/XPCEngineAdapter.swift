@@ -123,7 +123,8 @@ final class XPCEngineAdapter: TranscriptionEngine, @unchecked Sendable {
         // Delete is a filesystem operation on the shared model cache.
         // No need to go through XPC — the client can remove files directly.
         // Unload via XPC first so the worker releases file handles.
-        // Each component's cache lock makes this wait for a download of it in progress in the worker.
+        // ModelCache.delete takes each component's cache lock, so this waits
+        // for any download of that component in progress in the worker.
         await unloadModels()
         let settings = MethodResolver.resolve(.current)
         let modelCache = ModelCache.live()

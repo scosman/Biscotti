@@ -7,6 +7,10 @@ import SpeakerKit
 /// Used only by `voiceprint-cli backfill`. The app's transcription path goes
 /// through ``InProcessTranscriptionEngine`` (which runs STT + diarization)
 /// or ``XPCEngineAdapter``, so this actor is not wired into the XPC protocol.
+///
+/// Unlike the engine, it does not serialize ``ensureModelsDownloaded()``
+/// against ``analyze(micPath:systemPath:)``: its one caller runs them one
+/// after the other. Downloads still hold ``ModelCache``'s cross-process lock.
 public actor SpeakerAnalyzer {
     private static let log = Logger(
         subsystem: "net.scosman.biscotti",
@@ -19,10 +23,16 @@ public actor SpeakerAnalyzer {
     /// Set when a download replaced the model files; the next ``analyze``
     /// loads again. Not unloaded at download time, so an analysis in
     /// progress keeps its instance.
-    private var isStale = false
+    private(set) var isStale = false
 
     public init() {
-        modelCache = .live()
+        self.init(modelCache: .live())
+    }
+
+    /// Internal init for testing with an injected model cache (file listing
+    /// + SDK download seams).
+    init(modelCache: ModelCache) {
+        self.modelCache = modelCache
     }
 
     /// Downloads SpeakerKit models into ``ModelStorage`` if missing, repairing
@@ -38,11 +48,7 @@ public actor SpeakerAnalyzer {
                 isStale = true
             }
         } catch {
-            if error is CancellationError || Task.isCancelled {
-                throw CancellationError()
-            }
-            throw error as? TranscriptionError
-                ?? .downloadFailed("SpeakerKit: \(error.localizedDescription)")
+            throw ModelCache.DownloadFailure(error, source: .speakerID).error
         }
         Self.log.info("SpeakerAnalyzer: models ready")
     }
@@ -60,7 +66,7 @@ public actor SpeakerAnalyzer {
             await unload()
         }
         if speakerKit == nil {
-            // Read-only load: no download, network or cache writes.
+            // Read-only: loads the models now, with no download, network or cache writes.
             speakerKit = try await SpeakerKit(SpeakerKitConfigFactory.forLoading(
                 modelFolder: modelCache.componentDirectory(.speakerID),
                 downloadBase: modelCache.downloadBase

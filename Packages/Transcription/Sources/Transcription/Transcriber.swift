@@ -143,8 +143,7 @@ public actor Transcriber {
     ///
     /// Models must already be on disk: call ``ensureModelsDownloaded(_:status:)``
     /// first. Loading never downloads; missing models fail with
-    /// `TranscriptionError.modelLoadFailed` (for the speaker ID model,
-    /// `.diarizationFailed`, since SpeakerKit loads on first use).
+    /// `TranscriptionError.modelLoadFailed`.
     ///
     /// - Parameters:
     ///   - mic: URL to the mic audio file, or nil if not recorded.

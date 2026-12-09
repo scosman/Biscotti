@@ -24,16 +24,20 @@ enum SpeakerKitConfigFactory {
         )
     }
 
-    /// A read-only configuration for the load path: uses the files in
-    /// `modelFolder` (``ModelCache/componentDirectory(_:)``) and never
-    /// downloads, touches the network or writes to the cache. All downloading
-    /// goes through ``ModelCache`` under its lock. Models load lazily on the
-    /// first diarization (or `ensureModelsLoaded()`).
+    /// A read-only configuration for the load path: loads the models in
+    /// `modelFolder` (``ModelCache/componentDirectory(_:)``) when the
+    /// instance is created, and never downloads, touches the network or
+    /// writes to the cache. All downloading goes through ``ModelCache`` under
+    /// its lock.
+    ///
+    /// Loading up front (not lazily on the first diarization, the SDK's
+    /// default) keeps the CoreML load inside the caller's model-work
+    /// serialization, and reports a failure as a load failure.
     static func forLoading(
         modelFolder: URL,
         downloadBase: URL = ModelStorage.downloadBase
     ) -> PyannoteConfig {
-        make(download: false, load: false, downloadBase: downloadBase, modelFolder: modelFolder)
+        make(download: false, load: true, downloadBase: downloadBase, modelFolder: modelFolder)
     }
 }
 

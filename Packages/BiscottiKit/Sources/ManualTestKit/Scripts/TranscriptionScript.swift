@@ -24,8 +24,9 @@ public extension TestScript {
                 prompt: "While downloading, did the status message update through the "
                     + "stages (\"Downloading speech-to-text model\", then \"Downloading "
                     + "speaker ID model\")? If you skipped Clear cache and the models "
-                    + "were already cached, it finishes instantly with no status — that "
-                    + "is expected; mark Pass."
+                    + "were already cached, the same two stages still show briefly while "
+                    + "it checks for model updates, then it finishes — that is expected; "
+                    + "mark Pass."
             ),
             .humanQuestion(
                 id: "tx_ai_test_passed",

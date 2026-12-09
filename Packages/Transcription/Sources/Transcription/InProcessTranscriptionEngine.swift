@@ -33,7 +33,16 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
     /// overlapping calls could interleave. This is per engine instance (the
     /// XPC worker runs one engine per connection); engines and processes
     /// coordinate through ``ModelCache``'s per-component file lock.
+    ///
+    /// Waiting for it is not cancellable: a call cancelled while queued
+    /// still waits for the call ahead (e.g. a multi-GB Whisper download) to
+    /// finish, then throws `CancellationError` before doing any work.
     private let modelWork = AsyncSerialLock()
+
+    /// Calls waiting for ``modelWork``, so tests can tell when a call has queued.
+    var queuedModelWorkCount: Int {
+        modelWork.waiterCount
+    }
 
     /// Estimated bytes required for the Whisper model download.
     private var estimatedWhisperDownloadBytes: Int64 {
@@ -93,11 +102,11 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
         // misleading, so we report a status message per stage instead.
         if components.contains(.whisper) {
             status("Downloading speech-to-text model")
-            try await syncModel(.whisper)
+            try await ensureComponentDownloaded(.whisper)
         }
         if components.contains(.speakerID) {
             status("Downloading speaker ID model")
-            try await syncModel(.speakerID)
+            try await ensureComponentDownloaded(.speakerID)
         }
         Self.log.debug("ensureModelsDownloaded: complete")
     }
@@ -380,6 +389,8 @@ private extension InProcessTranscriptionEngine {
     }
 
     /// Loads SpeakerKit if needed, read-only; see ``ensureWhisperKitLoaded()``.
+    /// The models load as the instance is created (not lazily in `diarize`),
+    /// so the load runs with ``modelWork`` held.
     func ensureSpeakerKitLoaded() async throws {
         await modelWork.acquire()
         defer { modelWork.release() }
@@ -450,23 +461,29 @@ private extension InProcessTranscriptionEngine {
     /// ``modelWork`` held.
     ///
     /// Rethrows cancellation as `CancellationError` (status back to
-    /// `needsDownload`); wraps any other failure as a ``TranscriptionError``.
-    func syncModel(_ component: ModelComponent) async throws {
+    /// `needsDownload`); reports any other failure as a ``TranscriptionError``
+    /// (see ``ModelCache/DownloadFailure``).
+    func ensureComponentDownloaded(_ component: ModelComponent) async throws {
         let modelSource = source(for: component)
         do {
+            // Only a verified change marks the model stale. `.deferredToSDK`
+            // has no listing to say what changed, and leaving a loaded model
+            // in place is safe: WhisperKit re-reads its model files on every
+            // load (`loadModels()`), and a loaded SpeakerKit keeps working from
+            // memory until it is unloaded.
             if try await modelCache.ensureDownloaded(modelSource).replacedFiles {
                 // Reload on next use; a running job keeps its instance.
                 staleComponents.insert(component)
             }
         } catch {
-            if error is CancellationError || Task.isCancelled {
+            let failure = ModelCache.DownloadFailure(error, source: modelSource)
+            switch failure {
+            case .cancelled:
                 await statusMachine.forceSet(.needsDownload)
-                throw CancellationError()
+            case let .failed(transcriptionError):
+                await statusMachine.transition(to: .error(transcriptionError))
             }
-            let wrappedError = error as? TranscriptionError
-                ?? .downloadFailed("\(modelSource.label): \(error.localizedDescription)")
-            await statusMachine.transition(to: .error(wrappedError))
-            throw wrappedError
+            throw failure.error
         }
     }
 

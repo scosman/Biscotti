@@ -8,6 +8,10 @@ import Synchronization
 /// Holders call ``acquire()`` then `defer { release() }`, so the lock is freed
 /// however the holder exits (including by throwing or being cancelled), and a
 /// failed or cancelled holder never fails the next one.
+///
+/// Waiting is not cancellable: a waiter whose task is cancelled still waits
+/// its turn. A caller that should stop when cancelled checks
+/// `Task.checkCancellation()` once it holds the lock.
 final class AsyncSerialLock: Sendable {
     private struct State {
         var isHeld = false
@@ -31,6 +35,11 @@ final class AsyncSerialLock: Sendable {
                 continuation.resume()
             }
         }
+    }
+
+    /// How many callers are waiting for the lock (not counting the holder).
+    var waiterCount: Int {
+        state.withLock { $0.waiters.count }
     }
 
     /// Hands the lock to the next waiter, or frees it if none is waiting.

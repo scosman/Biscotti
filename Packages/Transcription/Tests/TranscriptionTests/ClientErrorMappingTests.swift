@@ -151,6 +151,28 @@ struct InProcessClientTests {
         #expect(statuses[2] == .ready)
     }
 
+    @Test("a cancelled download rethrows CancellationError and emits needsDownload, not error")
+    func inProcessCancelledDownload() async {
+        let stubEngine = StubTranscriptionEngine()
+        await stubEngine.setEnsureModelsError(CancellationError())
+        let transcriber = Transcriber(
+            backend: .inProcess,
+            engine: stubEngine
+        )
+        let stream = await transcriber.statusStream()
+
+        await #expect(throws: CancellationError.self) {
+            try await transcriber.ensureModelsDownloaded()
+        }
+
+        var statuses: [ModelStatus] = []
+        for await status in stream {
+            statuses.append(status)
+            if statuses.count == 3 { break }
+        }
+        #expect(statuses == [.needsDownload, .downloading(progress: 0.0), .needsDownload])
+    }
+
     @Test("engine error is mapped and rethrown as TranscriptionError")
     func inProcessEngineErrorMapped() async {
         let stubEngine = StubTranscriptionEngine()

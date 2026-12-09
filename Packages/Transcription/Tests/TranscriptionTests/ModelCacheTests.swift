@@ -1,5 +1,7 @@
 import Foundation
+import SpeakerKit
 import Testing
+import WhisperKit
 @testable import Transcription
 
 @Suite("ModelCache - detection and repair")
@@ -67,79 +69,6 @@ struct ModelCacheTests {
         let manifest = try #require(fixture.records.manifest(for: speaker))
         #expect(manifest.files == files.sorted())
         #expect(manifest.sdkVersion == ArgmaxSDK.version)
-    }
-
-    // MARK: Unknown
-
-    @Test("listing unavailable: defers to the SDK, deletes nothing, writes no manifest")
-    func unknownWhenListingFails() async throws {
-        let fixture = try ModelCacheFixture()
-        defer { fixture.cleanUp() }
-        let partial = Array(files.dropLast())
-        try fixture.write(partial, in: speaker)
-        await fixture.lister.fail(with: FakeSeamError(message: "offline"))
-        await fixture.downloader.enqueue(.writeAllExcept([pldaFile]))
-
-        let outcome = try await fixture.makeCache().ensureDownloaded(speaker)
-
-        #expect(outcome == .deferredToSDK)
-        #expect(partial.allSatisfy { fixture.exists($0, in: speaker) })
-        #expect(fixture.records.manifest(for: speaker) == nil)
-        #expect(await fixture.downloader.downloadedSources == [speaker])
-    }
-
-    @Test("a listing with nothing in the source's folders is unknown")
-    func unknownWhenListingMatchesNothing() async throws {
-        let fixture = try ModelCacheFixture()
-        defer { fixture.cleanUp() }
-        try fixture.write([segmenterFile], in: speaker)
-        await fixture.lister.setFiles(["elsewhere/Model.mlmodelc/model.mil"], forRepo: speaker.repo)
-        await fixture.downloader.enqueue(.writeAllExcept(files))
-
-        let outcome = try await fixture.makeCache().ensureDownloaded(speaker)
-
-        #expect(outcome == .deferredToSDK)
-        #expect(fixture.exists(segmenterFile, in: speaker))
-        #expect(fixture.records.manifest(for: speaker) == nil)
-    }
-
-    @Test("incomplete per manifest while offline: deletes nothing, runs the SDK, and fails retriably naming the missing file")
-    func manifestIncompleteOfflineFails() async throws {
-        let fixture = try ModelCacheFixture()
-        defer { fixture.cleanUp() }
-        let cache = fixture.makeCache()
-        try await cache.ensureDownloaded(speaker)
-        try fixture.remove(segmenterFile, in: speaker)
-        await fixture.lister.fail(with: FakeSeamError(message: "offline"))
-        // Offline, the SDK accepts the partial folder and writes nothing.
-        await fixture.downloader.enqueue(.writeAllExcept(files))
-
-        do {
-            try await cache.ensureDownloaded(speaker)
-            Issue.record("Expected downloadFailed")
-        } catch let TranscriptionError.downloadFailed(detail) {
-            #expect(detail.contains(segmenterFile))
-        }
-
-        #expect(files.dropFirst().allSatisfy { fixture.exists($0, in: speaker) })
-        #expect(!fixture.records.isBreakerTripped(for: .speakerID, sdkVersion: ArgmaxSDK.version))
-        #expect(fixture.records.manifest(for: speaker) != nil)
-        #expect(await fixture.downloader.downloadedSources.count == 2)
-    }
-
-    @Test("incomplete per manifest while offline: succeeds when the SDK download restores the files")
-    func manifestIncompleteOfflineRestored() async throws {
-        let fixture = try ModelCacheFixture()
-        defer { fixture.cleanUp() }
-        let cache = fixture.makeCache()
-        try await cache.ensureDownloaded(speaker)
-        try fixture.remove(segmenterFile, in: speaker)
-        await fixture.lister.fail(with: FakeSeamError(message: "offline"))
-
-        let outcome = try await cache.ensureDownloaded(speaker)
-
-        #expect(outcome == .downloaded)
-        #expect(cache.isPresent(speaker))
     }
 
     // MARK: Incomplete
@@ -284,6 +213,134 @@ struct ModelCacheTests {
 
         #expect(FileManager.default.fileExists(atPath: outside.appendingPathComponent("keep").path))
         #expect(await fixture.downloader.downloadedSources.isEmpty)
+    }
+}
+
+@Suite("ModelCache - no listing (unknown state, offline)")
+struct ModelCacheNoListingTests {
+    private let speaker = ModelSource.speakerID
+    private let files = ModelCacheFixture.speakerFiles
+
+    /// A file in the segmenter folder (the first SpeakerKit folder).
+    private var segmenterFile: String {
+        files[0]
+    }
+
+    /// A file in the PLDA folder (the last SpeakerKit folder).
+    private var pldaFile: String {
+        files[files.count - 1]
+    }
+
+    @Test("listing unavailable: defers to the SDK, deletes nothing, writes no manifest")
+    func unknownWhenListingFails() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        let partial = Array(files.dropLast())
+        try fixture.write(partial, in: speaker)
+        await fixture.lister.fail(with: FakeSeamError(message: "offline"))
+        await fixture.downloader.enqueue(.writeAllExcept([pldaFile]))
+
+        let outcome = try await fixture.makeCache().ensureDownloaded(speaker)
+
+        #expect(outcome == .deferredToSDK)
+        #expect(partial.allSatisfy { fixture.exists($0, in: speaker) })
+        #expect(fixture.records.manifest(for: speaker) == nil)
+        #expect(await fixture.downloader.downloadedSources == [speaker])
+    }
+
+    @Test("a listing with nothing in the source's folders is unknown")
+    func unknownWhenListingMatchesNothing() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        try fixture.write([segmenterFile], in: speaker)
+        await fixture.lister.setFiles(["elsewhere/Model.mlmodelc/model.mil"], forRepo: speaker.repo)
+        // Rewriting every file but this one shows it was never deleted.
+        await fixture.downloader.enqueue(.writeAllExcept([segmenterFile]))
+
+        let outcome = try await fixture.makeCache().ensureDownloaded(speaker)
+
+        #expect(outcome == .deferredToSDK)
+        #expect(fixture.exists(segmenterFile, in: speaker))
+        #expect(fixture.records.manifest(for: speaker) == nil)
+    }
+
+    @Test("unknown while offline: a model folder still empty after the SDK download fails retriably, deleting nothing")
+    func unknownOfflineEmptyFolderFails() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        // A legacy install whose repair deleted the segmenter folder, then was interrupted.
+        let segmenterFolder = speaker.folders[0]
+        let remaining = files.filter { !$0.hasPrefix(segmenterFolder + "/") }
+        try fixture.write(remaining, in: speaker)
+        await fixture.lister.fail(with: FakeSeamError(message: "offline"))
+        // Offline, the SDK's snapshot validates only the files present and reports success.
+        await fixture.downloader.enqueue(.writeAllExcept(files))
+
+        do {
+            try await fixture.makeCache().ensureDownloaded(speaker)
+            Issue.record("Expected downloadFailed")
+        } catch let TranscriptionError.downloadFailed(detail) {
+            #expect(detail.hasPrefix("SpeakerKit files are missing"))
+        }
+
+        #expect(remaining.allSatisfy { fixture.exists($0, in: speaker) })
+        #expect(fixture.records.manifest(for: speaker) == nil)
+        #expect(!fixture.records.isBreakerTripped(for: .speakerID, sdkVersion: ArgmaxSDK.version))
+        #expect(await fixture.downloader.downloadedSources == [speaker])
+    }
+
+    @Test("unknown while offline: succeeds, unverified, when the SDK download fills every model folder")
+    func unknownOfflineFilledFoldersDefers() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        let segmenterFolder = speaker.folders[0]
+        try fixture.write(files.filter { !$0.hasPrefix(segmenterFolder + "/") }, in: speaker)
+        await fixture.lister.fail(with: FakeSeamError(message: "offline"))
+
+        let outcome = try await fixture.makeCache().ensureDownloaded(speaker)
+
+        #expect(outcome == .deferredToSDK)
+        #expect(fixture.makeCache().isPresent(speaker))
+        #expect(fixture.records.manifest(for: speaker) == nil)
+    }
+
+    @Test("incomplete per manifest while offline: deletes nothing, runs the SDK, and fails retriably naming the missing file")
+    func manifestIncompleteOfflineFails() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        let cache = fixture.makeCache()
+        try await cache.ensureDownloaded(speaker)
+        try fixture.remove(segmenterFile, in: speaker)
+        await fixture.lister.fail(with: FakeSeamError(message: "offline"))
+        // Offline, the SDK accepts the partial folder and writes nothing.
+        await fixture.downloader.enqueue(.writeAllExcept(files))
+
+        do {
+            try await cache.ensureDownloaded(speaker)
+            Issue.record("Expected downloadFailed")
+        } catch let TranscriptionError.downloadFailed(detail) {
+            #expect(detail.contains(segmenterFile))
+        }
+
+        #expect(files.dropFirst().allSatisfy { fixture.exists($0, in: speaker) })
+        #expect(!fixture.records.isBreakerTripped(for: .speakerID, sdkVersion: ArgmaxSDK.version))
+        #expect(fixture.records.manifest(for: speaker) != nil)
+        #expect(await fixture.downloader.downloadedSources.count == 2)
+    }
+
+    @Test("incomplete per manifest while offline: succeeds when the SDK download restores the files")
+    func manifestIncompleteOfflineRestored() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        let cache = fixture.makeCache()
+        try await cache.ensureDownloaded(speaker)
+        try fixture.remove(segmenterFile, in: speaker)
+        await fixture.lister.fail(with: FakeSeamError(message: "offline"))
+
+        let outcome = try await cache.ensureDownloaded(speaker)
+
+        #expect(outcome == .downloaded)
+        #expect(cache.isPresent(speaker))
     }
 }
 
@@ -538,8 +595,10 @@ struct ModelCacheDeleteTests {
         let download = Task { try await cache.ensureDownloaded(source) }
         #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
 
+        // deleteAll takes the locks in name order: Speaker ID's first.
+        let lockFile = fixture.records.lockFile(for: .speakerID)
         let wipe = Task { try await cache.deleteAll() }
-        try await Task.sleep(for: .milliseconds(100))
+        #expect(await eventually { ModelCacheFileLock.waiterCount(on: lockFile) == 1 })
         #expect(fixture.exists(inFlight, in: speaker))
 
         await fixture.downloader.releaseBlockedDownload()
@@ -671,10 +730,10 @@ struct ModelSourceTests {
         #expect(source.component == .whisper)
     }
 
-    @Test("only SpeakerKit repair deletes folders (its SDK cache check trusts any non-empty folder)")
-    func repairFolderRemoval() {
-        #expect(ModelSource.speakerID.repairNeedsFolderRemoval)
-        #expect(!ModelCacheFixture.whisperSource.repairNeedsFolderRemoval)
+    @Test("only SpeakerKit's SDK download skips non-empty folders (so only its repair deletes folders)")
+    func onlySpeakerKitSkipsNonEmptyFolders() {
+        #expect(ModelSource.speakerID.sdkSkipsNonEmptyFolders)
+        #expect(!ModelCacheFixture.whisperSource.sdkSkipsNonEmptyFolders)
     }
 
     @Test("expected files keep only the source's folders, sorted and de-duplicated")
@@ -687,10 +746,70 @@ struct ModelSourceTests {
         #expect(source.folder(containing: "distil-model/x.bin") == nil)
     }
 
+    @Test("SpeakerKit's load config loads from the cache folder up front and never downloads")
+    func speakerKitLoadConfig() {
+        let folder = URL(fileURLWithPath: "/tmp/models/argmaxinc/speakerkit-coreml", isDirectory: true)
+        let config = SpeakerKitConfigFactory.forLoading(modelFolder: folder)
+
+        #expect(config.load)
+        #expect(!config.download)
+        #expect(config.modelDownloadConfig.modelFolder == folder.path)
+    }
+
+    @Test("WhisperKit's load config loads from the cache folder and never downloads")
+    func whisperKitLoadConfig() {
+        let folder = URL(fileURLWithPath: "/tmp/models/argmaxinc/whisperkit-coreml/model", isDirectory: true)
+        let config = WhisperKitConfigFactory.forLoading(model: "model", repo: "argmaxinc/whisperkit-coreml", modelFolder: folder)
+
+        #expect(config.load == true)
+        #expect(!config.download)
+        #expect(config.modelFolder == folder.path)
+    }
+
     @Test("summary lists the first files and counts the rest")
     func summary() {
         #expect(ModelCache.summary(of: ["a", "b"]) == "a, b")
         #expect(ModelCache.summary(of: ["a", "b", "c", "d", "e"]) == "a, b, c and 2 more")
+    }
+}
+
+@Suite("ModelCache.DownloadFailure")
+struct ModelCacheDownloadFailureTests {
+    @Test("a cancellation is reported as CancellationError")
+    func cancellation() {
+        let failure = ModelCache.DownloadFailure(CancellationError(), source: .speakerID)
+
+        #expect(failure == .cancelled)
+        #expect(failure.error is CancellationError)
+    }
+
+    @Test("any error once the task is cancelled is reported as a cancellation")
+    func errorAfterCancellation() async {
+        let failure = await Task {
+            _ = withUnsafeCurrentTask { $0?.cancel() }
+            return ModelCache.DownloadFailure(FakeSeamError(message: "aborted"), source: .speakerID)
+        }.value
+
+        #expect(failure == .cancelled)
+    }
+
+    @Test("a TranscriptionError passes through unchanged")
+    func transcriptionErrorPassesThrough() {
+        let error = TranscriptionError.downloadFailed("SpeakerKit files still missing after download (a.bin)")
+        let failure = ModelCache.DownloadFailure(error, source: .speakerID)
+
+        #expect(failure == .failed(error))
+        #expect(failure.error as? TranscriptionError == error)
+    }
+
+    @Test("any other error is wrapped as downloadFailed naming the source")
+    func otherErrorIsWrapped() {
+        let failure = ModelCache.DownloadFailure(
+            ModelCacheError.lockUnavailable("lock busy"),
+            source: ModelCacheFixture.whisperSource
+        )
+
+        #expect(failure == .failed(.downloadFailed("WhisperKit: lock busy")))
     }
 }
 

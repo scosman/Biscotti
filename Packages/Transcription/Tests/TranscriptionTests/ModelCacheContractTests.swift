@@ -57,12 +57,11 @@ extension AIModelTestSuite {
             #expect(try await cache.ensureDownloaded(source) == .downloaded)
             #expect(cache.isPresent(source))
 
-            // The read-only load path finds the models where the cache put them.
+            // The read-only load path loads the models from where the cache put them.
             let speakerKit = try await SpeakerKit(SpeakerKitConfigFactory.forLoading(
                 modelFolder: cache.componentDirectory(source),
                 downloadBase: base
             ))
-            try await speakerKit.ensureModelsLoaded()
             await speakerKit.unloadModels()
         }
 

@@ -30,7 +30,7 @@ struct ModelSource: Equatable {
 
     /// Repo-relative folders the patterns fill. Every expected file lives in
     /// one. Where the SDK trusts any non-empty folder
-    /// (``repairNeedsFolderRemoval``), repair deletes a folder with missing
+    /// (``sdkSkipsNonEmptyFolders``), repair deletes a folder with missing
     /// files so the SDK's cache check fails and it downloads again.
     let folders: [String]
 
@@ -41,17 +41,17 @@ struct ModelSource: Equatable {
         }
     }
 
-    /// Whether the SDK's download skips a folder that already has files in it,
-    /// so repair must delete an incomplete folder before downloading.
+    /// Whether the SDK's download skips a folder that already has files in it.
     ///
     /// SpeakerKit downloads through `ModelDownloader.resolveRepo`, whose cache
     /// check (`patternsExistLocally`) accepts any non-empty folder and whose
     /// offline snapshot validates only the files present, so a missing file
-    /// is never fetched unless its folder is gone. `WhisperKit.download` never
-    /// uses that check: it always lists the repo and snapshots online, and the
-    /// Hub client re-fetches any file missing on disk. A Whisper repair
-    /// therefore deletes nothing (the folder is up to 3 GB).
-    var repairNeedsFolderRemoval: Bool {
+    /// is never fetched unless its folder is gone (repair deletes it first),
+    /// and a complete copy never picks up files added upstream.
+    /// `WhisperKit.download` never uses that check: it always lists the repo
+    /// and snapshots online, and the Hub client re-fetches any file missing on
+    /// disk. A Whisper repair therefore deletes nothing (the folder is up to 3 GB).
+    var sdkSkipsNonEmptyFolders: Bool {
         switch kind {
         case .whisper: false
         case .speakerID: true

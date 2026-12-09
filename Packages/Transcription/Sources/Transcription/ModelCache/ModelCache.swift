@@ -12,8 +12,9 @@ import os.log
 ///
 /// A source is in one of three states:
 /// - **complete**: our manifest is present and every file it lists exists.
-///   Checked offline. The SDK download still runs, so upstream model updates
-///   arrive, but a failure there (e.g. offline) is logged and the complete
+///   Checked offline. The SDK download still runs (WhisperKit picks up
+///   upstream model updates; SpeakerKit's cache check keeps its valid local
+///   copy), but a failure there (e.g. offline) is logged and the complete
 ///   local copy is kept.
 /// - **incomplete**: a file the manifest or a fresh listing expects is
 ///   missing. Only a fresh listing (which also shows the Hub is reachable)
@@ -24,10 +25,11 @@ import os.log
 /// - **unknown**: no manifest and no listing (offline, Hub error, or a
 ///   listing that matches none of the source's folders). Nothing is deleted
 ///   and no manifest is written; the SDK's own download runs as it would
-///   without this type.
+///   without this type. If a model folder is still empty afterwards (e.g. an
+///   interrupted repair deleted it), the call fails with a retriable error.
 ///
 /// Repair deletes only the folders holding missing files, and only where the
-/// SDK would otherwise skip them (``ModelSource/repairNeedsFolderRemoval``),
+/// SDK would otherwise skip them (``ModelSource/sdkSkipsNonEmptyFolders``),
 /// runs the SDK download once, and verifies against the listing. If files
 /// are still missing and a second listing confirms it (so a network drop
 /// mid-download is not mistaken for it), the detector disagrees with the SDK
@@ -52,10 +54,12 @@ struct ModelCache {
         /// line with a changed upstream listing and the manifest was rewritten.
         case updated
         /// Missing files (all of them, on a fresh install) were downloaded and
-        /// the result verified against the listing.
+        /// the result verified against the listing (or, with no listing,
+        /// against the existing manifest).
         case downloaded
-        /// The state was unknown or the breaker is tripped, so the SDK's own
-        /// download ran unverified.
+        /// The state was unknown (no manifest, no listing) or the breaker is
+        /// tripped, so the SDK's own download ran without a listing to verify
+        /// it against.
         case deferredToSDK
 
         /// Whether files on disk changed in a way a loaded model should pick up.
@@ -102,6 +106,17 @@ struct ModelCache {
         modelsDirectory.appendingPathComponent(source.repo, isDirectory: true)
     }
 
+    /// The directory holding all of `source`'s files: the model folder for
+    /// WhisperKit (its repo holds other variants), the whole repo for SpeakerKit.
+    func componentDirectory(_ source: ModelSource) -> URL {
+        switch source.kind {
+        case let .whisper(model):
+            repoDirectory(source).appendingPathComponent(model, isDirectory: true)
+        case .speakerID:
+            repoDirectory(source)
+        }
+    }
+
     // MARK: - Download
 
     /// Makes sure `source` is downloaded, repairing a partial download and
@@ -113,8 +128,8 @@ struct ModelCache {
     /// - Throws: `CancellationError` if cancelled; ``ModelCacheError/lockUnavailable(_:)``;
     ///   the SDK's download error (never when the source was already
     ///   complete); or ``TranscriptionError/downloadFailed(_:)`` if files are
-    ///   still missing after the download (retriable when no listing confirms
-    ///   it) or a folder cannot be deleted.
+    ///   still missing after the download (tripping the breaker only when a
+    ///   second listing confirms them) or a folder cannot be deleted.
     @discardableResult
     func ensureDownloaded(_ source: ModelSource) async throws -> Outcome {
         let lock = try await takeLock(for: source.component)
@@ -131,11 +146,7 @@ struct ModelCache {
         }
         guard let expected = try await expectedFiles(of: source) else {
             try await downloader.download(source)
-            if let manifest {
-                // Incomplete per the manifest, but no listing to repair against.
-                return try verifyAgainstManifest(manifest, of: source)
-            }
-            return .deferredToSDK
+            return try verifyWithoutListing(source, manifest: manifest)
         }
 
         let missingBefore = missing(expected, of: source)
@@ -143,7 +154,7 @@ struct ModelCache {
             return try await refresh(source, from: writeManifest(expected, for: source))
         }
         Self.log.notice("\(source.label, privacy: .public): \(missingBefore.count) file(s) missing; repairing (\(Self.summary(of: missingBefore), privacy: .public))")
-        if source.repairNeedsFolderRemoval {
+        if source.sdkSkipsNonEmptyFolders {
             try removeFolders(holding: missingBefore, of: source)
         }
         try await downloader.download(source)
@@ -170,7 +181,7 @@ struct ModelCache {
         }
         // SpeakerKit's download keeps a valid local copy without fetching
         // additions, so a listing here could only log that, on every job.
-        guard !source.repairNeedsFolderRemoval else { return .alreadyComplete }
+        guard !source.sdkSkipsNonEmptyFolders else { return .alreadyComplete }
         guard let expected = try await expectedFiles(of: source), expected != manifest.files else {
             return .alreadyComplete
         }
@@ -241,18 +252,35 @@ struct ModelCache {
         )
     }
 
-    /// After an SDK download with no listing to check against (offline),
-    /// checks the files a manifest from an earlier complete download lists.
-    /// Missing ones fail the call (retriable) without deleting anything or
-    /// tripping the breaker: SpeakerKit's offline cache check accepts a
-    /// partial folder, and the job would otherwise fail later at diarization.
-    private func verifyAgainstManifest(_ manifest: ModelManifest, of source: ModelSource) throws -> Outcome {
+    /// Checks an SDK download that had no listing to check against (offline,
+    /// Hub error), using what is known offline: the files an earlier
+    /// complete download's `manifest` lists, or else the check for an
+    /// install without one (``hasFilledFolders(_:)``).
+    ///
+    /// Anything missing fails the call with a retriable error, without
+    /// deleting anything or tripping the breaker: SpeakerKit's offline cache
+    /// check accepts a partial folder, and the job would otherwise fail later
+    /// at load. With no manifest, a source that passes the folder check is
+    /// ``Outcome/deferredToSDK`` (state unknown).
+    private func verifyWithoutListing(_ source: ModelSource, manifest: ModelManifest?) throws -> Outcome {
+        guard let manifest else {
+            guard hasFilledFolders(source) else {
+                Self.log.error("\(source.label, privacy: .public): model folders still empty after download and the file list is unavailable; cannot repair until online")
+                throw Self.offlineRepairFailure(source, detail: nil)
+            }
+            return .deferredToSDK
+        }
         let stillMissing = missing(manifest.files, of: source)
         guard !stillMissing.isEmpty else { return .downloaded }
         Self.log.error("\(source.label, privacy: .public): \(stillMissing.count) file(s) missing and the file list is unavailable; cannot repair until online (\(Self.summary(of: stillMissing), privacy: .public))")
-        throw TranscriptionError.downloadFailed(
-            "\(source.label) files are missing and could not be re-downloaded; check the network and try again (\(Self.summary(of: stillMissing)))"
-        )
+        throw Self.offlineRepairFailure(source, detail: Self.summary(of: stillMissing))
+    }
+
+    /// The retriable error for files still missing after a download that had
+    /// no listing to repair against.
+    private static func offlineRepairFailure(_ source: ModelSource, detail: String?) -> TranscriptionError {
+        let message = "\(source.label) files are missing and could not be re-downloaded; check the network and try again"
+        return .downloadFailed(detail.map { "\(message) (\($0))" } ?? message)
     }
 
     /// Records that `files` are all present. Best effort: without a manifest
@@ -298,14 +326,21 @@ struct ModelCache {
     ///
     /// With a manifest, every file it lists must exist. Without one (an
     /// install from before manifests, one whose repair was switched off, or
-    /// one whose repair download failed), every folder the source fills must
-    /// be non-empty ignoring hidden files (stricter than the SDK's `patternsExistLocally`, which counts them) and hold a
-    /// `.mlmodelc`, as before; the next download call checks it against the
-    /// listing.
+    /// one whose repair download failed), ``hasFilledFolders(_:)`` decides;
+    /// the next download call checks it against the listing.
     func isPresent(_ source: ModelSource) -> Bool {
         if let manifest = records.manifest(for: source) {
             return missing(manifest.files, of: source).isEmpty
         }
+        return hasFilledFolders(source)
+    }
+
+    /// The check for an install without a manifest: every folder the source
+    /// fills is non-empty and the source holds a `.mlmodelc`, as before
+    /// manifests existed. Hidden files do not count, so this is stricter than
+    /// the SDK's `patternsExistLocally` (a folder holding only `.DS_Store`
+    /// reads as empty).
+    private func hasFilledFolders(_ source: ModelSource) -> Bool {
         let repo = repoDirectory(source)
         let foldersFilled = source.folders.allSatisfy { folder in
             Self.hasVisibleItems(repo.appendingPathComponent(folder, isDirectory: true))
@@ -378,17 +413,6 @@ extension ModelCache {
         }
     }
 
-    /// The directory holding all of `source`'s files: the model folder for
-    /// WhisperKit (its repo holds other variants), the whole repo for SpeakerKit.
-    func componentDirectory(_ source: ModelSource) -> URL {
-        switch source.kind {
-        case let .whisper(model):
-            repoDirectory(source).appendingPathComponent(model, isDirectory: true)
-        case .speakerID:
-            repoDirectory(source)
-        }
-    }
-
     // MARK: - Helpers
 
     private func takeLock(for component: ModelComponent) async throws -> ModelCacheFileLock {
@@ -412,7 +436,7 @@ extension ModelCache {
 
     /// Rethrows a cancellation (thrown as one, or any error once the task is
     /// cancelled) so callers see `CancellationError`, not a download failure.
-    static func rethrowIfCancelled(_ error: any Error) throws {
+    private static func rethrowIfCancelled(_ error: any Error) throws {
         if error is CancellationError { throw error }
         try Task.checkCancellation()
     }
@@ -441,6 +465,37 @@ extension ModelCache {
         let shown = files.prefix(limit).joined(separator: ", ")
         let hidden = files.count - limit
         return hidden > 0 ? "\(shown) and \(hidden) more" : shown
+    }
+}
+
+extension ModelCache {
+    /// An error from ``ensureDownloaded(_:)`` as download callers report it.
+    enum DownloadFailure: Equatable {
+        /// The call was cancelled: report `CancellationError`, not a failure.
+        case cancelled
+        /// Anything else, as a ``TranscriptionError``. Errors of other types
+        /// (the SDK's, ``ModelCacheError``) are wrapped as
+        /// ``TranscriptionError/downloadFailed(_:)`` naming the source.
+        case failed(TranscriptionError)
+
+        init(_ error: any Error, source: ModelSource) {
+            if error is CancellationError || Task.isCancelled {
+                self = .cancelled
+            } else {
+                self = .failed(error as? TranscriptionError
+                    ?? .downloadFailed("\(source.label): \(error.localizedDescription)"))
+            }
+        }
+
+        /// The error to throw: `CancellationError` or the ``TranscriptionError``.
+        var error: any Error {
+            switch self {
+            case .cancelled:
+                CancellationError()
+            case let .failed(failure):
+                failure
+            }
+        }
     }
 }
 

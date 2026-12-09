@@ -12,11 +12,21 @@ private let logger = Logger(subsystem: "net.scosman.biscotti.audiocapture", cate
 /// emitted immediately on subscription.
 ///
 /// Built on a `ProcessActivitySource` seam so the monitoring logic can
-/// be tested with synthetic inputs (no live Core Audio required).
+/// be tested with synthetic inputs (no live Core Audio required). When the
+/// source's notifications stop, the monitor registers them again, so the
+/// consumer streams keep going.
 public actor AudioActivityMonitor {
+    /// The wait before registering again after a registration that worked
+    /// (delivered changes) stopped, e.g. because coreaudiod restarted.
+    private static let initialRetryDelay: Duration = .seconds(15)
+
+    /// The longest wait between registrations while they keep failing.
+    private static let maxRetryDelay: Duration = .seconds(600)
+
     // MARK: - Dependencies
 
     private let source: any ProcessActivitySource
+    private let sleepBeforeRetry: @Sendable (Duration) async throws -> Void
 
     // MARK: - State
 
@@ -24,33 +34,34 @@ public actor AudioActivityMonitor {
     private var monitoringTask: Task<Void, Never>?
     private var lastSnapshot: [AudioProcess] = []
 
-    /// How long to wait before registering Core Audio's notifications again
-    /// after they failed or stopped. Doubles after each registration that
-    /// fails, up to `maxRetryDelay`; a registration that works resets it.
-    private let retryDelay: Duration
-    private let maxRetryDelay: Duration
-
     // MARK: - Init
 
     /// Creates a monitor with an injected activity source.
     ///
     /// For production use, prefer `AudioActivityMonitor.live()` which
     /// wires the real Core Audio implementation.
-    public init(
-        source: some ProcessActivitySource,
-        retryDelay: Duration = .seconds(15),
-        maxRetryDelay: Duration = .seconds(600)
-    ) {
-        self.source = source
-        self.retryDelay = retryDelay
-        self.maxRetryDelay = maxRetryDelay
+    public init(source: some ProcessActivitySource) {
+        self.init(source: source, sleepBeforeRetry: { try await Task.sleep(for: $0) })
     }
 
-    /// Stops the notification loop when the monitor goes away; cancelling
-    /// ends the notification stream, which removes its listeners without
-    /// waiting for another event.
+    /// Test seam: `sleepBeforeRetry` stands in for `Task.sleep` in the waits
+    /// between registrations. It must throw when its task is cancelled.
+    init(
+        source: some ProcessActivitySource,
+        sleepBeforeRetry: @escaping @Sendable (Duration) async throws -> Void
+    ) {
+        self.source = source
+        self.sleepBeforeRetry = sleepBeforeRetry
+    }
+
+    /// Releasing the monitor stops the notification loop, which ends the
+    /// source's stream and so removes its listeners, and ends every
+    /// consumer's stream.
     deinit {
         monitoringTask?.cancel()
+        for continuation in continuations.values {
+            continuation.finish()
+        }
     }
 
     // MARK: - Public API
@@ -60,6 +71,10 @@ public actor AudioActivityMonitor {
     /// The stream emits the current snapshot immediately, then emits
     /// updated snapshots whenever the process list or running state
     /// changes. Multiple consumers can call this; each gets its own stream.
+    ///
+    /// The stream does not end when Core Audio's notifications stop: the
+    /// monitor registers them again and the stream carries on. It ends only
+    /// when the consumer stops iterating or the monitor is released.
     public func activityStream() -> AsyncStream<[AudioProcess]> {
         let id = UUID()
         return AsyncStream { continuation in
@@ -94,41 +109,50 @@ public actor AudioActivityMonitor {
 
     // MARK: - Internal
 
-    /// Core Audio's notifications can stop for good: registering
-    /// them fails when the app starts before coreaudiod is ready (launch at
-    /// login, right after boot), and a coreaudiod restart drops them (the
-    /// source then ends its stream). Either way no meeting was detected until
-    /// the app was relaunched. So whenever the stream ends, the notifications
-    /// are registered again after `retryDelay`, backing off while they keep
-    /// failing. There is no polling: if coreaudiod stays down, detection waits.
+    /// Core Audio's notifications can stop for good. A coreaudiod restart
+    /// drops every listener (the source then ends its stream). Registering
+    /// can also fail; we suspect this happens at launch at login, right after
+    /// boot, but no log has confirmed it. Either way meeting detection used
+    /// to stay dead until the app was relaunched. So whenever the stream ends,
+    /// the notifications are registered again after a wait, which backs off
+    /// while registrations keep failing. There is no polling: if coreaudiod
+    /// stays down, detection waits.
     private func startMonitoring() {
         let source = source
-        let first = retryDelay
-        let maximum = maxRetryDelay
+        let sleepBeforeRetry = sleepBeforeRetry
         monitoringTask = Task { [weak self] in
-            var delay = first
-            while !Task.isCancelled {
+            var registration = 0
+            var retryDelay = Self.initialRetryDelay
+            while true {
+                registration += 1
                 var delivered = false
                 for await _ in source.processChanges() {
                     guard !Task.isCancelled, let self else { return }
+                    if !delivered, registration > 1 {
+                        logger.notice("Audio process notifications working again (registration \(registration, privacy: .public))")
+                    }
                     delivered = true
                     await handleChange()
                 }
                 guard !Task.isCancelled, self != nil else { return }
-                delay = Self.nextRetryDelay(after: delay, delivered: delivered, first: first, maximum: maximum)
-                logger.error("Audio process notifications stopped; registering them again in \(delay, privacy: .public)")
-                try? await Task.sleep(for: delay)
+                retryDelay = Self.nextRetryDelay(after: retryDelay, delivered: delivered)
+                logger.error("Audio process notifications stopped; registering them again in \(retryDelay.components.seconds, privacy: .public) s")
+                do {
+                    try await sleepBeforeRetry(retryDelay)
+                } catch {
+                    return
+                }
             }
         }
     }
 
-    /// The wait before the next registration. A registration that delivered
-    /// anything worked, so the wait starts over; one that ended without
-    /// delivering anything failed, so the wait doubles (up to `maximum`).
-    /// The first retry waits `first`.
-    static func nextRetryDelay(after previous: Duration, delivered: Bool, first: Duration, maximum: Duration) -> Duration {
-        guard !delivered, previous >= first else { return first }
-        return min(previous * 2, maximum)
+    /// A registration that delivered changes worked, so the wait starts over
+    /// at `initialRetryDelay`. One that delivered nothing failed, so the
+    /// previous wait doubles, up to `maxRetryDelay`. A registration that fails
+    /// from the start is therefore first retried after twice
+    /// `initialRetryDelay`.
+    private static func nextRetryDelay(after previous: Duration, delivered: Bool) -> Duration {
+        delivered ? initialRetryDelay : min(previous * 2, maxRetryDelay)
     }
 
     private func handleChange() {

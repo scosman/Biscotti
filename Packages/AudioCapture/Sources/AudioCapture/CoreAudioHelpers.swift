@@ -1,5 +1,8 @@
 import CoreAudio
 import Foundation
+import os
+
+private let logger = Logger(subsystem: "net.scosman.biscotti.audiocapture", category: "CoreAudioHelpers")
 
 /// Low-level Core Audio property helpers wrapping `AudioObjectGetPropertyData`.
 enum CoreAudioHelpers {
@@ -185,59 +188,61 @@ enum CoreAudioHelpers {
         )
     }
 
-    // MARK: - Process List Listener
+    // MARK: - Property Listeners
 
-    struct ProcessListListener: @unchecked Sendable {
-        let block: @Sendable (UInt32, UnsafePointer<AudioObjectPropertyAddress>) -> Void
+    // Each listener struct stores the `AudioObjectPropertyListenerBlock` it
+    // registered and passes that same block to the remove call: the HAL
+    // matches listeners by block identity, and a Swift closure passed to
+    // each call would be bridged into a different block every time, so the
+    // remove would match nothing.
+
+    // MARK: - System Property Listener
+
+    /// A listener on a property of the system audio object. It keeps the
+    /// property it was registered for, so removing it cannot name the wrong one.
+    struct SystemPropertyListener: @unchecked Sendable {
+        let propertySelector: AudioObjectPropertySelector
+        let block: AudioObjectPropertyListenerBlock
         let queue: DispatchQueue
     }
 
-    /// Registers a process-list listener. Returns nil on failure.
-    @discardableResult
-    static func addProcessListListener(
-        queue: DispatchQueue,
-        handler: @escaping @Sendable () -> Void
-    ) -> ProcessListListener? {
-        addSystemListener(kAudioHardwarePropertyProcessObjectList, queue: queue, handler: handler)
-    }
-
-    /// Removes a previously-registered process list listener.
-    static func removeProcessListListener(_ listener: ProcessListListener) {
-        removeSystemListener(kAudioHardwarePropertyProcessObjectList, listener)
-    }
-
     /// Registers a listener for a property of the system audio object
-    /// (e.g. `kAudioHardwarePropertyServiceRestarted`). Returns nil on failure.
-    static func addSystemListener(
-        _ selector: AudioObjectPropertySelector,
+    /// (e.g. `kAudioHardwarePropertyProcessObjectList`). Returns nil on failure.
+    static func addSystemPropertyListener(
+        property: AudioObjectPropertySelector,
         queue: DispatchQueue,
         handler: @escaping @Sendable () -> Void
-    ) -> ProcessListListener? {
+    ) -> SystemPropertyListener? {
         var address = AudioObjectPropertyAddress(
-            mSelector: selector,
+            mSelector: property,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        let block: @Sendable (UInt32, UnsafePointer<AudioObjectPropertyAddress>) -> Void = { _, _ in
+        let block: AudioObjectPropertyListenerBlock = { _, _ in
             handler()
         }
         let status = AudioObjectAddPropertyListenerBlock(
             AudioObjectID(kAudioObjectSystemObject), &address, queue, block
         )
         guard status == noErr else { return nil }
-        return ProcessListListener(block: block, queue: queue)
+        return SystemPropertyListener(propertySelector: property, block: block, queue: queue)
     }
 
-    /// Removes a listener added with `addSystemListener`.
-    static func removeSystemListener(_ selector: AudioObjectPropertySelector, _ listener: ProcessListListener) {
+    /// Removes a listener added with `addSystemPropertyListener`.
+    static func removeSystemPropertyListener(_ listener: SystemPropertyListener) {
         var address = AudioObjectPropertyAddress(
-            mSelector: selector,
+            mSelector: listener.propertySelector,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        AudioObjectRemovePropertyListenerBlock(
+        let status = AudioObjectRemovePropertyListenerBlock(
             AudioObjectID(kAudioObjectSystemObject), &address, listener.queue, listener.block
         )
+        if status != noErr {
+            logger.error(
+                "Removing system listener failed: selector=\(listener.propertySelector, privacy: .public) status=\(status, privacy: .public)"
+            )
+        }
     }
 
     // MARK: - Per-Process Property Listener
@@ -245,7 +250,7 @@ enum CoreAudioHelpers {
     struct ProcessPropertyListener: @unchecked Sendable {
         let objectID: AudioObjectID
         let propertySelector: AudioObjectPropertySelector
-        let block: @Sendable (UInt32, UnsafePointer<AudioObjectPropertyAddress>) -> Void
+        let block: AudioObjectPropertyListenerBlock
         let queue: DispatchQueue
     }
 
@@ -261,7 +266,7 @@ enum CoreAudioHelpers {
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        let block: @Sendable (UInt32, UnsafePointer<AudioObjectPropertyAddress>) -> Void = { _, _ in
+        let block: AudioObjectPropertyListenerBlock = { _, _ in
             handler()
         }
         let status = AudioObjectAddPropertyListenerBlock(processID, &address, queue, block)
@@ -272,15 +277,30 @@ enum CoreAudioHelpers {
     }
 
     /// Removes a previously-registered per-process property listener.
+    /// A process that already exited is gone from the HAL; we expect its
+    /// removal to fail with `kAudioHardwareBadObjectError` (not yet confirmed
+    /// on hardware), so that status is only logged at `.info`.
     static func removeProcessPropertyListener(_ listener: ProcessPropertyListener) {
         var address = AudioObjectPropertyAddress(
             mSelector: listener.propertySelector,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        AudioObjectRemovePropertyListenerBlock(
+        let status = AudioObjectRemovePropertyListenerBlock(
             listener.objectID, &address, listener.queue, listener.block
         )
+        switch status {
+        case noErr:
+            break
+        case kAudioHardwareBadObjectError:
+            logger.info(
+                "Removing process listener: obj=\(listener.objectID, privacy: .public) already gone"
+            )
+        default:
+            logger.error(
+                "Removing process listener failed: obj=\(listener.objectID, privacy: .public) selector=\(listener.propertySelector, privacy: .public) status=\(status, privacy: .public)"
+            )
+        }
     }
 
     // MARK: - Single-Process I/O State

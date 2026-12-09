@@ -316,7 +316,8 @@ struct MeetingDetectionScriptShapeTests {
             "md_setup",
             "md_meet_account_switch",
             "md_meet_mic_switch",
-            "md_dac_route_change"
+            "md_dac_route_change",
+            "md_coreaudiod_restart"
         ])
         #expect(steps.filter { !$0.isRecordable }.map(\.id) == ["md_setup"])
     }

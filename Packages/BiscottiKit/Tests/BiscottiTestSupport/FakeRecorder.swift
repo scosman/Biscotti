@@ -11,6 +11,8 @@ public struct FakeRecorder: RecorderControlling, @unchecked Sendable {
     public final class Backing: @unchecked Sendable {
         public var startCalled = false
         public var stopCalled = false
+        /// Number of `stop()` calls, to catch a double engine stop.
+        public var stopCallCount = 0
         public var requestPermissionsCalled = false
         public var startError: (any Error)?
         public var probableDenied: Bool
@@ -64,6 +66,7 @@ public struct FakeRecorder: RecorderControlling, @unchecked Sendable {
 
     public func stop() async {
         backing.stopCalled = true
+        backing.stopCallCount += 1
     }
 
     public func stateStream() -> AsyncStream<CaptureState> {

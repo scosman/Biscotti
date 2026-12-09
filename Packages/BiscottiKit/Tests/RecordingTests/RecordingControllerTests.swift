@@ -300,6 +300,63 @@ struct RecordingStartStopTests {
         #expect(allWaited, "every stop() must return only after finalization")
     }
 
+    @Test("Concurrent stops stop the engine once and seed notes once")
+    @MainActor
+    func concurrentStopsFinalizeOnce() async throws {
+        // Regression: both stops ran the full finalization, so the engine
+        // was stopped twice and the in-recording notes section was appended
+        // to the meeting's notes twice (NotesMarkdown.merged just appends).
+        let fix = try makeFixture()
+        defer { fix.cleanup() }
+
+        await fix.controller.start()
+        let meetingID = try #require(fix.controller.state.meetingID)
+        fix.controller.addNote(text: "Only once")
+
+        let controller = fix.controller
+        let first = Task { @MainActor in await controller.stop() }
+        let second = Task { @MainActor in await controller.stop() }
+        _ = await (first.value, second.value)
+
+        #expect(fix.fakeRecorder.backing.stopCallCount == 1)
+        let detail = try await fix.store.meetingDetail(id: meetingID)
+        let notes = try #require(detail?.notes)
+        #expect(notes.components(separatedBy: "Only once").count == 2)
+        #expect(notes.components(separatedBy: "### Notes During Meeting").count == 2)
+    }
+
+    @Test("A stop after a finished stop acts on the new recording")
+    @MainActor
+    func stopAfterFinishedStopStopsNewRecording() async throws {
+        let fix = try makeFixture()
+        defer { fix.cleanup() }
+
+        await fix.controller.start()
+        let firstID = try #require(await fix.controller.stop())
+
+        await fix.controller.start()
+        let secondID = try #require(fix.controller.state.meetingID)
+        #expect(secondID != firstID)
+
+        #expect(await fix.controller.stop() == secondID)
+        #expect(fix.controller.state == .idle)
+    }
+
+    @Test("A rejected start while recording keeps the in-memory notes")
+    @MainActor
+    func rejectedStartKeepsNotes() async throws {
+        let fix = try makeFixture()
+        defer { fix.cleanup() }
+
+        await fix.controller.start()
+        fix.controller.addNote(text: "Keep me")
+
+        await fix.controller.start()
+
+        #expect(fix.controller.lastError == .alreadyRecording)
+        #expect(fix.controller.notes.map(\.text) == ["Keep me"])
+    }
+
     @Test("Stop clears state to idle")
     @MainActor
     func stopClearsState() async throws {

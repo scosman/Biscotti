@@ -121,12 +121,15 @@ public final class RecordingController {
     public func start(title: String? = nil) async {
         lastError = nil
         systemAudioWarning = false
-        notes = []
 
         guard !state.isRecording else {
             lastError = .alreadyRecording
             return
         }
+        // Reset notes only once we know we are starting: a rejected start
+        // during a recording (or during a stop that is still finalizing)
+        // must not wipe the notes that stop is about to save.
+        notes = []
 
         // Mic permission (JIT, via Permissions seam)
         let micGranted = await permissions.requestMicrophone()
@@ -181,10 +184,16 @@ public final class RecordingController {
         else {
             return nil
         }
-        let task = Task { await finalizeStop(recorder: currentRecorder, meetingID: meetingID) }
+        let task = Task {
+            await finalizeStop(recorder: currentRecorder, meetingID: meetingID)
+            // Clear in the same main-actor step that reset `state` to idle.
+            // Clearing it after this caller resumes would leave a window
+            // where a new recording's stop() sees the stale task, waits on
+            // it, and returns nil without stopping the new recording.
+            stopTask = nil
+        }
         stopTask = task
         await task.value
-        stopTask = nil
         return meetingID
     }
 

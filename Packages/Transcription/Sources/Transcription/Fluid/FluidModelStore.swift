@@ -81,10 +81,9 @@ public enum FluidModelStore {
         _ model: FluidModel,
         status: @escaping @Sendable (String) -> Void
     ) async throws -> Bool {
-        if isPresent(model) { return false }
-
-        // Ensure revision overrides are set before any download.
+        // Ensure revision overrides are set before any presence check or download.
         _ = registryConfigured
+        if isPresent(model) { return false }
 
         let dir = directory(for: model)
         log.info("Downloading Fluid model \(model.id) to \(dir.path)")
@@ -115,9 +114,13 @@ public enum FluidModelStore {
 
         case .cohere:
             do {
+                // ModelHub.download appends Repo.folderName ("cohere-transcribe-2.0-nano/q8")
+                // to the given directory, so pass the FluidInference/ parent.
+                let fluidInferenceDir = ModelStorage.modelsDirectory
+                    .appendingPathComponent("FluidInference", isDirectory: true)
                 try await ModelHub.download(
                     .cohereTranscribe2NanoCoreml,
-                    to: dir.deletingLastPathComponent().deletingLastPathComponent()
+                    to: fluidInferenceDir
                 )
             } catch {
                 throw TranscriptionError.downloadFailed(
@@ -144,6 +147,11 @@ public enum FluidModelStore {
 
     private static func writeRevisionMarker(_ model: FluidModel) throws {
         let dir = directory(for: model)
+        // Ensure the directory exists (the download may have created it via
+        // a different path component, e.g. FluidAudio's Repo.folderName).
+        try FileManager.default.createDirectory(
+            at: dir, withIntermediateDirectories: true
+        )
         let revisionFile = dir.appendingPathComponent(revisionFileName)
         try model.revision.write(to: revisionFile, atomically: true, encoding: .utf8)
     }

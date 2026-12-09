@@ -117,7 +117,10 @@ public enum FluidModelCatalog {
             id: TranscriptionMethod.cohereNanoV1.id,
             family: .cohere,
             repo: "FluidInference/cohere-transcribe-2.0-nano-coreml",
-            folderName: "cohere-transcribe-2.0-nano",
+            // FluidAudio's Repo.cohereTranscribe2NanoCoreml.folderName is
+            // "cohere-transcribe-2.0-nano/q8" (includes the variant subfolder).
+            // Must match so download, presence, load and delete all agree.
+            folderName: "cohere-transcribe-2.0-nano/q8",
             // Recorded from public HF API on 2026-12-09.
             revision: "98f452ae43451bd13c66d9a9ef697f439c5e8a61",
             estimatedDownloadBytes: 600_000_000,

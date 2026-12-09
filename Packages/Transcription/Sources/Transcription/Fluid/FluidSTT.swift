@@ -149,9 +149,16 @@ public enum FluidSTT {
         )
     }
 
-    /// Load and immediately unload a model so the Neural Engine compile is cached.
+    /// Download (if needed) then load and immediately unload a model so the
+    /// Neural Engine compile is cached and the `.biscotti-revision` marker is
+    /// on disk. Callers like STTLab's `fluid load` reach warm-up without a
+    /// prior `ensureDownloaded`, so this method must handle that path.
     @_spi(STTLab)
     public static func warmUp(_ model: FluidModel) async throws {
+        // Ensure the model is downloaded and the revision marker exists.
+        // This also sets ModelRegistry.revisionOverrides so FluidAudio's
+        // internal download uses the pinned revision, not "main".
+        try await FluidModelStore.ensureDownloaded(model) { _ in }
         log.info("Warm-up: loading \(model.id)")
         switch model.family {
         case .parakeetTDT:

@@ -19,15 +19,33 @@ struct FluidModelStoreTests {
         try? FileManager.default.removeItem(at: base)
     }
 
+    /// Returns the Cohere catalog entry (crashes if absent — test-only).
+    private static var cohereModel: FluidModel {
+        // swiftlint:disable:next force_unwrapping
+        FluidModelCatalog.model(forMethodID: TranscriptionMethod.cohereNanoV1.id)!
+    }
+
     // MARK: - Directory layout
 
-    @Test("directory(for:) uses FluidInference/<folderName> layout")
-    func directoryLayout() {
-        let model = FluidModelCatalog.all[0]
+    @Test("directory(for:) uses FluidInference/<folderName> layout for Parakeet")
+    func directoryLayoutParakeet() {
+        let model = FluidModelCatalog.all[0] // parakeet-ultra-v1
         let dir = FluidModelStore.directory(for: model)
         let path = dir.path
         #expect(path.contains("FluidInference"))
         #expect(path.hasSuffix(model.folderName))
+    }
+
+    @Test("directory(for:) for Cohere includes the q8 variant subfolder")
+    func directoryLayoutCohere() {
+        let model = Self.cohereModel
+        let dir = FluidModelStore.directory(for: model)
+        let path = dir.path
+        #expect(path.contains("FluidInference"))
+        // folderName is "cohere-transcribe-2.0-nano/q8", so the directory
+        // must end with that two-level path, not just the model name.
+        #expect(path.hasSuffix("cohere-transcribe-2.0-nano/q8"))
+        #expect(model.folderName == "cohere-transcribe-2.0-nano/q8")
     }
 
     // MARK: - Presence
@@ -73,6 +91,81 @@ struct FluidModelStoreTests {
         }
     }
 
+    @Test("isPresent for a melChunkContext variant matches the base model")
+    func presenceUnchangedByMelChunkContext() throws {
+        let base = try Self.makeTempBase()
+        defer { Self.cleanup(base) }
+
+        try ModelStorage.$overrideBase.withValue(base) {
+            let baseModel = FluidModelCatalog.all[0] // parakeet-ultra-v1
+            let variant = baseModel.with(melChunkContext: true)
+
+            // Both point to the same directory.
+            let baseDir = FluidModelStore.directory(for: baseModel)
+            let variantDir = FluidModelStore.directory(for: variant)
+            #expect(baseDir == variantDir)
+
+            // Neither is present before setup.
+            #expect(FluidModelStore.isPresent(baseModel) == false)
+            #expect(FluidModelStore.isPresent(variant) == false)
+
+            // Create the directory with the correct revision marker.
+            // (AsrModels.modelsExist returns false without real model files,
+            // so isPresent still returns false, but the directory and marker
+            // path are identical for both models — that's what this test covers.)
+            try FileManager.default.createDirectory(
+                at: baseDir, withIntermediateDirectories: true
+            )
+            let revisionFile = baseDir.appendingPathComponent(".biscotti-revision")
+            try baseModel.revision.write(
+                to: revisionFile, atomically: true, encoding: .utf8
+            )
+
+            // Both see the same marker.
+            let storedRevision = try String(
+                contentsOf: revisionFile, encoding: .utf8
+            )
+            #expect(storedRevision == baseModel.revision)
+            #expect(storedRevision == variant.revision)
+        }
+    }
+
+    @Test("Cohere isPresent checks the q8 subfolder, not the parent")
+    func coherePresentChecksVariantSubfolder() throws {
+        let base = try Self.makeTempBase()
+        defer { Self.cleanup(base) }
+
+        try ModelStorage.$overrideBase.withValue(base) {
+            let model = Self.cohereModel
+            let dir = FluidModelStore.directory(for: model)
+
+            // Create just the parent (cohere-transcribe-2.0-nano/) without q8/.
+            let parentDir = dir.deletingLastPathComponent()
+            try FileManager.default.createDirectory(
+                at: parentDir, withIntermediateDirectories: true
+            )
+            // isPresent requires the full q8/ directory.
+            #expect(FluidModelStore.isPresent(model) == false)
+
+            // Create the q8/ directory with marker but no model files.
+            try FileManager.default.createDirectory(
+                at: dir, withIntermediateDirectories: true
+            )
+            let revisionFile = dir.appendingPathComponent(".biscotti-revision")
+            try model.revision.write(
+                to: revisionFile, atomically: true, encoding: .utf8
+            )
+            // Still false (no model files), but marker IS found.
+            #expect(FluidModelStore.isPresent(model) == false)
+
+            // Verify the marker is at the q8 level (the dir returned by
+            // directory(for:)), not the parent.
+            let parentMarker = parentDir.appendingPathComponent(".biscotti-revision")
+            #expect(!FileManager.default.fileExists(atPath: parentMarker.path))
+            #expect(FileManager.default.fileExists(atPath: revisionFile.path))
+        }
+    }
+
     // MARK: - Delete
 
     @Test("delete removes the model directory")
@@ -103,6 +196,27 @@ struct FluidModelStoreTests {
             let model = FluidModelCatalog.all[0]
             // Should not throw.
             try FluidModelStore.delete(model)
+        }
+    }
+
+    @Test("Cohere delete removes the q8 subfolder")
+    func cohereDeleteRemovesSubfolder() throws {
+        let base = try Self.makeTempBase()
+        defer { Self.cleanup(base) }
+
+        try ModelStorage.$overrideBase.withValue(base) {
+            let model = Self.cohereModel
+            let dir = FluidModelStore.directory(for: model)
+            try FileManager.default.createDirectory(
+                at: dir, withIntermediateDirectories: true
+            )
+            let marker = dir.appendingPathComponent(".biscotti-revision")
+            try "test".write(to: marker, atomically: true, encoding: .utf8)
+
+            #expect(FileManager.default.fileExists(atPath: dir.path))
+            try FluidModelStore.delete(model)
+            // The q8/ directory is gone.
+            #expect(!FileManager.default.fileExists(atPath: dir.path))
         }
     }
 }

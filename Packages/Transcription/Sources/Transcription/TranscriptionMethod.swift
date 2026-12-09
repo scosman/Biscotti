@@ -35,6 +35,9 @@ public struct TranscriptionMethod: Sendable, Equatable, Codable {
     /// Parakeet v3 via FluidAudio (Parakeet TDT family, int8V2 precision).
     public static let parakeetV3V1 = TranscriptionMethod(id: "parakeet-v3-v1")
 
+    /// Cohere Transcribe 2.0 Nano via FluidAudio (Cohere family).
+    public static let cohereNanoV1 = TranscriptionMethod(id: "cohere-nano-v1")
+
     /// The locked Fluid model. Set at the lock (stage 4); `parakeetUltraV1` until then.
     public static let fluidCurrent: TranscriptionMethod = .parakeetUltraV1
 

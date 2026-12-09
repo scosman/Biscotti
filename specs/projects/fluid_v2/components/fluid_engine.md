@@ -231,6 +231,45 @@ FluidAudio has no Cohere word timings yet (#1237, PR #1240). This section fixes 
 - Words go through the same `FluidWordBuilder` if the release gives token pieces with a `▁` convention. If it gives words, a `FluidWord` mapping applies the same punctuation-end, probability and monotonic rules.
 - Unit tests: chunk cut placement on synthetic energy curves; loop detection (exact, near-boundary, 7-word run not flagged); capped-window choice.
 
+### 10.1. Cohere API Addendum (pinned revision `4f2da07`)
+
+Recorded 2026-12-09 from the FluidAudio source at `4f2da071b5c4d2fd948676163fb55a4a78e5de3c` (main HEAD, includes PR #1240 word aligner + #1243 fp16 pow fix). Re-pin to a tagged release when one ships.
+
+**Loading.**
+```swift
+CoherePipeline.loadModels(
+    encoderDir: dir, decoderDir: dir, vocabDir: dir,
+    model: .transcribe2Nano,   // 4-layer GQA decoder, 24-layer RoPE encoder
+    wordTimestamps: true       // loads cohere_encoder_v3 + alignment head + tokenizer
+)
+```
+Returns `CoherePipeline.LoadedModels` whose `.alignment` is non-nil when the v3 encoder, alignment head, and alignment tokenizer are present. The encoder prefers v3 (x*x squares fix for #1242) over v2 over v1. The decoder defaults to v4 (`cohere_decoder_cache_external_v4`, the x*x re-export); falls back to v3 with a warning if v4 is absent.
+
+**Transcription.** `CohereAdapter` uses `transcribeLong` (not `transcribe`) with:
+- `language: nil` — 2.0 Nano detects the language via `<|unklang|>`. Biscotti's `FluidLanguageLabeler` handles language labelling post-decode, constrained to the model's 14 languages.
+- `transcriptMode: .verbatim` — keeps fillers and repetitions (the production transcript is verbatim).
+- `chunking: .pauseAligned(maxSeconds: 20, searchSeconds: 10)` — non-overlapping chunks at quiet points, keeping each window within the 256-token decode budget. Audio <= 35 s decodes as one window regardless.
+- `skipSilentWindows: false`, `maxConcurrency: 1` (defaults).
+
+**Word timestamps.** The 2.0 word aligner (`CohereWordAligner`) runs host-side CTC forced alignment through the alignment head, then refines boundaries to 10 ms via the word boundary head. Results arrive as:
+- `result.wordTimings: [WordTiming]?` — word, startTime, endTime per word.
+- `result.tokenTimings: [TokenTiming]?` — same data with a leading `▁` on each word's `token` field, `tokenId: -1`, and `confidence` = mean CTC posterior. This is what `CohereAdapter` maps to `[FluidToken]`, so the tokens go through `FluidWordBuilder` like Parakeet.
+- `result.alignmentError: String?` — non-nil when alignment partially failed (some words untimed).
+- `result.cappedWindows: Int` — count of windows that hit the token budget without EOS.
+
+**Chunking.** `CohereChunker` from the original design is not needed as a separate type: FluidAudio's `transcribeLong` with `.pauseAligned()` handles pause-aligned chunking internally (using `pauseAlignedChunks` with energy-based cut placement).
+
+**Loop guard.** `CohereLoopGuard` runs post-transcription in `FluidSTT.transcribe` (not per-chunk as originally designed). It checks the full word list for runs of >= 8 words repeated >= 3 times. The re-decode-on-loop strategy (splitting and re-trying halves) is deferred to Phase 5b after observing loop patterns on hardware. Currently the loop is logged but the transcript is still returned.
+
+**Model files.** The Cohere 2.0 Nano repo (`FluidInference/cohere-transcribe-2.0-nano-coreml/q8`) ships:
+- `cohere_encoder_v3.mlmodelc` (INT8, with alignment outputs)
+- `cohere_decoder_cache_external_v4.mlmodelc` (FP16, 256-slot KV cache, x*x squares)
+- `cohere_alignment_head.mlmodelc` (FP32, CTC + word boundary heads)
+- `vocab.json` (16,384 SentencePiece tokens)
+- `alignment_tokenizer.json` (BPE, 14,965 CTC classes)
+
+`FluidModelStore.cohereModelsExist` checks for encoder (v3/v2/v1), decoder (v4/v3), and vocab. `FluidModelStore.ensureDownloaded` calls `ModelHub.download(.cohereTranscribe2NanoCoreml)` which fetches the `requiredModelsWithWordTimestamps` set.
+
 ## 11. Vocabulary Boosting (stage 5, only if a Parakeet model is locked)
 
 - `FluidModel` gains `boostingRepo`/`boostingFolder`/`boostingRevision` (Parakeet CTC 110M). `FluidModelStore.ensureDownloaded` and `isPresent` include it (D10: always downloaded with the component).

@@ -75,9 +75,17 @@ public enum FluidModelCatalog {
         "sl", "es", "sv", "ru", "uk"
     ]
 
+    // MARK: - Cohere language list (14 languages)
+
+    /// ISO 639-1 codes from the Cohere Transcribe 2.0 Nano model card.
+    static let cohereLanguages: [String] = [
+        "en", "fr", "de", "es", "it", "pt", "nl", "pl",
+        "el", "ar", "ja", "zh", "vi", "ko"
+    ]
+
     // MARK: - Catalog entries
 
-    /// All production Fluid models. Stage 3 adds `cohereNanoV1`.
+    /// All production Fluid models.
     public static let all: [FluidModel] = [
         FluidModel(
             id: TranscriptionMethod.parakeetUltraV1.id,
@@ -103,6 +111,21 @@ public enum FluidModelCatalog {
             languages: parakeetLanguages,
             asrVersion: .v3,
             encoderPrecision: .int8V2,
+            melChunkContext: nil
+        ),
+        FluidModel(
+            id: TranscriptionMethod.cohereNanoV1.id,
+            family: .cohere,
+            repo: "FluidInference/cohere-transcribe-2.0-nano-coreml",
+            folderName: "cohere-transcribe-2.0-nano",
+            // Placeholder: to be recorded from public HF API once a human
+            // verifies on hardware. The repo has q8/ and f16/ subdirectories;
+            // FluidAudio's Repo.cohereTranscribe2NanoCoreml points to q8/.
+            revision: "placeholder-needs-hardware-verification",
+            estimatedDownloadBytes: 600_000_000,
+            languages: cohereLanguages,
+            asrVersion: nil,
+            encoderPrecision: nil,
             melChunkContext: nil
         )
     ]

@@ -32,11 +32,7 @@ public enum FluidSTT {
         // 2. Pick the adapter
         let adapter: any FluidFamilyAdapter = switch model.family {
         case .parakeetTDT: ParakeetTDTAdapter()
-        case .cohere:
-            // Stage 3: CohereAdapter()
-            throw TranscriptionError.engineUnavailable(
-                "Cohere adapter not implemented (stage 3)"
-            )
+        case .cohere: CohereAdapter()
         }
 
         // 3. Load, decode, unload
@@ -45,10 +41,25 @@ public enum FluidSTT {
         )
 
         // 4. Word building + language labelling
-        return assembleTranscript(
+        let transcript = assembleTranscript(
             tokens: decoded.tokens, model: model,
             loadSeconds: decoded.loadSeconds, decodeSeconds: decoded.decodeSeconds
         )
+
+        // 5. Cohere loop guard: flag if the transcript has repeated word loops,
+        //    which Cohere Nano exhibits on some audio. The transcript is still
+        //    returned (the loop may cover only part of the output); callers
+        //    (STTLab, the production pipeline) can use this information.
+        if model.family == .cohere {
+            let wordTexts = transcript.words.map(\.text)
+            if CohereLoopGuard.hasLoop(in: wordTexts) {
+                log.warning(
+                    "Cohere loop guard: repeated-word loop detected in \(model.id) output"
+                )
+            }
+        }
+
+        return transcript
     }
 
     /// Result of a load-decode-unload cycle.
@@ -158,7 +169,9 @@ public enum FluidSTT {
             try await manager.loadModels(models)
             await manager.cleanup()
         case .cohere:
-            break // Stage 3
+            let adapter = CohereAdapter()
+            try await adapter.load(model)
+            await adapter.unload()
         }
         log.info("Warm-up: unloaded \(model.id)")
     }

@@ -15,7 +15,10 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.1.0"),
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.6", traits: []),
+        // Pinned to main revision 4f2da07 (2026-12-08): includes Cohere word timestamp
+        // aligner (PR #1240) and the fp16 pow fix (#1243). To be re-pinned to a tagged
+        // release when one ships. See fluid_v2/implementation_plan.md "User decision".
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "4f2da071b5c4d2fd948676163fb55a4a78e5de3c", traits: []),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0")
     ],
     targets: [

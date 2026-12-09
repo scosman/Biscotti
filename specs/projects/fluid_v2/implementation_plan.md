@@ -39,13 +39,16 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
   - Segment tuning: commit the `FluidSegmenter.Parameters.tuned` values and write `results/segmenting.md`.
   - Interim `results/parakeet.md`. If Nemotron clearly wins, stop and amend the spec (functional spec §8.3).
 
-### Stage 3: Cohere (blocked)
-- [ ] **Phase 5: Cohere adapter and run.** *Blocked until FluidAudio ships Cohere word timings (#1237 / PR #1240).*
-  - Bump the FluidAudio pin, then a quick STTLab re-run of the Parakeet leader (functional spec §4.5).
-  - Cohere API addendum to `fluid_engine.md`.
+### Stage 3: Cohere
+- [x] **Phase 5a: Cohere adapter build.** *User decision (2026-12-09): build now, ahead of Phase 4, with FluidAudio pinned to `main` revision `4f2da07` (PR #1240 word aligner + #1243 fp16 pow fix). Re-pin to a tagged release when one ships. If Cohere shows timing issues in testing, wait for #1237 before locking.*
+  - Bump the FluidAudio pin to `main` revision `4f2da071b5c4d2fd948676163fb55a4a78e5de3c`.
+  - Cohere API addendum to `fluid_engine.md` (from the real API at the pinned revision).
   - `CohereAdapter`, `CohereChunker`, `CohereLoopGuard`, capped windows, spaceless-script bridge rule.
   - Catalog entry, plus unit and AI tests.
-  - STTLab run, analyze and judge.
+  - Update `build_fluidaudiocli.sh` to the same revision.
+- [ ] **Phase 5b: Mac runs (Parakeet re-run + Cohere).** *Runs on hardware alongside Phase 4.*
+  - Re-run the Parakeet leader after the pin bump (functional spec §4.5).
+  - Cohere STTLab run, analyze and judge.
 
 ### Stage 4: Lock
 - [ ] **Phase 6: Results and model lock.**

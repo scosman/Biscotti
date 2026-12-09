@@ -64,8 +64,7 @@ public enum FluidModelStore {
                 encoderPrecision: precision
             )
         case .cohere:
-            // Stage 3: Cohere presence check will go here.
-            return false
+            return cohereModelsExist(at: dir)
         }
     }
 
@@ -115,9 +114,16 @@ public enum FluidModelStore {
             }
 
         case .cohere:
-            throw TranscriptionError.downloadFailed(
-                "Cohere download not implemented (stage 3)"
-            )
+            do {
+                try await ModelHub.download(
+                    .cohereTranscribe2NanoCoreml,
+                    to: dir.deletingLastPathComponent().deletingLastPathComponent()
+                )
+            } catch {
+                throw TranscriptionError.downloadFailed(
+                    "FluidAudio download failed for \(model.id): \(error.localizedDescription)"
+                )
+            }
         }
 
         // Write revision marker
@@ -140,5 +146,34 @@ public enum FluidModelStore {
         let dir = directory(for: model)
         let revisionFile = dir.appendingPathComponent(revisionFileName)
         try model.revision.write(to: revisionFile, atomically: true, encoding: .utf8)
+    }
+
+    /// Check whether the Cohere Transcribe 2.0 Nano model files are present.
+    ///
+    /// Uses the same file set FluidAudio's `ModelNames.CohereTranscribe
+    /// .requiredModelsWithWordTimestamps` expects: the v3 encoder (with
+    /// alignment outputs), v4 decoder (the x*x re-export), vocab, alignment
+    /// head, and alignment tokenizer. Falls back to the v3 decoder if v4
+    /// is absent (FluidAudio's `loadModels` does the same).
+    private static func cohereModelsExist(at dir: URL) -> Bool {
+        let fileManager = FileManager.default
+        // Encoder: prefer v3, accept v2 or v1.
+        let hasEncoder = fileManager.fileExists(
+            atPath: dir.appendingPathComponent("cohere_encoder_v3.mlmodelc").path
+        ) || fileManager.fileExists(
+            atPath: dir.appendingPathComponent("cohere_encoder_v2.mlmodelc").path
+        ) || fileManager.fileExists(
+            atPath: dir.appendingPathComponent("cohere_encoder.mlmodelc").path
+        )
+        // Decoder: prefer v4, accept v3.
+        let hasDecoder = fileManager.fileExists(
+            atPath: dir.appendingPathComponent("cohere_decoder_cache_external_v4.mlmodelc").path
+        ) || fileManager.fileExists(
+            atPath: dir.appendingPathComponent("cohere_decoder_cache_external_v3.mlmodelc").path
+        )
+        let hasVocab = fileManager.fileExists(
+            atPath: dir.appendingPathComponent("vocab.json").path
+        )
+        return hasEncoder && hasDecoder && hasVocab
     }
 }

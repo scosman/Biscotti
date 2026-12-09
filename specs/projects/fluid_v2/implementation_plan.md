@@ -58,28 +58,34 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
   - Measure the `{Size}`, `{N}`, `{LangCount}` values for the UI.
   - Decide the default (functional spec §7.5).
 
+- [ ] **Phase 7: Decide upgrade-model UX** (discussion with the user).
+  - If the locked model is much better than Whisper, existing users should be advised to upgrade in the UI (probably the sidebar).
+  - Needs the Phase 5/6 results to decide.
+  - Include checks such as whether the user has custom vocabulary (Whisper-only).
+  - Output: a decision recorded in the spec (and in `ui_design.md` if it changes the UI), feeding the app-logic and UI phases.
+
 ### Stage 5: Optional vocabulary boosting
-- [ ] **Phase 7: Vocabulary boosting** (only if a Parakeet model is locked and the user wants it).
+- [ ] **Phase 8: Vocabulary boosting** (only if a Parakeet model is locked and the user wants it).
   - Review the `vocabularyApplied` result field (architecture §4).
   - CTC model in the component; `FluidVocabularyBooster` splice; `supportsCustomVocabulary = true`.
   - STTLab A/B gate; tests (`fluid_engine.md` §11).
   - If the gate fails, leave it disabled.
 
 ### Stage 6: UI integration
-- [ ] **Phase 8: App logic for three engines.**
+- [ ] **Phase 9: App logic for three engines.**
   - `SpeechEngineManager`, policies, `SpeechEngineDisplay`, `EngineDownloadState.preparing`.
   - `TranscriptionService` components and vocabulary.
   - Existing-user pin in `AppCore`.
   - Settings and Meeting Detail logic.
   - Tests (`app_integration.md` §2–3, §7–10).
-- [ ] **Phase 9: UI.**
+- [ ] **Phase 10: UI.**
   - Sheet third row, order, alerts, "Language:" line.
   - `SpeechEngineLanguages` + `LanguageListFormatter` help tags.
   - Onboarding row, Re-transcribe submenu, licence notices.
   - Tests (`app_integration.md` §4–6, §8, §10; UI design §6 checklist).
 
 ### Stage 7: Docs and manual tests
-- [ ] **Phase 10: Docs and manual-test pass.**
+- [ ] **Phase 11: Docs and manual-test pass.**
   - `tx_fluid_*` manual-test steps (architecture §8).
   - CLAUDE.md and `specs/research/` updates (new engine, STTLab Fluid runbook).
   - Human hardware pass, including the XPC first-load check; commit the results.

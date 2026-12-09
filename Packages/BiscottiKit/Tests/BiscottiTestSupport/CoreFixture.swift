@@ -369,6 +369,8 @@ public final class FakeActivitySource: ActivitySource,
     @unchecked Sendable
 {
     private var continuation: AsyncStream<[AudioProcess]>.Continuation?
+    private let lock = NSLock()
+    private var current: [AudioProcess] = []
 
     public init() {}
 
@@ -380,9 +382,22 @@ public final class FakeActivitySource: ActivitySource,
         return stream
     }
 
+    /// The current state: the last `emit`ted snapshot, or one set by
+    /// `setCurrentWithoutNotification(_:)`.
+    public func currentSnapshot() async -> [AudioProcess] {
+        lock.withLock { current }
+    }
+
     /// Push a snapshot into the stream for test consumption.
     public func emit(_ processes: [AudioProcess]) {
+        lock.withLock { current = processes }
         continuation?.yield(processes)
+    }
+
+    /// Changes the current state with no notification — like a process
+    /// that starts input while its IO already runs.
+    public func setCurrentWithoutNotification(_ processes: [AudioProcess]) {
+        lock.withLock { current = processes }
     }
 
     /// Finish the stream.

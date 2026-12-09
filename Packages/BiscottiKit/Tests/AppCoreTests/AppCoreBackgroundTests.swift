@@ -617,6 +617,186 @@ struct AppCoreMicUserAutoStopTests {
     }
 }
 
+// MARK: - Auto-stop cancelled when mic users resume
+
+@Suite("AppCore -- auto-stop cancelled on mic resume")
+struct AppCoreMicResumeTests {
+    private let zoomIn = [makeAudioProcess(bundleID: "us.zoom.xos", input: true, output: true)]
+    private let zoomOut = [makeAudioProcess(bundleID: "us.zoom.xos", input: false, output: false)]
+
+    private struct RecordingNotStarted: Error {}
+
+    private func countdownNotificationID(_ meetingID: UUID) -> String {
+        "biscotti.notif.countdown.\(meetingID.uuidString)"
+    }
+
+    /// Drives Zoom detection into a recording and returns its meeting ID.
+    @MainActor
+    private func startDetectedRecording(_ fix: CoreFixture) async throws -> UUID {
+        fix.fakeActivitySource.emit(zoomIn)
+        try await pollUntil { fix.core.runState == .detectedPending }
+        await fix.core.recordDetectedEvent(eventKey: nil)
+        guard case let .recording(meetingID) = fix.core.runState else {
+            throw RecordingNotStarted()
+        }
+        return meetingID
+    }
+
+    @Test("mic users resuming cancels the countdown card and notification")
+    @MainActor
+    func resumeCancelsCountdown() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true,
+            useImmediateDetectorClock: true,
+            testName: "Pipeline"
+        )
+        defer { fix.cleanup() }
+        let fakeScheduler = try #require(fix.fakeScheduler)
+
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+        await fix.core.onLaunch()
+        let meetingID = try await startDetectedRecording(fix)
+        let pendingBeforeCountdown = fakeScheduler.pendingCount
+
+        // Wait for the countdown's sleep to park so the advance below
+        // reaches it.
+        fix.fakeActivitySource.emit(zoomOut)
+        try await pollUntil { fakeScheduler.pendingCount > pendingBeforeCountdown }
+        #expect(fix.core.autoStop?.meetingID == meetingID)
+
+        let requestsBeforeResume = fix.fakeNotificationCenter.addedRequests.count
+        // Zoom picks the mic back up (e.g. tab reload, device switch)
+        fix.fakeActivitySource.emit(zoomIn)
+        try await pollUntil { fix.core.autoStop == nil }
+        #expect(fix.core.autoStop == nil)
+
+        let countdownID = countdownNotificationID(meetingID)
+        try await pollUntil {
+            fix.fakeNotificationCenter.backing.removedDeliveredIDs.contains(countdownID)
+        }
+        #expect(fix.fakeNotificationCenter.backing.removedDeliveredIDs.contains(countdownID))
+        #expect(fix.fakeNotificationCenter.backing.removedPendingIDs.contains(countdownID))
+        #expect(fix.fakeNotificationCenter.addedRequests.count == requestsBeforeResume)
+
+        // The cancelled countdown must not stop the recording later
+        fakeScheduler.advance(by: .seconds(20))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(fix.core.runState == .recording(meetingID))
+        #expect(fix.core.recording.state.isRecording == true)
+
+        _ = await fix.core.stopRecording()
+    }
+
+    @Test("mic users resuming with no countdown active is a no-op")
+    @MainActor
+    func resumeWithoutCountdownIsNoOp() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true,
+            useImmediateDetectorClock: true,
+            testName: "Pipeline"
+        )
+        defer { fix.cleanup() }
+
+        // Auto-stop off: the stop event starts no countdown, so the
+        // following resume event arrives with nothing to cancel.
+        try await fix.store.updateSettings {
+            $0.onboardingComplete = true
+            $0.stopRecordingAutomatically = false
+        }
+        await fix.core.onLaunch()
+        let meetingID = try await startDetectedRecording(fix)
+
+        fix.fakeActivitySource.emit(zoomOut)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(fix.core.autoStop == nil)
+
+        fix.fakeActivitySource.emit(zoomIn)
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(fix.core.autoStop == nil)
+        #expect(fix.core.runState == .recording(meetingID))
+        let countdownID = countdownNotificationID(meetingID)
+        #expect(!fix.fakeNotificationCenter.backing.removedDeliveredIDs.contains(countdownID))
+        #expect(!fix.fakeNotificationCenter.backing.removedPendingIDs.contains(countdownID))
+
+        _ = await fix.core.stopRecording()
+    }
+
+    @Test("a fresh mic stop after a resume starts a new countdown that auto-stops")
+    @MainActor
+    func freshStopAfterResumeStartsNewCountdown() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true,
+            useImmediateDetectorClock: true,
+            testName: "Pipeline"
+        )
+        defer { fix.cleanup() }
+        let fakeScheduler = try #require(fix.fakeScheduler)
+
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+        await fix.core.onLaunch()
+        let meetingID = try await startDetectedRecording(fix)
+        let pendingBeforeCountdown = fakeScheduler.pendingCount
+
+        // Wait for the first countdown's sleep to park before resuming,
+        // so it cannot land late and be mistaken for the new countdown.
+        fix.fakeActivitySource.emit(zoomOut)
+        try await pollUntil { fakeScheduler.pendingCount > pendingBeforeCountdown }
+        fix.fakeActivitySource.emit(zoomIn)
+        try await pollUntil { fix.core.autoStop == nil }
+
+        // The cancelled countdown's sleep stays parked in the fake
+        // scheduler; a new countdown adds a sleep on top of it.
+        let pendingAfterResume = fakeScheduler.pendingCount
+
+        fix.fakeActivitySource.emit(zoomOut)
+        try await pollUntil { fix.core.autoStop != nil }
+        #expect(fix.core.autoStop?.meetingID == meetingID)
+        try await pollUntil { fakeScheduler.pendingCount > pendingAfterResume }
+
+        fakeScheduler.advance(by: .seconds(10))
+        try await pollUntil { fix.core.runState == .idle }
+
+        #expect(fix.core.runState == .idle)
+        #expect(fix.core.recording.state.isRecording == false)
+        #expect(fix.core.autoStop == nil)
+    }
+
+    @Test("a mic user back without a notification keeps the recording (active confirm)")
+    @MainActor
+    func activeConfirmKeepsRecording() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true,
+            useImmediateDetectorClock: true,
+            testName: "Pipeline"
+        )
+        defer { fix.cleanup() }
+        let fakeScheduler = try #require(fix.fakeScheduler)
+
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+        await fix.core.onLaunch()
+        let meetingID = try await startDetectedRecording(fix)
+        let pendingBeforeCountdown = fakeScheduler.pendingCount
+
+        fix.fakeActivitySource.emit(zoomOut)
+        try await pollUntil { fakeScheduler.pendingCount > pendingBeforeCountdown }
+        #expect(fix.core.autoStop?.meetingID == meetingID)
+
+        // Zoom uses the mic again, but Core Audio sends no notification
+        // (e.g. Safari after a Meet mic switch). Only an active read sees it.
+        fix.fakeActivitySource.setCurrentWithoutNotification(zoomIn)
+        fakeScheduler.advance(by: .seconds(10))
+        try await pollUntil { fix.core.autoStop == nil }
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(fix.core.autoStop == nil)
+        #expect(fix.core.runState == .recording(meetingID))
+        #expect(fix.core.recording.state.isRecording == true)
+
+        _ = await fix.core.stopRecording()
+    }
+}
+
 // MARK: - Notification action dispatch
 
 @Suite("AppCore -- notification action dispatch")

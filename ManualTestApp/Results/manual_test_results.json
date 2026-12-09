@@ -306,6 +306,21 @@
     "stepID" : "mcp_real_client",
     "timestamp" : "2026-09-01T00:30:00Z"
   },
+  "md_dac_route_change" : {
+    "status" : "pass",
+    "stepID" : "md_dac_route_change",
+    "timestamp" : "2026-12-09T03:38:29Z"
+  },
+  "md_meet_account_switch" : {
+    "status" : "pass",
+    "stepID" : "md_meet_account_switch",
+    "timestamp" : "2026-12-09T03:38:28Z"
+  },
+  "md_meet_mic_switch" : {
+    "status" : "pass",
+    "stepID" : "md_meet_mic_switch",
+    "timestamp" : "2026-12-09T03:38:29Z"
+  },
   "tx_ai_test_passed" : {
     "status" : "pass",
     "stepID" : "tx_ai_test_passed",

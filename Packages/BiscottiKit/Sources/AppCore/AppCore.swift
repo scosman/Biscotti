@@ -646,9 +646,18 @@ public final class AppCore {
     /// meeting detail, and auto-enqueues transcription.
     @discardableResult
     public func stopRecording() async -> UUID? {
+        await stopRecording(endingCountdownBecause: .recordingStopped)
+    }
+
+    /// `stopRecording()`, labelling why any active auto-stop countdown
+    /// ends (the countdown's own expiry stops through here as `.fired`).
+    @discardableResult
+    private func stopRecording(
+        endingCountdownBecause reason: AutoStopCountdownEnd
+    ) async -> UUID? {
         // Cancel any auto-stop countdown
         if case let .recording(meetingID) = runState {
-            cancelAutoStopCountdown(meetingID: meetingID)
+            cancelAutoStopCountdown(meetingID: meetingID, reason: reason)
         }
 
         guard let meetingID = await recording.stop() else {
@@ -1340,6 +1349,8 @@ extension AppCore {
                 await handleDetectionStopped(app: app)
             case .allMicUsersStopped:
                 handleAllMicUsersStopped()
+            case .micUsersResumed:
+                handleMicUsersResumed()
             }
         }
     }
@@ -1414,13 +1425,44 @@ extension AppCore {
     /// When all non-Biscotti mic users stop (>=1 -> 0 transition),
     /// begin auto-stop countdown regardless of how the recording started.
     private func handleAllMicUsersStopped() {
-        guard stopRecordingAutomatically else { return }
-        guard case let .recording(meetingID) = runState else { return }
+        guard stopRecordingAutomatically else {
+            detectionLogger.notice("Received .allMicUsersStopped -- no countdown: stopRecordingAutomatically is off")
+            return
+        }
+        guard case let .recording(meetingID) = runState else {
+            detectionLogger.notice("Received .allMicUsersStopped -- no countdown: not recording")
+            return
+        }
         beginAutoStopCountdown(meetingID: meetingID)
+    }
+
+    /// When a non-Biscotti mic user comes back after the stop event,
+    /// silently cancel the auto-stop countdown for the current recording
+    /// (card and notification). No-op when no countdown is active.
+    private func handleMicUsersResumed() {
+        guard case let .recording(meetingID) = runState,
+              autoStop?.meetingID == meetingID
+        else {
+            detectionLogger.notice("Received .micUsersResumed -- no active countdown")
+            return
+        }
+        cancelAutoStopCountdown(meetingID: meetingID, reason: .micUsersResumed)
     }
 }
 
 // MARK: - Auto-stop countdown
+
+/// Why an auto-stop countdown ended, for the `Detection` log.
+private enum AutoStopCountdownEnd: String {
+    /// The user chose Keep Recording (card button or notification action).
+    case keepRecording
+    /// Non-self mic users came back (`.micUsersResumed`).
+    case micUsersResumed
+    /// The recording was stopped some other way (e.g. manually).
+    case recordingStopped
+    /// The countdown ran out and stopped the recording.
+    case fired
+}
 
 extension AppCore {
     /// Cancels the active auto-stop countdown (if any) so recording
@@ -1428,7 +1470,7 @@ extension AppCore {
     /// on-screen "Keep Recording" button.
     public func keepRecording() {
         if case let .recording(id) = runState {
-            cancelAutoStopCountdown(meetingID: id)
+            cancelAutoStopCountdown(meetingID: id, reason: .keepRecording)
         }
     }
 
@@ -1445,6 +1487,9 @@ extension AppCore {
             meetingID: meetingID,
             deadline: Date().addingTimeInterval(TimeInterval(seconds)),
             total: TimeInterval(seconds)
+        )
+        detectionLogger.notice(
+            "Auto-stop countdown begin: \(seconds, privacy: .public)s, meeting=\(meetingID.uuidString, privacy: .public)"
         )
 
         countdownTask = Task { [weak self] in
@@ -1463,13 +1508,27 @@ extension AppCore {
             }
             guard !Task.isCancelled else { return }
 
-            // Timer reached 0 -- auto-stop
+            // Timer reached 0. A false stop loses audio, so confirm
+            // actively that the mic is still unused before stopping: Core
+            // Audio does not notify every mic-user return.
             guard let self else { return }
-            await stopRecording()
+            guard await detector.confirmMicUsersStopped() else {
+                guard !Task.isCancelled else { return }
+                cancelAutoStopCountdown(meetingID: meetingID, reason: .micUsersResumed)
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await stopRecording(endingCountdownBecause: .fired)
         }
     }
 
-    private func cancelAutoStopCountdown(meetingID: UUID) {
+    private func cancelAutoStopCountdown(meetingID: UUID, reason: AutoStopCountdownEnd) {
+        if autoStop != nil {
+            let outcome = reason == .fired ? "fired" : "cancelled"
+            detectionLogger.notice(
+                "Auto-stop countdown \(outcome, privacy: .public): reason=\(reason.rawValue, privacy: .public), meeting=\(meetingID.uuidString, privacy: .public)"
+            )
+        }
         countdownTask?.cancel()
         countdownTask = nil
         autoStop = nil

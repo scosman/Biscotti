@@ -93,9 +93,11 @@ struct StepView: View {
     private func humanQuestionView(id: String, prompt: String) -> some View {
         Text(prompt).font(.headline)
 
-        TextField("Optional note", text: $noteText)
+        // Multi-line so pasted failure details (e.g. Claude's log analysis) keep their lines.
+        TextField("Optional note", text: $noteText, axis: .vertical)
             .textFieldStyle(.roundedBorder)
-            .frame(maxWidth: 400)
+            .lineLimit(1 ... 8)
+            .frame(maxWidth: 560)
 
         HStack(spacing: 12) {
             Button("Yes (Pass)") {

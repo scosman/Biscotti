@@ -155,3 +155,48 @@ struct VocabParsingTests {
         #expect(terms.isEmpty)
     }
 }
+
+// MARK: - Fluid engine CLI tests
+
+@Suite("CLI Fluid engine support")
+struct CLIFluidTests {
+    @Test("--engine fluid parses and builds fluid config")
+    func fluidEngineParsesCorrectly() throws {
+        let cli = try TranscribeCLI.parse([
+            "--mic", "/mic.wav",
+            "--engine", "fluid"
+        ])
+        #expect(cli.engine == "fluid")
+        let writer = CapturingOutputWriter()
+        let config = try cli.buildConfig(writer: writer)
+        #expect(config.engine == .fluid)
+        #expect(config.method == .fluidCurrent)
+    }
+
+    @Test("--engine fluid --method parakeet-ultra-v1 parses correctly")
+    func fluidWithMethodParsesCorrectly() throws {
+        let cli = try TranscribeCLI.parse([
+            "--mic", "/mic.wav",
+            "--engine", "fluid",
+            "--method", "parakeet-ultra-v1"
+        ])
+        let writer = CapturingOutputWriter()
+        let config = try cli.buildConfig(writer: writer)
+        #expect(config.engine == .fluid)
+        #expect(config.method.id == "parakeet-ultra-v1")
+    }
+
+    @Test("--engine fluid --method unknown rejects")
+    func fluidUnknownMethodRejects() throws {
+        let cli = try TranscribeCLI.parse([
+            "--mic", "/mic.wav",
+            "--engine", "fluid",
+            "--method", "nonexistent-model"
+        ])
+        let writer = CapturingOutputWriter()
+        #expect(throws: (any Error).self) {
+            _ = try cli.buildConfig(writer: writer)
+        }
+        #expect(writer.stderrText.contains("unknown Fluid method"))
+    }
+}

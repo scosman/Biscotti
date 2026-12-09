@@ -1,4 +1,5 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
+// 6.2 so FluidAudio's traits can be turned off (traits: []). See fluid_v2/architecture.md §2.
 // Strict concurrency is enabled by default with Swift 6 language mode.
 
 import PackageDescription
@@ -14,6 +15,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.1.0"),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.6", traits: []),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0")
     ],
     targets: [
@@ -21,7 +23,8 @@ let package = Package(
             name: "Transcription",
             dependencies: [
                 .product(name: "WhisperKit", package: "argmax-oss-swift"),
-                .product(name: "SpeakerKit", package: "argmax-oss-swift")
+                .product(name: "SpeakerKit", package: "argmax-oss-swift"),
+                .product(name: "FluidAudio", package: "FluidAudio")
             ],
             path: "Sources/Transcription",
             swiftSettings: warningsAsErrors

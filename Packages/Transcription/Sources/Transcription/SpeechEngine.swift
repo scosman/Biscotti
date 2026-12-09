@@ -2,6 +2,7 @@
 public enum SpeechEngine: String, Codable, Sendable, CaseIterable {
     case whisper
     case apple
+    case fluid
 }
 
 /// Separately downloadable model components managed by this package.
@@ -11,12 +12,18 @@ public enum ModelComponent: String, Codable, Sendable, CaseIterable {
     case whisper
     /// SpeakerKit diarization model (models/argmaxinc/speakerkit-coreml).
     case speakerID
+    /// FluidAudio STT model (models/FluidInference/<folderName>).
+    case fluid
 }
 
 public extension Set<ModelComponent> {
-    /// All model components.
-    static var all: Self {
-        Set(ModelComponent.allCases)
+    /// Components a job on `engine` needs on disk. Speaker ID is always required.
+    static func required(for engine: SpeechEngine) -> Self {
+        switch engine {
+        case .whisper: [.whisper, .speakerID]
+        case .apple: [.speakerID]
+        case .fluid: [.fluid, .speakerID]
+        }
     }
 }
 
@@ -44,6 +51,11 @@ public struct TranscriptionConfig: Codable, Sendable, Equatable {
     /// Config for Apple Speech with a specific locale.
     public static func apple(locale: String) -> TranscriptionConfig {
         TranscriptionConfig(method: .appleV1, locale: locale)
+    }
+
+    /// Config for the current Fluid method.
+    public static func fluid() -> TranscriptionConfig {
+        TranscriptionConfig(method: .fluidCurrent, locale: nil)
     }
 
     /// The engine this config targets.

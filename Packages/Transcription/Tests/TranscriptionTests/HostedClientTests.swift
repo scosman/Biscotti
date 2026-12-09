@@ -65,7 +65,7 @@ struct HostedClientTests {
         flag.value = true
 
         do {
-            try await transcriber.ensureModelsDownloaded()
+            try await transcriber.ensureModelsDownloaded(.required(for: .whisper))
             Issue.record("Expected workerInterrupted error")
         } catch {
             #expect(error as? TranscriptionError == .workerInterrupted)
@@ -343,7 +343,7 @@ struct XPCEngineAdapterTests {
 
         do {
             try await adapter.ensureModelsDownloaded(
-                components: .all, status: { _ in }
+                components: .required(for: .whisper), status: { _ in }
             )
             Issue.record("Expected workerUnavailable")
         } catch {
@@ -508,7 +508,7 @@ struct XPCEngineAdapterRoundTripTests {
 
         do {
             try await adapter.ensureModelsDownloaded(
-                components: .all, status: { _ in }
+                components: .required(for: .whisper), status: { _ in }
             )
             Issue.record("Expected workerInterrupted")
         } catch {

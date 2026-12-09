@@ -593,7 +593,9 @@ enum WiredScripts {
                     }
                 case "tx_model_download":
                     return .action(id: id, label: label) { status in
-                        try await transcriber.ensureModelsDownloaded(status: status)
+                        try await transcriber.ensureModelsDownloaded(
+                            .required(for: .whisper), status: status
+                        )
                     }
                 case "tx_apple_status":
                     return .action(id: id, label: label) { status in

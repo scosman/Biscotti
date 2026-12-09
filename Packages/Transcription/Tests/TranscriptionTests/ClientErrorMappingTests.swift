@@ -34,7 +34,7 @@ struct InProcessClientTests {
             engine: stubEngine
         )
 
-        try await transcriber.ensureModelsDownloaded()
+        try await transcriber.ensureModelsDownloaded(.required(for: .whisper))
 
         #expect(await stubEngine.ensureModelsCallCount == 1)
     }
@@ -48,7 +48,7 @@ struct InProcessClientTests {
         )
 
         let collector = StatusCollector()
-        try await transcriber.ensureModelsDownloaded { value in
+        try await transcriber.ensureModelsDownloaded(.required(for: .whisper)) { value in
             collector.append(value)
         }
 

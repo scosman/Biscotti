@@ -80,7 +80,7 @@ final class TranscriberService: NSObject, TranscriberServiceProtocol, @unchecked
         ) {
             downloadRequest.componentSet
         } else {
-            .all
+            .required(for: .whisper)
         }
 
         let engine = engine

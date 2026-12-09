@@ -11,7 +11,7 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
 ## Phases
 
 ### Stage 1: Production engine, no vocabulary
-- [ ] **Phase 1: Package, types and model files.**
+- [x] **Phase 1: Package, types and model files.**
   - Tools 6.2 + FluidAudio `exact: 0.18.6, traits: []`; verify on a Mac (architecture §2.3), with the fallback if needed.
   - `.fluid` cases; `.all` → `required(for:)` at every call site (architecture §3).
   - Method ids, `FluidModelCatalog` with recorded revision SHAs.

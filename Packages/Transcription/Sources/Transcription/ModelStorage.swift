@@ -17,8 +17,17 @@ import Foundation
 /// (the app or the `BiscottiTranscriber` XPC service) creates it, so both share
 /// one cache.
 enum ModelStorage {
+    /// Test seam: when set, overrides `downloadBase` for the current task.
+    /// Used by `FluidModelStoreTests` to isolate file operations.
+    @TaskLocal static var overrideBase: URL?
+
     /// Base directory handed to WhisperKit / SpeakerKit as their `downloadBase`.
-    static let downloadBase: URL = {
+    static var downloadBase: URL {
+        if let override = overrideBase { return override }
+        return _defaultBase
+    }
+
+    private static let _defaultBase: URL = {
         let appSupport = FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask
         ).first ?? URL(fileURLWithPath: NSHomeDirectory())

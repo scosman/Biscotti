@@ -72,6 +72,8 @@ public final class SpeechEngineManager {
             return false
         case .whisper:
             return whisper == .downloaded
+        case .fluid:
+            return false // Stage 6: Fluid readiness check
         }
     }
 
@@ -103,6 +105,8 @@ public final class SpeechEngineManager {
             "Apple Speech (\(appleLanguageName) only)"
         case .whisper:
             "Whisper"
+        case .fluid:
+            "Fluid" // Stage 6: Fluid summary label
         }
     }
 
@@ -118,17 +122,14 @@ public final class SpeechEngineManager {
             .apple(locale: appleLocale)
         case .whisper:
             .whisper()
+        case .fluid:
+            .fluid() // Stage 6: Fluid job config
         }
     }
 
     /// Model components needed by the current target engine.
     public func jobComponents() -> Set<ModelComponent> {
-        switch target {
-        case .apple:
-            [.speakerID]
-        case .whisper:
-            .all
-        }
+        .required(for: target)
     }
 
     /// Whether custom vocabulary is effectively on.
@@ -255,11 +256,14 @@ public extension SpeechEngineManager {
             guard hasEnoughDiskForWhisper else { return }
         case .apple:
             guard case .available = appleAvailability else { return }
+        case .fluid:
+            break // Stage 6: Fluid disk-space guard
         }
         await writeSelection(engine)
         switch engine {
         case .whisper: await downloadWhisperModels()
         case .apple: await downloadAppleAssets()
+        case .fluid: break // Stage 6: Fluid download
         }
     }
 

@@ -36,8 +36,8 @@ struct TranscriptionServiceOverrideTests {
 
         // Override sends whisper config
         #expect(fix.fakeEngine.backing.lastConfig?.engine == .whisper)
-        // Override sends .all components (whisper needs both whisper + speakerID)
-        #expect(fix.fakeEngine.backing.lastComponents == .all)
+        // Override sends required(for: .whisper) components (whisper + speakerID)
+        #expect(fix.fakeEngine.backing.lastComponents == .required(for: .whisper))
         // Override sends vocab even though target is Apple
         let vocab = fix.fakeEngine.backing.lastVocabulary ?? []
         #expect(!vocab.isEmpty)
@@ -99,7 +99,7 @@ struct TranscriptionServiceOverrideTests {
         )
 
         #expect(fix.fakeEngine.backing.lastConfig?.engine == .whisper)
-        #expect(fix.fakeEngine.backing.lastComponents == .all)
+        #expect(fix.fakeEngine.backing.lastComponents == .required(for: .whisper))
     }
 
     @Test("Selection unchanged after override job")

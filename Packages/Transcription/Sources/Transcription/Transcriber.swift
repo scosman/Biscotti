@@ -106,7 +106,7 @@ public actor Transcriber {
     ///   - components: Which model components to download. Defaults to all.
     ///   - status: Optional callback receiving a human-readable status message.
     public func ensureModelsDownloaded(
-        _ components: Set<ModelComponent> = .all,
+        _ components: Set<ModelComponent>,
         status: (@Sendable (String) -> Void)? = nil
     ) async throws {
         Self.log.info("client: ensureModelsDownloaded called")
@@ -273,7 +273,7 @@ public actor Transcriber {
     /// This is a **read-only** probe: it checks the filesystem without
     /// downloading, loading, or mutating any engine state.
     public func modelsPresent(
-        _ components: Set<ModelComponent> = .all
+        _ components: Set<ModelComponent>
     ) async -> Bool {
         // For the .inProcess backend, use the existing engine directly.
         // For .hosted, delegate to the static disk check (no XPC round-trip

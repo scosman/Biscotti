@@ -1,0 +1,66 @@
+/// A raw token piece from FluidAudio, before word assembly.
+///
+/// Pure value type with no FluidAudio dependency. Tokens are assembled
+/// into ``FluidWord``s by ``FluidWordBuilder``.
+public struct FluidToken: Sendable, Codable, Equatable {
+    /// Raw text piece, including the `▁` boundary marker.
+    public var text: String
+
+    /// Absolute start time in seconds.
+    public var start: Double
+
+    /// Absolute end time in seconds.
+    public var end: Double
+
+    /// Model confidence for this token, nil when the family reports none.
+    public var confidence: Float?
+
+    public init(text: String, start: Double, end: Double, confidence: Float? = nil) {
+        self.text = text
+        self.start = start
+        self.end = end
+        self.confidence = confidence
+    }
+}
+
+/// A word assembled from one or more ``FluidToken``s.
+///
+/// Text has **no** leading space (the bridge adds one for SpeakerKit).
+/// `end` uses the punctuation-end rule: the last speech piece's end,
+/// not trailing punctuation's end.
+public struct FluidWord: Sendable, Codable, Equatable {
+    public var text: String
+    public var start: Double
+    public var end: Double
+    public var probability: Float
+
+    public init(text: String, start: Double, end: Double, probability: Float) {
+        self.text = text
+        self.start = start
+        self.end = end
+        self.probability = probability
+    }
+}
+
+/// The output of ``FluidSTT``: raw tokens, assembled words, language label,
+/// and timing metadata.
+@_spi(STTLab)
+public struct FluidTranscript: Sendable, Codable {
+    /// Raw tokens from FluidAudio (kept for STTLab analysis).
+    public var tokens: [FluidToken]
+
+    /// Words after ``FluidWordBuilder``.
+    public var words: [FluidWord]
+
+    /// BCP-47 language code (e.g. "en") or "unknown".
+    public var language: String
+
+    /// Confidence of the language detection, nil when not available.
+    public var languageConfidence: Double?
+
+    /// Time spent loading the model, in seconds.
+    public var loadSeconds: Double
+
+    /// Time spent decoding, in seconds.
+    public var decodeSeconds: Double
+}

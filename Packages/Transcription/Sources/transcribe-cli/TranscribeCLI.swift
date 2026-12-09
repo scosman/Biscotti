@@ -25,11 +25,14 @@ struct TranscribeCLI: AsyncParsableCommand {
     @Option(name: .long, help: "Comma-separated custom vocabulary terms.")
     var vocab: String?
 
-    @Option(name: .long, help: "STT engine: whisper (default) or apple.")
+    @Option(name: .long, help: "STT engine: whisper (default), apple, or fluid.")
     var engine: String?
 
     @Option(name: .long, help: "Locale for Apple Speech (e.g. en_US). Required when --engine apple.")
     var locale: String?
+
+    @Option(name: .long, help: "Fluid method id (e.g. parakeet-ultra-v1). Defaults to the locked model.")
+    var method: String?
 
     @Flag(name: .long, help: "Output TranscriptResult as JSON to stdout.")
     var json: Bool = false
@@ -56,10 +59,7 @@ struct TranscribeCLI: AsyncParsableCommand {
         let transcriber = Transcriber(backend: .inProcess)
 
         // Download the components the engine needs.
-        let components: Set<ModelComponent> = switch config.engine {
-        case .whisper: .all
-        case .apple: [.speakerID]
-        }
+        let components: Set<ModelComponent> = .required(for: config.engine)
 
         writer.writeStderr("Downloading models (if needed)...")
         try await transcriber.ensureModelsDownloaded(components) { status in
@@ -101,10 +101,25 @@ struct TranscribeCLI: AsyncParsableCommand {
                 throw ExitCode.failure
             }
             return .apple(locale: loc)
+        case "fluid":
+            return try buildFluidConfig(writer: writer)
         default:
-            writer.writeStderr("Error: unknown engine '\(engineStr)'. Use 'whisper' or 'apple'.")
+            writer.writeStderr("Error: unknown engine '\(engineStr)'. Use 'whisper', 'apple', or 'fluid'.")
             throw ExitCode.failure
         }
+    }
+
+    /// Build a Fluid config, optionally targeting a specific method.
+    private func buildFluidConfig(writer: some OutputWriter) throws -> TranscriptionConfig {
+        guard let methodID = method else {
+            return .fluid()
+        }
+        guard FluidModelCatalog.model(forMethodID: methodID) != nil else {
+            let known = FluidModelCatalog.all.map(\.id).joined(separator: ", ")
+            writer.writeStderr("Error: unknown Fluid method '\(methodID)'. Known: \(known)")
+            throw ExitCode.failure
+        }
+        return TranscriptionConfig(method: TranscriptionMethod(id: methodID), locale: nil)
     }
 
     /// Fail fast if any provided audio path does not exist on disk.

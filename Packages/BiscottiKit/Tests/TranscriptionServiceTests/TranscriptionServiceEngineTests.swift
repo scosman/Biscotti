@@ -62,8 +62,8 @@ struct TranscriptionServiceEngineTests {
         // Whisper jobs include vocabulary terms
         let vocab = fix.fakeEngine.backing.lastVocabulary ?? []
         #expect(!vocab.isEmpty)
-        // Whisper jobs download .all components
-        #expect(fix.fakeEngine.backing.lastComponents == .all)
+        // Whisper jobs download required(for: .whisper) components
+        #expect(fix.fakeEngine.backing.lastComponents == .required(for: .whisper))
     }
 
     @Test("speechEngines.refresh called after job completes")

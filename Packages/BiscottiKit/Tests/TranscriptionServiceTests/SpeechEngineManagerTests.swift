@@ -450,7 +450,7 @@ struct SpeechEngineManagerDerivedTests {
 
         // Whisper target (default)
         #expect(fix.manager.target == .whisper)
-        #expect(fix.manager.jobComponents() == .all)
+        #expect(fix.manager.jobComponents() == .required(for: .whisper))
 
         // Apple target
         await fix.manager.choose(.apple)

@@ -21,9 +21,16 @@ struct MethodEngineMappingTests {
         #expect(TranscriptionMethod.appleV1.id == "apple-v1")
     }
 
+    @Test("Fluid method ids map to fluid engine")
+    func fluidMethods() {
+        #expect(TranscriptionMethod.parakeetUltraV1.engine == .fluid)
+        #expect(TranscriptionMethod.parakeetV3V1.engine == .fluid)
+        #expect(TranscriptionMethod.fluidCurrent.engine == .fluid)
+    }
+
     @Test("TranscriptionMethod Codable round-trip")
     func methodCodable() throws {
-        let methods: [TranscriptionMethod] = [.v1, .v2, .appleV1]
+        let methods: [TranscriptionMethod] = [.v1, .v2, .appleV1, .parakeetUltraV1, .parakeetV3V1]
         for method in methods {
             let data = try JSONEncoder().encode(method)
             let decoded = try JSONDecoder().decode(TranscriptionMethod.self, from: data)
@@ -53,12 +60,21 @@ struct TranscriptionConfigTests {
         #expect(config.engine == .apple)
     }
 
+    @Test("fluid factory produces correct config")
+    func fluidFactory() {
+        let config = TranscriptionConfig.fluid()
+        #expect(config.method == .fluidCurrent)
+        #expect(config.locale == nil)
+        #expect(config.engine == .fluid)
+    }
+
     @Test("config Codable round-trip")
     func configCodable() throws {
         let configs: [TranscriptionConfig] = [
             .whisper(),
             .apple(locale: "en_US"),
-            .apple(locale: "fr_FR")
+            .apple(locale: "fr_FR"),
+            .fluid()
         ]
         for config in configs {
             let data = try JSONEncoder().encode(config)
@@ -72,12 +88,30 @@ struct TranscriptionConfigTests {
 
 @Suite("ModelComponent")
 struct ModelComponentTests {
-    @Test("all contains both components")
-    func allComponents() {
-        let all: Set<ModelComponent> = .all
-        #expect(all.contains(.whisper))
-        #expect(all.contains(.speakerID))
-        #expect(all.count == 2)
+    @Test("required(for: .whisper) returns whisper + speakerID")
+    func requiredForWhisper() {
+        let components: Set<ModelComponent> = .required(for: .whisper)
+        #expect(components.contains(.whisper))
+        #expect(components.contains(.speakerID))
+        #expect(components.count == 2)
+    }
+
+    @Test("required(for: .apple) returns speakerID only")
+    func requiredForApple() {
+        let components: Set<ModelComponent> = .required(for: .apple)
+        #expect(components.contains(.speakerID))
+        #expect(!components.contains(.whisper))
+        #expect(!components.contains(.fluid))
+        #expect(components.count == 1)
+    }
+
+    @Test("required(for: .fluid) returns fluid + speakerID")
+    func requiredForFluid() {
+        let components: Set<ModelComponent> = .required(for: .fluid)
+        #expect(components.contains(.fluid))
+        #expect(components.contains(.speakerID))
+        #expect(!components.contains(.whisper))
+        #expect(components.count == 2)
     }
 
     @Test("Codable round-trip")
@@ -174,24 +208,33 @@ struct XPCDownloadRequestTests {
         #expect(decoded.componentSet == [.speakerID])
     }
 
-    @Test("empty components decode to all")
-    func emptyDecodesToAll() throws {
+    @Test("empty components decode to whisper default")
+    func emptyDecodesToWhisperDefault() throws {
         let json = """
         {"components":[]}
         """
         let data = Data(json.utf8)
         let decoded = try JSONDecoder().decode(XPCDownloadRequest.self, from: data)
 
-        #expect(decoded.componentSet == .all)
+        #expect(decoded.componentSet == .required(for: .whisper))
     }
 
-    @Test("all components round-trip")
-    func allComponentsRoundTrip() throws {
-        let request = XPCDownloadRequest(components: .all)
+    @Test("whisper components round-trip")
+    func whisperComponentsRoundTrip() throws {
+        let request = XPCDownloadRequest(components: .required(for: .whisper))
         let data = try JSONEncoder().encode(request)
         let decoded = try JSONDecoder().decode(XPCDownloadRequest.self, from: data)
 
-        #expect(decoded.componentSet == .all)
+        #expect(decoded.componentSet == .required(for: .whisper))
+    }
+
+    @Test("fluid components round-trip")
+    func fluidComponentsRoundTrip() throws {
+        let request = XPCDownloadRequest(components: .required(for: .fluid))
+        let data = try JSONEncoder().encode(request)
+        let decoded = try JSONDecoder().decode(XPCDownloadRequest.self, from: data)
+
+        #expect(decoded.componentSet == .required(for: .fluid))
     }
 }
 

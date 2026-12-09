@@ -111,6 +111,7 @@ Other tools, when they are needed: `afinfo` / `afconvert` (they fail in the sand
 - Confirm the build has the change: `strings …/Biscotti.debug.dylib | grep -c '<new log message>'`.
 - Confirm the test ran the new build: look for a log line that only the new code writes (for example `Mic setup:`).
 - Tell the human: quit the installed Biscotti first. The Debug build is ad-hoc signed, so macOS may ask for mic/system-audio permission again.
+- **Launch the `.app` from Finder, not with Run in Xcode,** for tests where another app also uses the mic (Meet in Safari, Zoom, and so on). When Xcode launches Biscotti, macOS attributes Biscotti's VPIO to Xcode (`AVAUVoiceIOInitializeListenersForBundleID: for net.scosman.biscotti -> com.apple.dt.Xcode`) and the debugger is attached. In that state (Dec 2026), Safari's mic stopped when a Meet call joined while Biscotti recorded, and it came back only when Biscotti released the mic (2 of 2 runs). This gave a false auto-stop. The same Debug build launched from Finder, and the installed Release build, did not fail.
 - Give **one concrete scenario with timings** and the log lines that show success. Then check the logs and files yourself; do not ask the human to read them.
 - Intermittent bugs need several runs in **one app process**. Report how many runs actually hit the failure condition (the log shows it), not only how many passed.
 

@@ -64,13 +64,20 @@ public struct FluidTranscript: Sendable, Codable {
     /// Time spent decoding, in seconds.
     public var decodeSeconds: Double
 
+    /// Whether vocabulary boosting was applied to this transcript.
+    /// `true` = boosting ran and spliced replacements; `false` = boosting was
+    /// skipped (non-English, empty vocabulary, or no model support); `nil` = unknown
+    /// (pre-Phase 8 transcripts or non-Parakeet engines).
+    public var vocabularyApplied: Bool?
+
     public init(
         tokens: [FluidToken],
         words: [FluidWord],
         language: String,
         languageConfidence: Double?,
         loadSeconds: Double,
-        decodeSeconds: Double
+        decodeSeconds: Double,
+        vocabularyApplied: Bool? = nil
     ) {
         self.tokens = tokens
         self.words = words
@@ -78,5 +85,6 @@ public struct FluidTranscript: Sendable, Codable {
         self.languageConfidence = languageConfidence
         self.loadSeconds = loadSeconds
         self.decodeSeconds = decodeSeconds
+        self.vocabularyApplied = vocabularyApplied
     }
 }

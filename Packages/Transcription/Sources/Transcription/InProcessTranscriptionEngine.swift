@@ -84,6 +84,7 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
         Self.log.debug("ensureModelsDownloaded: complete")
     }
 
+    // swiftlint:disable:next function_body_length
     public func processAudio(
         micPath: String?,
         systemPath: String?,
@@ -100,6 +101,7 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
 
         let sttResults: [TranscriptionResult]
         var fluidLanguage: String?
+        var vocabularyAppliedFlag: Bool?
         switch settings.engine {
         case .whisper:
             sttResults = try await runWhisperSTT(
@@ -122,10 +124,12 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
             let fluidResult = try await runFluidSTT(
                 samples: mergeResult.samples,
                 config: config,
+                customVocabulary: config.engine == .parakeet ? customVocabulary : [],
                 status: { _ in }
             )
             sttResults = fluidResult.results
             fluidLanguage = fluidResult.language
+            vocabularyAppliedFlag = fluidResult.vocabularyApplied
         }
 
         let diarization = try await runDiarization(audioArray: mergeResult.samples)
@@ -139,7 +143,8 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
             sttResults: sttResults, diarization: diarization,
             audioDuration: mergeResult.duration, startTime: startTime,
             methodId: config.method.id, language: language,
-            settings: settings
+            settings: settings,
+            vocabularyApplied: vocabularyAppliedFlag
         )
         await statusMachine.transition(to: .ready)
         Self.log.debug("processAudio: complete")
@@ -359,7 +364,8 @@ private extension InProcessTranscriptionEngine {
         startTime: CFAbsoluteTime,
         methodId: String,
         language: String,
-        settings: ResolvedMethodSettings
+        settings: ResolvedMethodSettings,
+        vocabularyApplied: Bool? = nil
     ) -> TranscriptResult {
         let strategy: SpeakerInfoStrategy = switch settings.diarizationStrategy {
         case .subsegment: .subsegment
@@ -382,7 +388,8 @@ private extension InProcessTranscriptionEngine {
             segments: segments,
             embeddingSets: EmbeddingSetBuilder.build(from: diarization),
             speakerSpeechDurations: SpeakerDurations.compute(spans),
-            processingDuration: elapsed
+            processingDuration: elapsed,
+            vocabularyApplied: vocabularyApplied
         )
 
         return TranscriptSanitizer.sanitize(rawResult, audioDuration: audioDuration)
@@ -554,12 +561,20 @@ private extension InProcessTranscriptionEngine {
         }
     }
 
-    /// Run Fluid STT and return both the bridge results and the detected language.
+    /// Bundled output from a Fluid STT run.
+    struct FluidSTTOutput {
+        var results: [TranscriptionResult]
+        var language: String
+        var vocabularyApplied: Bool?
+    }
+
+    /// Run Fluid STT and return the bridge results, detected language, and vocabulary flag.
     func runFluidSTT(
         samples: [Float],
         config: TranscriptionConfig,
+        customVocabulary: [String] = [],
         status: @escaping @Sendable (String) -> Void
-    ) async throws -> (results: [TranscriptionResult], language: String) {
+    ) async throws -> FluidSTTOutput {
         guard let model = FluidModelCatalog.model(forMethodID: config.method.id) else {
             throw TranscriptionError.engineUnavailable(
                 "Unknown Fluid method '\(config.method.id)'"
@@ -567,12 +582,17 @@ private extension InProcessTranscriptionEngine {
         }
         do {
             let transcript = try await FluidSTT.transcribe(
-                samples: samples, model: model, status: status
+                samples: samples, model: model,
+                vocabulary: customVocabulary, status: status
             )
             let bridged = FluidResultBridge.results(
                 from: transcript, parameters: .tuned
             )
-            return (bridged, transcript.language)
+            return FluidSTTOutput(
+                results: bridged,
+                language: transcript.language,
+                vocabularyApplied: transcript.vocabularyApplied
+            )
         } catch let error as TranscriptionError {
             await statusMachine.transition(to: .error(error))
             throw error

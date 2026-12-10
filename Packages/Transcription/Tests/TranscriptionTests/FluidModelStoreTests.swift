@@ -219,4 +219,45 @@ struct FluidModelStoreTests {
             #expect(!FileManager.default.fileExists(atPath: dir.path))
         }
     }
+
+    // MARK: - Boosting directory (Phase 8)
+
+    @Test("boostingDirectory returns nil for Parakeet Ultra — gate failed (2026-12-10)")
+    func boostingDirectoryNilForParakeet() {
+        let model = FluidModelCatalog.parakeetUltra
+        let dir = FluidModelStore.boostingDirectory(for: model)
+        #expect(dir == nil)
+    }
+
+    @Test("boostingDirectory returns nil for Cohere")
+    func boostingDirectoryNilForCohere() {
+        let model = Self.cohereModel
+        let dir = FluidModelStore.boostingDirectory(for: model)
+        #expect(dir == nil)
+    }
+
+    @Test("boostingDirectory returns a URL for a model with boosting fields")
+    func boostingDirectoryWithBoostingFields() throws {
+        // Test the boostingDirectory logic with a synthetic model that has boosting
+        // fields set (the production catalog no longer has one after the gate failure).
+        let model = FluidModel(
+            id: "test-boost",
+            family: .parakeetTDT,
+            repo: "Test/test",
+            folderName: "test",
+            revision: "abc123",
+            estimatedDownloadBytes: 100,
+            languages: ["en"],
+            asrVersion: .ultra,
+            encoderPrecision: .int8,
+            melChunkContext: nil,
+            boostingRepo: "Test/test-ctc",
+            boostingFolder: "test-ctc",
+            boostingRevision: "def456"
+        )
+        let dir = FluidModelStore.boostingDirectory(for: model)
+        #expect(dir != nil)
+        #expect(try #require(dir?.path.contains("FluidInference")))
+        #expect(try #require(dir?.path.hasSuffix("test-ctc")))
+    }
 }

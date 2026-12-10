@@ -1,4 +1,5 @@
 import ArgumentParser
+import FluidAudio
 import Foundation
 import STTLabHome
 
@@ -37,6 +38,30 @@ struct FluidRunCommand: AsyncParsableCommand {
     @Option(name: .long, help: "Process only these meeting IDs (e.g. m01 m03)")
     var meeting: [String] = []
 
+    @Option(
+        name: .long,
+        help: "Path to a JSON file with per-meeting vocabulary (map of meeting id -> [term])"
+    )
+    var vocabJson: String?
+
+    @Option(
+        name: .long,
+        help: "Suffix appended to the run tag (e.g. '+missed5' → parakeet-ultra-v2+missed5)"
+    )
+    var tagSuffix: String?
+
+    @Option(
+        name: .long,
+        help: "Vocabulary boosting CBW (context biasing weight). Default: FluidAudio vocab-size default"
+    )
+    var vocabCbw: Float?
+
+    @Option(
+        name: .long,
+        help: "Vocabulary boosting min string similarity. Default: FluidAudio vocab-size default"
+    )
+    var vocabMinSimilarity: Float?
+
     @Flag(name: .long, help: "Re-run meetings that already have completed output")
     var force: Bool = false
 
@@ -44,12 +69,22 @@ struct FluidRunCommand: AsyncParsableCommand {
         let mcc: Bool? = try parseMelChunkContext(melChunkContext)
         let ws = workspaceOpt.workspaceURL
         let log = workspaceOpt.openLog(command: "fluid-run")
+        let vocab: [String: [String]] = try loadVocabulary(vocabJson)
+        if !vocab.isEmpty {
+            log.log("Loaded vocabulary for \(vocab.count) meeting(s)")
+        }
+        let thresholds = VocabularyBoostingSession.Thresholds(
+            cbw: vocabCbw, minSimilarity: vocabMinSimilarity
+        )
         let (_, failed, _) = try await FluidRunner.run(
             workspace: ws,
             methodID: method,
             melChunkContext: mcc,
+            vocabulary: vocab,
+            vocabThresholds: thresholds,
             meetingFilter: meeting,
             force: force,
+            tagSuffix: tagSuffix,
             log: log
         )
         if failed > 0 {
@@ -116,6 +151,14 @@ struct NemotronProbeCommand: AsyncParsableCommand {
 }
 
 // MARK: - Helpers
+
+/// Load per-meeting vocabulary from a JSON file (map of meeting id -> [term]).
+private func loadVocabulary(_ path: String?) throws -> [String: [String]] {
+    guard let path else { return [:] }
+    let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+    let data = try Data(contentsOf: url)
+    return try JSONDecoder().decode([String: [String]].self, from: data)
+}
 
 /// Parse the `--mel-chunk-context` string option into an optional Bool.
 private func parseMelChunkContext(_ value: String?) throws -> Bool? {

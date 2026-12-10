@@ -39,7 +39,7 @@ Each Fluid model gets its own row. Same row anatomy as the other two (Apple UI d
 |---|---|
 | Badge | "Recommended" when it is the recommended engine (functional spec §8.6) |
 | Name | `{Name}` |
-| Traits (left→right, top→bottom) | ✓ "Most accurate"* · ✓ "{N}× faster" · ✓ "{LangCount} languages, auto-detection" + help tag (§2.7) · – "No custom vocabulary" (✓ "Custom vocabulary" once boosting ships, functional spec §6.2) |
+| Traits (left→right, top→bottom) | ✓ "Most accurate"* · ✓ "{N}× faster" · ✓ "{LangCount} languages, auto-detection" + help tag (§2.7) · – "No custom vocabulary" ~~(✓ "Custom vocabulary" once boosting ships, functional spec §6.2)~~ *Vocabulary boosting gate failed 2026-12-10; Ultra ships without custom vocabulary. See `results/vocabulary.md`.* |
 | Technical line | "{Tech} · {Size}" |
 | Progress | Determinate bar + "Downloading… N%" when the engine reports a fraction; indeterminate + "Downloading…" otherwise (functional spec §4.5) |
 | Failure | "Download failed: {message}" + **Retry** (existing) |
@@ -174,7 +174,7 @@ These notes record the user's rough pitch after the Phase 5 results. **The exist
 ### 7.1 Model-choice sheet pitches (four rows)
 
 - **Cohere Nano:** recommended for 16 GB+ Macs. Pitched as the most accurate model, fast (about 60x real time), no custom vocabulary, {N} languages, {N} MB download.
-- **Parakeet Ultra:** recommended for Macs with less than 16 GB RAM. Pitched as very accurate, extremely fast (about 250x real time), {N} languages, custom vocabulary, {N} MB download.
+- **Parakeet Ultra:** recommended for Macs with less than 16 GB RAM. Pitched as very accurate, extremely fast (about 250x real time), {N} languages, ~~custom vocabulary~~ no custom vocabulary (gate failed 2026-12-10, `results/vocabulary.md`), {N} MB download.
 - **Apple Speech:** never recommended. Pitched as mid accuracy, fast (about 60x real time, unconfirmed), zero download, one language at a time, no custom vocabulary.
 - **Whisper:** never recommended (the "long-tail language" pick). Pitched as mid accuracy, slow (about 14x real time), 99 languages, custom vocabulary.
 
@@ -182,7 +182,7 @@ Measured context (for reference only, not for display): Cohere about 70--75x wit
 
 ### 7.2 Sidebar upgrade prompt
 
-For every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (the final copy is designed in Phase 10). **No dismiss action** on the prompt. Clicking the prompt sets `sttEngineChosenByUser = true` and opens Settings → the model-choice sheet. The prompt shows when: selected engine is Whisper **and** `sttEngineChosenByUser == false`. Apple users see no prompt. New users get the RAM-appropriate Fluid engine by default, so no prompt. A Whisper user with custom vocabulary can still upgrade to Parakeet Ultra (which supports vocabulary). See `functional_spec.md` §8.6 item 4 for the full flag rules.
+For every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (the final copy is designed in Phase 10). **No dismiss action** on the prompt. Clicking the prompt sets `sttEngineChosenByUser = true` and opens Settings → the model-choice sheet. The prompt shows when: selected engine is Whisper **and** `sttEngineChosenByUser == false`. Apple users see no prompt. New users get the RAM-appropriate Fluid engine by default, so no prompt. ~~A Whisper user with custom vocabulary can still upgrade to Parakeet Ultra (which supports vocabulary).~~ *Ultra no longer supports vocabulary (gate failed 2026-12-10). A Whisper user with custom vocabulary who upgrades to Ultra loses vocabulary support; the existing "Turn Off Custom Vocabulary?" alert covers this.* See `functional_spec.md` §8.6 item 4 for the full flag rules.
 
 ---
 

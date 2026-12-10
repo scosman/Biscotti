@@ -41,6 +41,23 @@ public struct FluidModel: Sendable, Equatable, Identifiable {
 
     /// Override for the `melChunkContext` ASRConfig flag. Nil = FluidAudio default.
     let melChunkContext: Bool?
+
+    // -- Vocabulary boosting (Parakeet TDT only, Phase 8) --
+
+    /// Hugging Face repository for the CTC boosting model (e.g. "FluidInference/parakeet-ctc-110m-coreml").
+    /// Nil for models that don't support vocabulary boosting.
+    let boostingRepo: String?
+
+    /// FluidAudio's on-disk folder name for the CTC model.
+    let boostingFolder: String?
+
+    /// Pinned revision for the CTC boosting model.
+    let boostingRevision: String?
+
+    /// Whether this model supports vocabulary boosting.
+    var supportsVocabularyBoosting: Bool {
+        boostingRepo != nil
+    }
 }
 
 public extension FluidModel {
@@ -58,7 +75,10 @@ public extension FluidModel {
             languages: languages,
             asrVersion: asrVersion,
             encoderPrecision: encoderPrecision,
-            melChunkContext: override
+            melChunkContext: override,
+            boostingRepo: boostingRepo,
+            boostingFolder: boostingFolder,
+            boostingRevision: boostingRevision
         )
     }
 }
@@ -98,7 +118,16 @@ public enum FluidModelCatalog {
             languages: parakeetLanguages,
             asrVersion: .ultra,
             encoderPrecision: .int8,
-            melChunkContext: true // locked with melChunkContext on (Phase 5 A/B winner)
+            melChunkContext: true, // locked with melChunkContext on (Phase 5 A/B winner)
+            // Vocabulary boosting disabled: the STTLab A/B gate failed (2026-12-10).
+            // With default thresholds, boosting degrades WER (+0.41pp) with 1.2% precision.
+            // Stricter thresholds (cbw=0, minSimilarity=0.7) also fail — see
+            // specs/projects/fluid_v2/results/vocabulary.md for the full data.
+            // The CTC model is NOT downloaded; Ultra has no custom vocabulary.
+            // The booster infrastructure is preserved for future tuning.
+            boostingRepo: nil,
+            boostingFolder: nil,
+            boostingRevision: nil
         ),
         FluidModel(
             id: TranscriptionMethod.cohereNanoV1.id,
@@ -114,7 +143,10 @@ public enum FluidModelCatalog {
             languages: cohereLanguages,
             asrVersion: nil,
             encoderPrecision: nil,
-            melChunkContext: nil
+            melChunkContext: nil,
+            boostingRepo: nil,
+            boostingFolder: nil,
+            boostingRevision: nil
         )
     ]
 
@@ -144,6 +176,11 @@ public enum FluidModelCatalog {
         var map: [String: String] = [:]
         for model in all {
             map[model.repo] = model.revision
+            if let boostRepo = model.boostingRepo,
+               let boostRev = model.boostingRevision
+            {
+                map[boostRepo] = boostRev
+            }
         }
         return map
     }()

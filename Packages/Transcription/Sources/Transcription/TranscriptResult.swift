@@ -150,6 +150,13 @@ public struct TranscriptResult: Sendable, Codable, Identifiable, Equatable {
     /// Wall-clock time spent processing (STT + diarization + merging).
     public let processingDuration: TimeInterval
 
+    /// Whether vocabulary boosting was applied during transcription.
+    /// `true` = boosting ran and produced replacements; `false` = boosting was
+    /// skipped (non-English, empty vocabulary, unsupported engine); `nil` = unknown
+    /// (pre-Phase 8 transcripts or engines without boosting support).
+    /// Additive, XPC-visible, backward compatible (optional, absent = unknown).
+    public let vocabularyApplied: Bool?
+
     public init(
         id: UUID = UUID(),
         createdAt: Date = Date(),
@@ -159,7 +166,8 @@ public struct TranscriptResult: Sendable, Codable, Identifiable, Equatable {
         segments: [TranscriptSegment],
         embeddingSets: [SpeakerEmbeddingSet] = [],
         speakerSpeechDurations: [Int: TimeInterval] = [:],
-        processingDuration: TimeInterval
+        processingDuration: TimeInterval,
+        vocabularyApplied: Bool? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -170,5 +178,6 @@ public struct TranscriptResult: Sendable, Codable, Identifiable, Equatable {
         self.embeddingSets = embeddingSets
         self.speakerSpeechDurations = speakerSpeechDurations
         self.processingDuration = processingDuration
+        self.vocabularyApplied = vocabularyApplied
     }
 }

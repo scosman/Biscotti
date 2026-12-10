@@ -145,7 +145,7 @@ Before stage 6 the app never targets `.cohere` or `.parakeet`, so stages 1–5 c
 
 No `@objc` protocol change, no new payload field, no new reverse-channel method.
 
-**Possible later addition (stage 5 only, separate review):** `TranscriptResult.vocabularyApplied: Bool?`, an optional result field, so a skipped non-English boost records `vocabularyUsed = []` (`components/fluid_engine.md` §11). It's not needed unless boosting ships.
+**Added in Phase 8 (stage 5):** `TranscriptResult.vocabularyApplied: Bool?`, an additive optional field. Semantics: `nil` = engine does not support boosting; `false` = boosting skipped (non-English, empty vocabulary); `true` = boosting pipeline ran. The field is wired through even though the vocabulary gate failed and boosting is disabled (Ultra reports `nil`). See `components/fluid_engine.md` §11 addendum.
 
 ## 5. Engine Flow
 

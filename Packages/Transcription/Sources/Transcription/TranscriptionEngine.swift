@@ -29,7 +29,9 @@ public protocol TranscriptionEngine: Sendable {
     /// - Parameters:
     ///   - micPath: Path to the mic audio file, or nil if not recorded.
     ///   - systemPath: Path to the system audio file, or nil if not recorded.
-    ///   - customVocabulary: Custom vocabulary terms for biasing (Whisper only).
+    ///   - customVocabulary: Custom vocabulary terms forwarded to engines that
+    ///     support boosting. Today only Whisper uses them; Parakeet's booster is
+    ///     disabled (gate failed 2026-12-10, `results/vocabulary.md`).
     ///   - config: Per-call engine and locale. The engine's default when nil.
     /// - Throws: `TranscriptionError.invalidInput` if audio files are
     ///   empty/unreadable or both paths are nil.

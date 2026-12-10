@@ -21,9 +21,17 @@ public enum FluidSTT {
     /// Downloads the model if it is not already on disk. The model is loaded,
     /// used, and unloaded within this single call. On error or cancellation the
     /// model is still unloaded.
+    ///
+    /// - Parameters:
+    ///   - samples: 16 kHz mono audio samples.
+    ///   - model: The Fluid model to use.
+    ///   - vocabulary: Custom vocabulary terms for boosting (Parakeet only, English only).
+    ///   - status: Status message callback.
     public static func transcribe(
         samples: [Float],
         model: FluidModel,
+        vocabulary: [String] = [],
+        vocabThresholds: VocabularyBoostingSession.Thresholds = .default,
         status: @escaping @Sendable (String) -> Void
     ) async throws -> FluidTranscript {
         // 1. Ensure downloaded
@@ -55,10 +63,12 @@ public enum FluidSTT {
             cappedWindows = result.cappedWindows
         }
 
-        // 5. Word building + language labelling
-        return assembleTranscript(
-            tokens: tokens, model: model,
-            loadSeconds: decoded.loadSeconds, decodeSeconds: decoded.decodeSeconds
+        // 5. Word building + language labelling + vocabulary boosting
+        return try await assembleTranscript(
+            tokens: tokens, samples: samples,
+            vocabulary: vocabulary, vocabThresholds: vocabThresholds, model: model,
+            loadSeconds: decoded.loadSeconds, decodeSeconds: decoded.decodeSeconds,
+            status: status
         )
     }
 
@@ -160,14 +170,22 @@ public enum FluidSTT {
         return (tokens, cappedWindows)
     }
 
-    /// Build words, detect language, and assemble the final transcript.
+    // swiftlint:disable function_parameter_count
+
+    /// Build words, detect language, optionally boost vocabulary, and assemble
+    /// the final transcript.
     private static func assembleTranscript(
         tokens: [FluidToken],
+        samples: [Float],
+        vocabulary: [String],
+        vocabThresholds: VocabularyBoostingSession.Thresholds = .default,
         model: FluidModel,
         loadSeconds: Double,
-        decodeSeconds: Double
-    ) -> FluidTranscript {
-        let words = FluidWordBuilder.words(from: tokens)
+        decodeSeconds: Double,
+        status: @escaping @Sendable (String) -> Void
+    ) async throws -> FluidTranscript {
+        // swiftlint:enable function_parameter_count
+        var words = FluidWordBuilder.words(from: tokens)
         log.info("Fluid \(model.id) assembled \(words.count) words from \(tokens.count) tokens")
         let fullText = words.map(\.text).joined(separator: " ")
         let (langCode, langConfidence) = FluidLanguageLabeler.label(
@@ -180,13 +198,40 @@ public enum FluidSTT {
             log.info("Fluid language: \(langCode)")
         }
 
+        // Vocabulary boosting: Parakeet only, English only, non-empty vocabulary.
+        var vocabularyApplied: Bool?
+        if model.supportsVocabularyBoosting, !vocabulary.isEmpty {
+            if langCode == "en" {
+                let result = try await FluidVocabularyBooster.boost(
+                    words: words,
+                    tokens: tokens,
+                    samples: samples,
+                    vocabulary: vocabulary,
+                    model: model,
+                    thresholds: vocabThresholds,
+                    status: status
+                )
+                words = result.words
+                vocabularyApplied = result.applied
+            } else {
+                // Non-English: boosting skipped, record vocabularyUsed = [] (functional spec §6.2).
+                log.info("Vocabulary boosting skipped: language is \(langCode), not English")
+                vocabularyApplied = false
+            }
+        } else if model.supportsVocabularyBoosting {
+            // Empty vocabulary: not applied.
+            vocabularyApplied = false
+        }
+        // For non-boosting models (Cohere), vocabularyApplied stays nil.
+
         return FluidTranscript(
             tokens: tokens,
             words: words,
             language: langCode,
             languageConfidence: langConfidence,
             loadSeconds: loadSeconds,
-            decodeSeconds: decodeSeconds
+            decodeSeconds: decodeSeconds,
+            vocabularyApplied: vocabularyApplied
         )
     }
 

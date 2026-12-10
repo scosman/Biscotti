@@ -1,3 +1,4 @@
+import FluidAudio
 import Foundation
 import STTLabCore
 @_spi(STTLab) import Transcription
@@ -12,6 +13,7 @@ public enum FluidRunner {
     ///   - workspace: The workspace directory URL.
     ///   - methodID: The Fluid method id (e.g. "parakeet-ultra-v1").
     ///   - melChunkContext: Override for the model's `melChunkContext` flag (nil = default).
+    ///   - vocabulary: Per-meeting vocabulary terms keyed by meeting ID. Empty = no boosting.
     ///   - meetingFilter: If non-empty, only process these meeting IDs.
     ///   - force: Re-run meetings that already have a completed output.
     ///   - log: Logger for status output.
@@ -21,8 +23,11 @@ public enum FluidRunner {
         workspace: URL,
         methodID: String,
         melChunkContext: Bool? = nil,
+        vocabulary: [String: [String]] = [:],
+        vocabThresholds: VocabularyBoostingSession.Thresholds = .default,
         meetingFilter: [String] = [],
         force: Bool = false,
+        tagSuffix: String? = nil,
         log: RunLog
     ) async throws -> (completed: Int, failed: Int, skipped: Int) {
         _ = try ConsentGate.require(workspace: workspace)
@@ -39,7 +44,9 @@ public enum FluidRunner {
             model = model.with(melChunkContext: mcc)
         }
 
-        let runTag = Self.runTag(methodID: methodID, melChunkContext: melChunkContext)
+        let runTag = Self.runTag(
+            methodID: methodID, melChunkContext: melChunkContext, suffix: tagSuffix
+        )
         let outputDir = workspace.appendingPathComponent("home/fluid/\(runTag)")
 
         let machine = MachineInfo.current()
@@ -85,9 +92,12 @@ public enum FluidRunner {
                 let sampler = MemorySampler(interval: 0.5, watchSystemProcesses: false)
                 await sampler.start()
 
+                let meetingVocab = vocabulary[mid] ?? []
                 let transcript = try await FluidSTT.transcribe(
                     samples: samples,
                     model: model,
+                    vocabulary: meetingVocab,
+                    vocabThresholds: vocabThresholds,
                     status: { msg in log.log("  \(mid): \(msg)") }
                 )
 
@@ -109,7 +119,8 @@ public enum FluidRunner {
                     language: transcript.language,
                     languageConfidence: transcript.languageConfidence,
                     loadSeconds: transcript.loadSeconds,
-                    decodeSeconds: transcript.decodeSeconds
+                    decodeSeconds: transcript.decodeSeconds,
+                    vocabularyApplied: transcript.vocabularyApplied
                 )
 
                 let output = FluidRunOutput(
@@ -161,12 +172,17 @@ public enum FluidRunner {
     // MARK: - Run tag
 
     /// Build the run tag from method id and optional melChunkContext override.
-    static func runTag(methodID: String, melChunkContext: Bool?) -> String {
+    static func runTag(
+        methodID: String, melChunkContext: Bool?, suffix: String? = nil
+    ) -> String {
+        var tag: String
         switch melChunkContext {
-        case .some(true): return "\(methodID)+mcc-on"
-        case .some(false): return "\(methodID)+mcc-off"
-        case .none: return methodID
+        case .some(true): tag = "\(methodID)+mcc-on"
+        case .some(false): tag = "\(methodID)+mcc-off"
+        case .none: tag = methodID
         }
+        if let suffix { tag += suffix }
+        return tag
     }
 }
 

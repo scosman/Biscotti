@@ -109,6 +109,7 @@ The Fluid engine has **no custom vocabulary**. It follows Apple's rules: the job
 - FluidAudio ignores terms shorter than 3 characters. Biscotti keeps sending them, and Whisper still uses them. This difference is documented, not worked around.
 - Boosting is English-only. If the detected language (§5) isn't English, the engine skips boosting and records `vocabularyUsed = []` for that transcript.
 - **Gate:** before enabling it, an STTLab A/B on the 16 meetings (with and without boosting, using each meeting's vocabulary as Biscotti would assemble it) must show it doesn't make transcripts worse. If it does, boosting isn't enabled and §6.1 stays in force.
+- **Gate failed (2026-12-10).** The STTLab A/B showed vocabulary boosting degrades WER (+0.41pp with default thresholds, 1.2% precision). Stricter thresholds (cbw=0, minSimilarity=0.7) also failed. §6.1 stays in force: Ultra ships without custom vocabulary. The CTC model is not downloaded. The booster infrastructure (splice, session, STTLab CLI flags) is preserved for future tuning. See `results/vocabulary.md`.
 
 ## 7. Integration (after the lock)
 
@@ -189,9 +190,9 @@ Phase 5 results are in `results/parakeet.md`. All candidates passed the §8.4 cr
    - **Whisper:** never recommended. It becomes the "long-tail language" choice.
    This supersedes §7.5's single-default model and the `apple_speech_engine` functional spec §13 (Whisper default for new users on every macOS version). New users get the RAM-appropriate Fluid model.
 
-3. **Vocabulary boosting is planned work.** Because Ultra is locked, the Phase 8 boosting stage is no longer optional. The STTLab A/B gate stays: if boosting makes transcripts worse, it is not enabled and Ultra runs without vocabulary. See §6.
+3. **Vocabulary boosting is planned work.** Because Ultra is locked, the Phase 8 boosting stage is no longer optional. The STTLab A/B gate stays: if boosting makes transcripts worse, it is not enabled and Ultra runs without vocabulary. See §6. **Gate failed (2026-12-10):** Ultra ships without custom vocabulary. See `results/vocabulary.md`.
 
-4. **Upgrade UX for existing Whisper users (Phase 7 decision).** The sidebar shows an upgrade prompt to every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (the final copy is designed in Phase 10). The prompt opens Settings and the model-choice sheet. **No dismiss action** on the prompt. A Whisper user with custom vocabulary can still upgrade to Ultra, which supports vocabulary.
+4. **Upgrade UX for existing Whisper users (Phase 7 decision).** The sidebar shows an upgrade prompt to every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (the final copy is designed in Phase 10). The prompt opens Settings and the model-choice sheet. **No dismiss action** on the prompt. ~~A Whisper user with custom vocabulary can still upgrade to Ultra, which supports vocabulary.~~ *Ultra no longer supports vocabulary (gate failed 2026-12-10). A Whisper user with custom vocabulary who upgrades to Ultra loses vocabulary support; the existing "Turn Off Custom Vocabulary?" alert covers this.*
 
    **`sttEngineChosenByUser` flag (decided 2026-12-09).** A new persisted `Bool` setting, default `false`. Set `true` when the user picks an engine in the model-choice sheet or in onboarding (an explicit choice). Also set `true` as soon as the user clicks the sidebar upgrade prompt and the selection screen opens — seeing the choices and not changing is their choice. App-made writes (`persistTargetIfUnset()` default, the existing-user pin) do **not** set it. Existing users: onboarding saved the recommended engine (`"whisper"`) for everyone, so intent is unknowable; every existing Whisper user with the flag `false` sees the prompt. The prompt shows when: selected engine is Whisper **and** `sttEngineChosenByUser == false`. Apple users see no prompt. New users get Cohere (16 GB+ RAM) or Parakeet Ultra (< 16 GB) by default, so they see no prompt either.
 
@@ -220,7 +221,7 @@ Stages 1–2 don't depend on Cohere. Stage 3 waits for an external release, so t
 | D1 | Number of Fluid rows | ~~One. The test picks the best model.~~ **Updated (2026-12-09):** two models locked as two engines (Option B, §8.6 item 1), four rows total. |
 | D2 | Row name | The model name. No mention of FluidAudio. |
 | D3 | Default | Aim for the new default; the test decides (§7.5). Decided: recommendation by RAM (§8.6). |
-| D4 | Custom vocabulary | Planned for Parakeet Ultra after the lock (§6, §8.6). Gated by the STTLab A/B. Not part of the model test. |
+| D4 | Custom vocabulary | ~~Planned for Parakeet Ultra after the lock (§6, §8.6). Gated by the STTLab A/B. Not part of the model test.~~ **Gate failed (2026-12-10).** Ultra ships without custom vocabulary. Only Whisper supports vocabulary. See `results/vocabulary.md`. |
 | D5 | Language | No picker; judged on coverage only (§5, §8.4). |
 | D6 | Test harness | Same test as the Apple validation, through the production engine (§8.1). |
 | D7 | Nemotron | Probe via FluidAudio's command-line tool; production adapter only if it clearly wins (§8.3). |

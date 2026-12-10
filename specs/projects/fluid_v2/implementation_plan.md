@@ -61,11 +61,11 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
 - [x] **Phase 7: Decide upgrade-model UX** (decided 2026-12-09).
   - **Decision:** recommend an upgrade in the **sidebar** for every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (the UI design is reviewed with the user in Phase 10). The prompt opens Settings and the model-choice sheet.
   - The `sttEngineChosenByUser` flag is needed (decided 2026-12-09; full rules in Phase 9 and functional spec §8.6 item 4): existing users whose Whisper selection was written by the existing-user pin or who never made a selection count as "by default". Users who pick Whisper in the sheet or onboarding count as intentional.
-  - Keep the custom-vocabulary check: a Whisper user with custom vocabulary can still upgrade to Ultra, which supports vocabulary.
+  - ~~Keep the custom-vocabulary check: a Whisper user with custom vocabulary can still upgrade to Ultra, which supports vocabulary.~~ *Ultra no longer supports vocabulary (gate failed 2026-12-10). A Whisper user with custom vocabulary who upgrades to Ultra loses vocabulary support; the existing "Turn Off Custom Vocabulary?" alert covers this.*
   - Recorded in `functional_spec.md` §8.6 and `ui_design.md` §7. The UI design itself is reviewed with the user in Phase 10.
 
 ### Stage 5: Vocabulary boosting
-- [ ] **Phase 8: Vocabulary boosting for Parakeet Ultra.**
+- [x] **Phase 8: Vocabulary boosting for Parakeet Ultra.**
   - Parakeet Ultra is locked (2026-12-09), so this phase is no longer optional.
   - Review the `vocabularyApplied` result field (architecture §4).
   - CTC model in the component; `FluidVocabularyBooster` splice; `supportsCustomVocabulary = true`.
@@ -75,7 +75,7 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
 ### Stage 6: UI integration
 - [ ] **Phase 9: App logic for four engines.**
   - `SpeechEngineManager`, policies, `SpeechEngineDisplay`, `EngineDownloadState.preparing` — generalized from three engines to four (`.whisper`, `.apple`, `.cohere`, `.parakeet`).
-  - `TranscriptionService` components and vocabulary.
+  - `TranscriptionService` components and vocabulary. **Vocabulary capability:** only Whisper supports custom vocabulary (Parakeet, Cohere and Apple do not — gate failed 2026-12-10, `results/vocabulary.md`).
   - Existing-user pin in `AppCore`. The pin must **not** set `sttEngineChosenByUser`.
   - Settings and Meeting Detail logic.
   - **Recommendation policy by RAM** (2026-12-09 decision): Cohere recommended for 16 GB+ Macs; Parakeet Ultra recommended for less than 16 GB. Apple Speech and Whisper are never recommended. Implement in `SpeechEnginePolicies`.

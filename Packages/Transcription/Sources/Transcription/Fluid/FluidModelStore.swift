@@ -35,6 +35,14 @@ public enum FluidModelStore {
             .appendingPathComponent(model.folderName, isDirectory: true)
     }
 
+    /// On-disk directory for the vocabulary boosting (CTC) model, if the model supports it.
+    public static func boostingDirectory(for model: FluidModel) -> URL? {
+        guard let folder = model.boostingFolder else { return nil }
+        return ModelStorage.modelsDirectory
+            .appendingPathComponent("FluidInference", isDirectory: true)
+            .appendingPathComponent(folder, isDirectory: true)
+    }
+
     // MARK: - Presence
 
     /// Whether the model's files are on disk and the revision matches the catalog pin.
@@ -58,11 +66,16 @@ public enum FluidModelStore {
             guard let version = model.asrVersion,
                   let precision = model.encoderPrecision
             else { return false }
-            return AsrModels.modelsExist(
+            guard AsrModels.modelsExist(
                 at: dir,
                 version: version,
                 encoderPrecision: precision
-            )
+            ) else { return false }
+            // Check CTC boosting model if the model supports it (D10: always downloaded together).
+            if model.supportsVocabularyBoosting {
+                guard boostingModelPresent(model) else { return false }
+            }
+            return true
         case .cohere:
             return cohereModelsExist(at: dir)
         }
@@ -132,15 +145,25 @@ public enum FluidModelStore {
         // Write revision marker
         try writeRevisionMarker(model)
 
+        // Download the CTC boosting model if supported (D10: always with the component).
+        if model.supportsVocabularyBoosting {
+            try await downloadBoostingModel(model)
+        }
+
         log.info("Fluid model \(model.id) download complete")
         return true
     }
 
     // MARK: - Delete
 
-    /// Removes the model's directory from disk.
+    /// Removes the model's directory and any CTC boosting model from disk.
     public static func delete(_ model: FluidModel) throws {
         try ModelStorage.removeDirectory(directory(for: model))
+        if let boostDir = boostingDirectory(for: model),
+           FileManager.default.fileExists(atPath: boostDir.path)
+        {
+            try ModelStorage.removeDirectory(boostDir)
+        }
     }
 
     // MARK: - Private
@@ -154,6 +177,56 @@ public enum FluidModelStore {
         )
         let revisionFile = dir.appendingPathComponent(revisionFileName)
         try model.revision.write(to: revisionFile, atomically: true, encoding: .utf8)
+    }
+
+    /// Whether the CTC boosting model is present on disk with the correct revision.
+    private static func boostingModelPresent(_ model: FluidModel) -> Bool {
+        guard let boostDir = boostingDirectory(for: model),
+              let revision = model.boostingRevision
+        else { return false }
+        guard FileManager.default.fileExists(atPath: boostDir.path) else { return false }
+
+        // Check revision marker
+        let revisionFile = boostDir.appendingPathComponent(revisionFileName)
+        guard let stored = try? String(contentsOf: revisionFile, encoding: .utf8),
+              stored.trimmingCharacters(in: .whitespacesAndNewlines) == revision
+        else { return false }
+
+        // Check for the CTC audio encoder model
+        return FileManager.default.fileExists(
+            atPath: boostDir.appendingPathComponent("AudioEncoder.mlmodelc").path
+        )
+    }
+
+    /// Download the CTC boosting model for vocabulary boosting.
+    private static func downloadBoostingModel(_ model: FluidModel) async throws {
+        guard let boostDir = boostingDirectory(for: model),
+              let revision = model.boostingRevision
+        else { return }
+        guard !boostingModelPresent(model) else { return }
+
+        log.info("Downloading CTC boosting model for \(model.id)")
+        do {
+            // AsrModels.download(to:) takes the final target directory (same
+            // convention as the primary-model call above). Pass boostDir directly.
+            _ = try await AsrModels.download(
+                to: boostDir,
+                version: .tdtCtc110m,
+                encoderPrecision: .int8
+            )
+        } catch {
+            throw TranscriptionError.downloadFailed(
+                "CTC boosting model download failed: \(error.localizedDescription)"
+            )
+        }
+
+        // Write revision marker
+        try FileManager.default.createDirectory(
+            at: boostDir, withIntermediateDirectories: true
+        )
+        let revisionFile = boostDir.appendingPathComponent(revisionFileName)
+        try revision.write(to: revisionFile, atomically: true, encoding: .utf8)
+        log.info("CTC boosting model download complete")
     }
 
     /// Check whether the Cohere Transcribe 2.0 Nano model files are present.

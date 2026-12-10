@@ -68,6 +68,8 @@ public struct FluidTranscriptSnapshot: Codable, Sendable {
     public var languageConfidence: Double?
     public var loadSeconds: Double
     public var decodeSeconds: Double
+    /// Whether vocabulary boosting was applied (Phase 8+). Nil for older runs.
+    public var vocabularyApplied: Bool?
 
     public init(
         tokens: [FluidTokenSnapshot],
@@ -75,7 +77,8 @@ public struct FluidTranscriptSnapshot: Codable, Sendable {
         language: String,
         languageConfidence: Double?,
         loadSeconds: Double,
-        decodeSeconds: Double
+        decodeSeconds: Double,
+        vocabularyApplied: Bool? = nil
     ) {
         self.tokens = tokens
         self.words = words
@@ -83,6 +86,7 @@ public struct FluidTranscriptSnapshot: Codable, Sendable {
         self.languageConfidence = languageConfidence
         self.loadSeconds = loadSeconds
         self.decodeSeconds = decodeSeconds
+        self.vocabularyApplied = vocabularyApplied
     }
 }
 

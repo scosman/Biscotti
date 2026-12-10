@@ -288,6 +288,8 @@ Returns `CoherePipeline.LoadedModels` whose `.alignment` is non-nil when the v3 
 - The splice (`FluidVocabularyBooster.splice`, pure) is unit-tested on synthetic replacements; the session runs in AI tests and the STTLab A/B.
 - The exact FluidAudio calls are confirmed against 0.18.6 at the start of stage 5. This stage is optional, so this doc doesn't pin them now.
 
+**Addendum (2026-12-10): gate failed.** The STTLab A/B gate failed — boosting degrades WER (+0.41pp default thresholds, +0.13pp strict). See `results/vocabulary.md` for the full data. Boosting is disabled via nil catalog boosting fields (`boostingRepo`/`boostingFolder`/`boostingRevision` = nil on Ultra); Ultra downloads no CTC model. `SpeechEngine.parakeet.supportsCustomVocabulary = false`. The booster infrastructure (`FluidVocabularyBooster`, splice, `VocabularyBoostingSession` integration, STTLab CLI flags) is preserved for future threshold tuning. `vocabularyApplied` semantics as implemented: unsupported engine (including Ultra with boosting disabled) returns `nil`; supported engine that skipped boosting (non-English, empty vocabulary) returns `false`; pipeline ran returns `true`.
+
 ## 12. SPI Surface for STTLab
 
 `@_spi(STTLab) public`: `FluidModelStore`, `FluidSTT.transcribe`, `FluidTranscript`. Plain `public` (pure): `FluidModel`, `FluidModelCatalog`, `FluidToken`, `FluidWord`, `FluidWordBuilder`, `FluidSegmenter`, `FluidResultBridge`, `FluidLanguageLabeler`. STTLab imports `@_spi(STTLab) import Transcription`. The app never imports the SPI.

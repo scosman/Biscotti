@@ -202,15 +202,10 @@ public final class SpeechEngineManager {
         }
 
         // 4. Download states (keep in-flight untouched)
-        if !isDownloading(whisper) {
-            whisper = await transcriber.modelsPresent([.whisper]) ? .downloaded : .notDownloaded
-        }
-        if !isDownloading(speakerID) {
-            speakerID = await transcriber.modelsPresent([.speakerID]) ? .downloaded : .notDownloaded
-        }
-        if !isDownloading(apple), case .available = appleAvailability {
-            apple = await appleProvider.assetsInstalled(locale: appleLocale)
-                ? .downloaded : .notDownloaded
+        await refreshDownloadState(\.whisper) { await transcriber.modelsPresent([.whisper]) }
+        await refreshDownloadState(\.speakerID) { await transcriber.modelsPresent([.speakerID]) }
+        if case .available = appleAvailability {
+            await refreshDownloadState(\.apple) { await appleProvider.assetsInstalled(locale: appleLocale) }
         } else if !isDownloading(apple) {
             apple = .notDownloaded
         }
@@ -236,6 +231,22 @@ public final class SpeechEngineManager {
         } catch {
             logger.error("Failed to persist engine selection: \(error)")
         }
+    }
+
+    /// Sets a row to `.downloaded` / `.notDownloaded` from `isPresent`,
+    /// unless a download is in flight. Writes only if the row is unchanged
+    /// once `isPresent` returns: a download that started or finished during
+    /// the check keeps its state (otherwise the stale result would clear an
+    /// in-flight mark and let a second download start).
+    private func refreshDownloadState(
+        _ row: ReferenceWritableKeyPath<SpeechEngineManager, EngineDownloadState>,
+        isPresent: @MainActor () async -> Bool
+    ) async {
+        let before = self[keyPath: row]
+        guard !isDownloading(before) else { return }
+        let present = await isPresent()
+        guard self[keyPath: row] == before else { return }
+        self[keyPath: row] = present ? .downloaded : .notDownloaded
     }
 
     private func isDownloading(_ state: EngineDownloadState) -> Bool {

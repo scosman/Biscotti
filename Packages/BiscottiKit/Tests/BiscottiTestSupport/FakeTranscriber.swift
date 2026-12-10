@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Transcription
 import TranscriptionService
 
@@ -31,6 +32,12 @@ public struct FakeTranscriber: Transcribing, @unchecked Sendable {
 
         /// Error to throw from `ensureModelsDownloaded`, if any.
         public var ensureModelsError: (any Error)?
+
+        /// Pauses the next `ensureModelsDownloaded` call until released.
+        public var ensureModelsGate: FakeCallGate?
+
+        /// Pauses the next `modelsPresent` call until released.
+        public var modelsPresentGate: FakeCallGate?
 
         /// Error to throw from `processAudio`, if any.
         public var processAudioError: (any Error)?
@@ -96,6 +103,10 @@ public struct FakeTranscriber: Transcribing, @unchecked Sendable {
         backing.ensureModelsCalled = true
         backing.ensureModelsCallCount += 1
         backing.lastComponents = components
+        if let gate = backing.ensureModelsGate {
+            backing.ensureModelsGate = nil
+            await gate.wait()
+        }
         for message in backing.statusMessages {
             status?(message)
         }
@@ -125,6 +136,10 @@ public struct FakeTranscriber: Transcribing, @unchecked Sendable {
         backing.modelsPresentCalled = true
         backing.modelsPresentCallCount += 1
         backing.lastComponents = components
+        if let gate = backing.modelsPresentGate {
+            backing.modelsPresentGate = nil
+            await gate.wait()
+        }
         // All requested components must be present
         return components.allSatisfy { backing.componentPresent[$0] ?? false }
     }
@@ -185,4 +200,30 @@ public struct FakeTranscriber: Transcribing, @unchecked Sendable {
         ],
         processingDuration: 3.5
     )
+}
+
+/// Holds one fake call until the test releases it. The test checks
+/// ``isEntered`` (with a bounded poll) to know the call is paused, and must
+/// call ``release()`` on every path (e.g. in a `defer`) so nothing hangs.
+public final class FakeCallGate: Sendable {
+    private let state = Mutex((entered: false, released: false))
+
+    public init() {}
+
+    /// Whether the paused call has reached the gate.
+    public var isEntered: Bool {
+        state.withLock { $0.entered }
+    }
+
+    /// Lets the paused call (and any later one) through.
+    public func release() {
+        state.withLock { $0.released = true }
+    }
+
+    func wait() async {
+        state.withLock { $0.entered = true }
+        while !state.withLock({ $0.released }), !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
 }

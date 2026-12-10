@@ -19,7 +19,7 @@ public enum FluidSegmenter {
             self.maxSegmentSeconds = maxSegmentSeconds
         }
 
-        /// Placeholder values, tuned in the test phase (stage 2, A7).
+        /// Tuned values (Phase 5, Cohere Nano). See `specs/projects/fluid_v2/results/segmenting.md`.
         public static let tuned = Parameters(
             pauseSplitSeconds: 3.0,
             sentenceSplitMinSeconds: 8.0,

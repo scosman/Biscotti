@@ -169,7 +169,7 @@ public enum FluidSegmenter {
         public var pauseSplitSeconds: Double      // split at any gap ≥ this
         public var sentenceSplitMinSeconds: Double // split after sentence-final punctuation once the segment is at least this long
         public var maxSegmentSeconds: Double       // hard cap
-        public static let tuned = Parameters(pauseSplitSeconds: 3.0, sentenceSplitMinSeconds: 8.0, maxSegmentSeconds: 30.0)  // PLACEHOLDER, tuned in the test phase (A7)
+        public static let tuned = Parameters(pauseSplitSeconds: 3.0, sentenceSplitMinSeconds: 8.0, maxSegmentSeconds: 30.0)  // tuned in Phase 5 (A7); see results/segmenting.md
     }
     public static func segments(_ words: [FluidWord], _ p: Parameters) -> [[FluidWord]]
 }
@@ -180,7 +180,7 @@ Algorithm, word by word:
 3. If adding a word would make the segment exceed `maxSegmentSeconds`, split the open segment at the **best boundary** in it: the last sentence end, else the largest inter-word gap, else just before this word.
 4. No empty segments. One word longer than the cap is its own segment.
 
-The `tuned` values are placeholders. Tuning (A7) happens once in stage 2 (`sttlab_fluid.md` §6). Until then, unit tests use explicit `Parameters`, so tuning only changes the constants.
+Tuning (A7) is complete (Phase 5). The values were kept at 3.0 / 8.0 / 30.0 s after testing six parameter sets on Cohere Nano; see `results/segmenting.md`. Unit tests use explicit `Parameters`, so tuning only changed the doc comment.
 
 ## 7. `FluidResultBridge` (segments → WhisperKit types)
 

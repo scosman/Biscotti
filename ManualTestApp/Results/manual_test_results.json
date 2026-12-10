@@ -1,8 +1,8 @@
 {
   "ac_crash_safety_check" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "ac_crash_safety_check",
-    "timestamp" : "2026-12-08T19:20:46Z"
+    "timestamp" : "2026-10-08T15:02:14Z"
   },
   "ac_device_sample_rate" : {
     "status" : "not-run",
@@ -10,9 +10,10 @@
     "timestamp" : "2026-12-08T19:20:46Z"
   },
   "ac_files_exist" : {
-    "status" : "not-run",
+    "note" : "Both .aac files exist with sane sizes",
+    "status" : "pass",
     "stepID" : "ac_files_exist",
-    "timestamp" : "2026-12-08T19:20:46Z"
+    "timestamp" : "2026-10-08T13:37:49Z"
   },
   "ac_meet_close_midcapture" : {
     "status" : "not-run",
@@ -35,19 +36,19 @@
     "timestamp" : "2026-12-08T19:20:46Z"
   },
   "ac_playback_mic" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "ac_playback_mic",
-    "timestamp" : "2026-12-08T19:20:46Z"
+    "timestamp" : "2026-10-08T13:38:10Z"
   },
   "ac_playback_system" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "ac_playback_system",
-    "timestamp" : "2026-12-08T19:20:46Z"
+    "timestamp" : "2026-10-08T13:38:11Z"
   },
   "ac_request_permissions" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "ac_request_permissions",
-    "timestamp" : "2026-12-08T19:20:46Z"
+    "timestamp" : "2026-10-08T13:37:38Z"
   },
   "ac_route_change" : {
     "status" : "not-run",
@@ -55,9 +56,9 @@
     "timestamp" : "2026-12-08T19:20:46Z"
   },
   "ac_start_recording" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "ac_start_recording",
-    "timestamp" : "2026-12-08T19:20:46Z"
+    "timestamp" : "2026-10-08T13:56:19Z"
   },
   "ac_stop_recording" : {
     "status" : "not-run",
@@ -65,9 +66,9 @@
     "timestamp" : "2026-12-08T19:20:46Z"
   },
   "ac_two_dialogs" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "ac_two_dialogs",
-    "timestamp" : "2026-12-08T19:20:46Z"
+    "timestamp" : "2026-10-08T13:37:39Z"
   },
   "au_background_check" : {
     "status" : "pass",
@@ -170,9 +171,9 @@
     "timestamp" : "2026-08-31T23:38:26Z"
   },
   "au_record_started" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "au_record_started",
-    "timestamp" : "2026-08-31T23:39:17Z"
+    "timestamp" : "2026-12-08T19:20:46Z"
   },
   "au_search_filtered" : {
     "status" : "pass",

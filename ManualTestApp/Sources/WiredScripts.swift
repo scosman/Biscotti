@@ -639,6 +639,10 @@ enum WiredScripts {
                             return
                         }
 
+                        // Loading never downloads: diarization needs the
+                        // speaker ID model on disk first.
+                        status("Ensuring speaker ID model...")
+                        try await transcriber.ensureModelsDownloaded([.speakerID], status: status)
                         status("Transcribing with Apple Speech via XPC...")
                         let result = try await transcriber.processAudio(
                             mic: mic, system: sys,

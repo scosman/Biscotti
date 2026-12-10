@@ -3,6 +3,10 @@
 /// Enforces a valid lifecycle: `needsDownload -> downloading -> compiling ->
 /// loading -> ready -> running -> ready`. Error can be entered from most states,
 /// and recovery from error returns to `needsDownload`.
+///
+/// `needsDownload` also means "not loaded": a download that finishes returns
+/// there (see ``endDownload(returningTo:)``), and models already on disk load
+/// straight from it.
 public actor ModelStatusMachine {
     /// The current status.
     public private(set) var current: ModelStatus
@@ -21,6 +25,19 @@ public actor ModelStatusMachine {
             return false
         }
         current = newStatus
+        return true
+    }
+
+    /// Ends a download: if the status is still `.downloading`, sets it to
+    /// `status` (what it was before the download, e.g. `.needsDownload` or
+    /// `.ready`). Leaves any other status alone, such as an error or a job's
+    /// update made meanwhile.
+    ///
+    /// - Returns: `true` if the status was `.downloading` and was changed.
+    @discardableResult
+    public func endDownload(returningTo status: ModelStatus) -> Bool {
+        guard case .downloading = current else { return false }
+        current = status
         return true
     }
 
@@ -59,6 +76,7 @@ private extension ModelStatusMachine {
         TransitionTag(from: .downloading, target: .compiling),
         TransitionTag(from: .downloading, target: .loading), // skip compile (cached)
         TransitionTag(from: .compiling, target: .loading),
+        TransitionTag(from: .needsDownload, target: .loading), // already on disk
         TransitionTag(from: .loading, target: .ready),
         // Job lifecycle
         TransitionTag(from: .ready, target: .running),

@@ -82,7 +82,7 @@ Spec-driven-development artifacts (see the `spec` skill). Mostly historical cont
 - **Building a component = run `/spec new project`** for its roadmap entry; foundation libraries (Transcription, Audio Capture, Data Store) come first.
 - **Bundle ID is locked:** `net.scosman.biscotti`. Do not change it (TCC grants persist against it). Signing/notarization are deferred to Project 9.
 - **Custom vocabulary is built.** Project 14 (Custom Vocabularies) is complete: the `Vocabulary` module (assembly, extraction, bundled word list), `TranscriptionService` wiring, Settings section (toggles + term editor), and the re-transcribe alert are all delivered. The `promptTokens` blanking bug ([argmax-oss-swift#489](https://github.com/argmaxinc/argmax-oss-swift/issues/489)) was fixed in argmax-oss-swift v1.1.0 ([PR #514](https://github.com/argmaxinc/argmax-oss-swift/pull/514)). The `customVocabWordMatch` AI test is re-enabled and passes on hardware (2026-08-23). `VocabularyFormatter` preserves original term casing (the v1.0.0 lowercasing workaround was removed -- on-hardware testing confirmed it degraded accuracy).
-- **SpeakerKit uses the public argmax-oss-swift release.** `Packages/Transcription/Package.swift` depends on `argmaxinc/argmax-oss-swift` `from: "1.1.0"`. Only raw centroid embeddings (`speakerCentroidEmbeddings`) are used; PLDA embeddings were removed after evaluation showed they did not outperform raw.
+- **SpeakerKit uses the public argmax-oss-swift release.** `Packages/Transcription/Package.swift` depends on `argmaxinc/argmax-oss-swift` `from: "1.1.1"`. Only raw centroid embeddings (`speakerCentroidEmbeddings`) are used; PLDA embeddings were removed after evaluation showed they did not outperform raw.
 
 ---
 

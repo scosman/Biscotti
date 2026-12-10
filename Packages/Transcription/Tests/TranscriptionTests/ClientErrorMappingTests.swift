@@ -151,6 +151,85 @@ struct InProcessClientTests {
         #expect(statuses[2] == .ready)
     }
 
+    @Test("a cancelled download rethrows CancellationError and emits needsDownload, not error")
+    func inProcessCancelledDownload() async {
+        let stubEngine = StubTranscriptionEngine()
+        await stubEngine.setEnsureModelsError(CancellationError())
+        let transcriber = Transcriber(
+            backend: .inProcess,
+            engine: stubEngine
+        )
+        let stream = await transcriber.statusStream()
+
+        await #expect(throws: CancellationError.self) {
+            try await transcriber.ensureModelsDownloaded()
+        }
+
+        var statuses: [ModelStatus] = []
+        for await status in stream {
+            statuses.append(status)
+            if statuses.count == 2 { break }
+        }
+        #expect(statuses == [.needsDownload, .needsDownload])
+    }
+
+    @Test("a download whose engine call returns after the caller cancelled (a hosted worker finishing anyway) throws CancellationError")
+    func downloadThatFinishesAfterCancellationThrows() async {
+        let stubEngine = StubTranscriptionEngine()
+        await stubEngine.setDownloadStatusMessages([])
+        let transcriber = Transcriber(backend: .inProcess, engine: stubEngine)
+        let stream = await transcriber.statusStream()
+
+        let download = Task {
+            _ = withUnsafeCurrentTask { $0?.cancel() }
+            try await transcriber.ensureModelsDownloaded()
+        }
+
+        await #expect(throws: CancellationError.self) { try await download.value }
+        #expect(await stubEngine.ensureModelsCallCount == 1)
+        var statuses: [ModelStatus] = []
+        for await status in stream {
+            statuses.append(status)
+            if statuses.count == 2 { break }
+        }
+        #expect(statuses == [.needsDownload, .needsDownload])
+    }
+
+    @Test("a download that reports status shows downloading once, then ready")
+    func inProcessDownloadStatusStream() async throws {
+        let stubEngine = StubTranscriptionEngine()
+        let transcriber = Transcriber(backend: .inProcess, engine: stubEngine)
+        let stream = await transcriber.statusStream()
+
+        try await transcriber.ensureModelsDownloaded()
+        await transcriber.unloadModels()
+
+        var statuses: [ModelStatus] = []
+        for await status in stream {
+            statuses.append(status)
+            if status == .needsDownload, statuses.count > 1 { break }
+        }
+        #expect(statuses == [.needsDownload, .downloading(progress: 0.0), .ready, .needsDownload])
+    }
+
+    @Test("an update check that reports no status never shows downloading")
+    func inProcessSilentUpdateCheckStream() async throws {
+        let stubEngine = StubTranscriptionEngine()
+        await stubEngine.setDownloadStatusMessages([])
+        let transcriber = Transcriber(backend: .inProcess, engine: stubEngine)
+        let stream = await transcriber.statusStream()
+
+        try await transcriber.ensureModelsDownloaded()
+        await transcriber.unloadModels()
+
+        var statuses: [ModelStatus] = []
+        for await status in stream {
+            statuses.append(status)
+            if status == .needsDownload, statuses.count > 1 { break }
+        }
+        #expect(statuses == [.needsDownload, .ready, .needsDownload])
+    }
+
     @Test("engine error is mapped and rethrown as TranscriptionError")
     func inProcessEngineErrorMapped() async {
         let stubEngine = StubTranscriptionEngine()

@@ -207,11 +207,11 @@ struct ComponentPresenceTests {
 
     /// The temp directory tree for a fake whisper model.
     private static var testModelDir: URL {
-        ModelStorage.whisperModelDirectory(repo: testRepo, model: testModel)
+        ModelCache.live().componentDirectory(.whisper(model: testModel, repo: testRepo))
     }
 
     /// Creates a fake `.mlmodelc` directory inside the test model directory
-    /// so `whisperKitModelsPresent` returns true.
+    /// so `componentPresent` returns true (no manifest: the legacy check).
     private static func createFakeModel() throws {
         let mlmodelcDir = testModelDir.appendingPathComponent("fake.mlmodelc", isDirectory: true)
         try FileManager.default.createDirectory(

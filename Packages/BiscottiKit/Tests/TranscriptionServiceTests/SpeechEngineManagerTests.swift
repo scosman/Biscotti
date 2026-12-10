@@ -240,6 +240,85 @@ struct SpeechEngineManagerDownloadTests {
         #expect(fix.apple.installCallCount == 0)
     }
 
+    @Test("a Speaker ID download started while a Whisper download saves its selection is refused")
+    func speakerIDRefusedWhileWhisperSavesSelection() async throws {
+        let fix = try makeManager()
+        await fix.manager.refresh()
+
+        // Both tasks queue on the main actor in this order. The Whisper
+        // download runs first and suspends saving its selection (a hop to the
+        // DataStore actor); the Speaker ID download runs in that gap, before
+        // the Whisper download resumes.
+        let whisperDownload = Task { await fix.manager.download(.whisper) }
+        let speakerIDDownload = Task { await fix.manager.downloadSpeakerID() }
+        await whisperDownload.value
+        await speakerIDDownload.value
+
+        #expect(fix.engine.backing.ensureModelsCallCount == 1)
+        #expect(fix.engine.backing.lastComponents == [.whisper])
+        #expect(fix.engine.backing.shutdownCallCount == 1)
+        #expect(fix.manager.whisper == .downloaded)
+        #expect(fix.manager.speakerID == .notDownloaded)
+    }
+
+    @Test("a download started while refresh checks the disk keeps its in-flight state, so a second download is refused")
+    func refreshKeepsDownloadStartedDuringCheck() async throws {
+        let fix = try makeManager()
+        await fix.manager.refresh()
+        let presentGate = FakeCallGate()
+        let downloadGate = FakeCallGate()
+        defer {
+            presentGate.release()
+            downloadGate.release()
+        }
+
+        // Refresh pauses in its Whisper check, which reads "not downloaded".
+        fix.engine.backing.modelsPresentGate = presentGate
+        let refresh = Task { await fix.manager.refresh() }
+        try await pollUntil { presentGate.isEntered }
+        try #require(presentGate.isEntered)
+
+        // A Whisper download starts meanwhile and pauses in the engine.
+        fix.engine.backing.ensureModelsGate = downloadGate
+        let whisperDownload = Task { await fix.manager.download(.whisper) }
+        try await pollUntil { downloadGate.isEntered }
+        try #require(downloadGate.isEntered)
+
+        presentGate.release()
+        await refresh.value
+        #expect(fix.manager.whisper == .downloading(fraction: nil))
+
+        await fix.manager.downloadSpeakerID()
+        #expect(fix.engine.backing.ensureModelsCallCount == 1)
+        #expect(fix.manager.speakerID == .notDownloaded)
+
+        downloadGate.release()
+        await whisperDownload.value
+        #expect(fix.manager.whisper == .downloaded)
+    }
+
+    @Test("a download that finishes while refresh checks the disk keeps its downloaded state")
+    func refreshKeepsDownloadFinishedDuringCheck() async throws {
+        let fix = try makeManager()
+        await fix.manager.refresh()
+        let presentGate = FakeCallGate()
+        defer { presentGate.release() }
+
+        // Refresh pauses in its Whisper check, which reads "not downloaded".
+        fix.engine.backing.modelsPresentGate = presentGate
+        let refresh = Task { await fix.manager.refresh() }
+        try await pollUntil { presentGate.isEntered }
+        try #require(presentGate.isEntered)
+
+        // A Whisper download runs to completion meanwhile.
+        await fix.manager.download(.whisper)
+        #expect(fix.manager.whisper == .downloaded)
+
+        presentGate.release()
+        await refresh.value
+        #expect(fix.manager.whisper == .downloaded)
+    }
+
     @Test("download blocked when not enough disk space")
     func downloadBlockedWhenLowDisk() async throws {
         let fix = try makeManager(

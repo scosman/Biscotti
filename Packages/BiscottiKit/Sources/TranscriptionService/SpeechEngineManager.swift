@@ -202,15 +202,10 @@ public final class SpeechEngineManager {
         }
 
         // 4. Download states (keep in-flight untouched)
-        if !isDownloading(whisper) {
-            whisper = await transcriber.modelsPresent([.whisper]) ? .downloaded : .notDownloaded
-        }
-        if !isDownloading(speakerID) {
-            speakerID = await transcriber.modelsPresent([.speakerID]) ? .downloaded : .notDownloaded
-        }
-        if !isDownloading(apple), case .available = appleAvailability {
-            apple = await appleProvider.assetsInstalled(locale: appleLocale)
-                ? .downloaded : .notDownloaded
+        await refreshDownloadState(\.whisper) { await transcriber.modelsPresent([.whisper]) }
+        await refreshDownloadState(\.speakerID) { await transcriber.modelsPresent([.speakerID]) }
+        if case .available = appleAvailability {
+            await refreshDownloadState(\.apple) { await appleProvider.assetsInstalled(locale: appleLocale) }
         } else if !isDownloading(apple) {
             apple = .notDownloaded
         }
@@ -238,6 +233,22 @@ public final class SpeechEngineManager {
         }
     }
 
+    /// Sets a row to `.downloaded` / `.notDownloaded` from `isPresent`,
+    /// unless a download is in flight. Writes only if the row is unchanged
+    /// once `isPresent` returns: a download that started or finished during
+    /// the check keeps its state (otherwise the stale result would clear an
+    /// in-flight mark and let a second download start).
+    private func refreshDownloadState(
+        _ row: ReferenceWritableKeyPath<SpeechEngineManager, EngineDownloadState>,
+        isPresent: @MainActor () async -> Bool
+    ) async {
+        let before = self[keyPath: row]
+        guard !isDownloading(before) else { return }
+        let present = await isPresent()
+        guard self[keyPath: row] == before else { return }
+        self[keyPath: row] = present ? .downloaded : .notDownloaded
+    }
+
     private func isDownloading(_ state: EngineDownloadState) -> Bool {
         if case .downloading = state { return true }
         return false
@@ -250,11 +261,16 @@ public extension SpeechEngineManager {
     /// Download an engine. Saves selection immediately before the download starts.
     func download(_ engine: SpeechEngine) async {
         guard !isAnyDownloadInFlight else { return }
+        // Marked in flight before the first `await`, so the check above and
+        // this mark are one main-actor step: a download started while the
+        // selection is being saved is refused.
         switch engine {
         case .whisper:
             guard hasEnoughDiskForWhisper else { return }
+            whisper = .downloading(fraction: nil)
         case .apple:
             guard case .available = appleAvailability else { return }
+            apple = .downloading(fraction: nil)
         }
         await writeSelection(engine)
         switch engine {
@@ -323,9 +339,9 @@ public extension SpeechEngineManager {
         await writeSelection(target)
     }
 
-    /// Downloads Whisper models. Extracted from `download(_:)` for lint.
-    internal func downloadWhisperModels() async {
-        whisper = .downloading(fraction: nil)
+    /// Downloads Whisper models. Extracted from `download(_:)` for lint;
+    /// `download(_:)` has already marked it in flight.
+    private func downloadWhisperModels() async {
         do {
             try await transcriber.ensureModelsDownloaded([.whisper], status: nil)
             whisper = .downloaded
@@ -337,9 +353,9 @@ public extension SpeechEngineManager {
         await transcriber.shutdown()
     }
 
-    /// Installs Apple assets. Extracted from `download(_:)` for lint.
-    internal func downloadAppleAssets() async {
-        apple = .downloading(fraction: nil)
+    /// Installs Apple assets. Extracted from `download(_:)` for lint;
+    /// `download(_:)` has already marked it in flight.
+    private func downloadAppleAssets() async {
         do {
             try await appleProvider.installAssets(
                 locale: appleLocale

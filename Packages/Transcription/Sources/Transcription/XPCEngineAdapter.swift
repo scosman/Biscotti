@@ -123,20 +123,13 @@ final class XPCEngineAdapter: TranscriptionEngine, @unchecked Sendable {
         // Delete is a filesystem operation on the shared model cache.
         // No need to go through XPC — the client can remove files directly.
         // Unload via XPC first so the worker releases file handles.
+        // ModelCache.delete takes each component's cache lock, so this waits
+        // for any download of that component in progress in the worker.
         await unloadModels()
         let settings = MethodResolver.resolve(.current)
-        for component in components {
-            switch component {
-            case .whisper:
-                try ModelStorage.removeDirectory(
-                    ModelStorage.whisperModelDirectory(
-                        repo: settings.sttModelRepo,
-                        model: settings.sttModel
-                    )
-                )
-            case .speakerID:
-                try ModelStorage.removeDirectory(ModelStorage.speakerIDDirectory)
-            }
+        let modelCache = ModelCache.live()
+        for component in components.sorted(by: { $0.rawValue < $1.rawValue }) {
+            try await modelCache.delete(.forComponent(component, settings: settings))
         }
     }
 
@@ -177,14 +170,19 @@ final class XPCEngineAdapter: TranscriptionEngine, @unchecked Sendable {
 
     /// Map XPC-layer errors to `TranscriptionError`.
     ///
-    /// Only specific `NSCocoaErrorDomain` codes produced by NSXPCConnection are
-    /// treated as connection-level failures:
-    /// - 4097 (`NSXPCConnectionInterrupted`): the worker was interrupted (crash/jetsam).
-    /// - 4099 (`NSXPCConnectionInvalid`): the connection is no longer valid.
-    /// Other `NSCocoaErrorDomain` errors (e.g. decoding failures) fall through to
-    /// `transcriptionFailed` so they are not misreported as retriable interruptions.
+    /// 1. A `TranscriptionError` (in-process) or one wrapped by the worker via
+    ///    ``TranscriptionNSErrorBridge`` is returned as-is, detail string included.
+    /// 2. Only specific `NSCocoaErrorDomain` codes produced by NSXPCConnection are
+    ///    treated as connection-level failures:
+    ///    - 4097 (`NSXPCConnectionInterrupted`): the worker was interrupted (crash/jetsam).
+    ///    - 4099 (`NSXPCConnectionInvalid`): the connection is no longer valid.
+    /// 3. Anything else (e.g. decoding failures) falls through to
+    ///    `transcriptionFailed` so it is not misreported as a retriable interruption.
     private func mapError(_ error: Error) -> TranscriptionError {
         if let transcriptionError = error as? TranscriptionError {
+            return transcriptionError
+        }
+        if let transcriptionError = TranscriptionNSErrorBridge.transcriptionError(from: error) {
             return transcriptionError
         }
         let nsError = error as NSError

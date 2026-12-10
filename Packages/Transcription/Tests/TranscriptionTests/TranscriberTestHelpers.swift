@@ -18,6 +18,9 @@ actor StubTranscriptionEngine: TranscriptionEngine {
     var modelsPresentResult = true
     var lastConfig: TranscriptionConfig?
     var lastComponents: Set<ModelComponent>?
+    /// What `ensureModelsDownloaded` reports; empty for an update check that
+    /// downloads nothing.
+    var downloadStatusMessages = ["Downloading test model", "Models ready"]
 
     func ensureModelsDownloaded(
         components: Set<ModelComponent>,
@@ -26,8 +29,7 @@ actor StubTranscriptionEngine: TranscriptionEngine {
         ensureModelsCallCount += 1
         lastComponents = components
         if let error = ensureModelsError { throw error }
-        status("Downloading test model")
-        status("Models ready")
+        downloadStatusMessages.forEach(status)
     }
 
     func modelsPresent(components: Set<ModelComponent>) async -> Bool {
@@ -70,6 +72,14 @@ actor StubTranscriptionEngine: TranscriptionEngine {
 
     func setProcessAudioError(_ error: any Error) {
         processAudioError = error
+    }
+
+    func setEnsureModelsError(_ error: any Error) {
+        ensureModelsError = error
+    }
+
+    func setDownloadStatusMessages(_ messages: [String]) {
+        downloadStatusMessages = messages
     }
 
     func setStatus(_ status: ModelStatus) {

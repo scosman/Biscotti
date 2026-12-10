@@ -102,6 +102,10 @@ public actor Transcriber {
 
     /// Download models if not already cached.
     ///
+    /// The status stream shows `.downloading` only once the engine reports a
+    /// download (its first status message): the update check on complete
+    /// models is silent, and goes straight to `.ready`.
+    ///
     /// - Parameters:
     ///   - components: Which model components to download. Defaults to all.
     ///   - status: Optional callback receiving a human-readable status message.
@@ -112,24 +116,33 @@ public actor Transcriber {
         Self.log.info("client: ensureModelsDownloaded called")
         try checkInterrupted()
         let activeEngine = ensureConnected()
-        emitStatus(.downloading(progress: 0.0))
+        let downloadStarted = FirstReportRelay<String> { [weak self] _ in
+            await self?.emitDownloadingIfNeeded()
+        }
+        let reportStatus: @Sendable (String) -> Void = { message in
+            downloadStarted.report(message)
+            status?(message)
+        }
         // For the hosted backend, status arrives over the reverse XPC channel
         // rather than through the engine call, so route it via the connection.
         // For .inProcess this is a no-op (xpcConnection is nil) and the engine
         // calls the closure directly.
-        xpcConnection?.setStatusHandler(status)
+        xpcConnection?.setStatusHandler(reportStatus)
         defer { xpcConnection?.setStatusHandler(nil) }
         do {
             try await activeEngine.ensureModelsDownloaded(
                 components: components,
-                status: status ?? { _ in }
+                status: reportStatus
             )
+            await downloadStarted.finish()
             emitStatus(.ready)
         } catch is CancellationError {
+            await downloadStarted.finish()
             // Cancelled, not failed: callers tell the two apart.
             emitStatus(.needsDownload)
             throw CancellationError()
         } catch {
+            await downloadStarted.finish()
             let mapped = mapToTranscriptionError(error)
             emitStatus(.error(mapped))
             throw mapped
@@ -382,6 +395,13 @@ public actor Transcriber {
         for (_, continuation) in statusContinuations {
             continuation.yield(status)
         }
+    }
+
+    /// Shows `.downloading` once per download call (a call reports one
+    /// message per component).
+    private func emitDownloadingIfNeeded() {
+        if case .downloading = currentStatus { return }
+        emitStatus(.downloading(progress: 0.0))
     }
 
     private func removeContinuation(id: UUID) {

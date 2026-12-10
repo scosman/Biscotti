@@ -3,7 +3,8 @@ import SpeakerKit
 import WhisperKit
 
 /// Shared SpeakerKit configuration builder used by ``InProcessTranscriptionEngine``,
-/// ``SpeakerAnalyzer`` and the SDK download step (``SDKModelDownloader``).
+/// ``SpeakerAnalyzer``, ``ModelSource/speakerID`` and the SDK download step
+/// (``SDKModelDownloader``, for its download config).
 enum SpeakerKitConfigFactory {
     /// Build a SpeakerKit (Pyannote) configuration anchored at the shared cache.
     ///
@@ -41,14 +42,12 @@ enum SpeakerKitConfigFactory {
     }
 }
 
-/// Shared WhisperKit configuration builder used by ``InProcessTranscriptionEngine``
-/// and the SDK download step (``SDKModelDownloader``).
+/// Shared WhisperKit configuration builder used by ``InProcessTranscriptionEngine``.
+/// (The SDK download step, ``SDKModelDownloader``, calls `WhisperKit.download`
+/// directly, as `WhisperKit.init` does with `download: true` and no
+/// `modelFolder`, so it can pass a progress callback.)
 enum WhisperKitConfigFactory {
     /// Build a WhisperKit configuration anchored at the shared cache.
-    ///
-    /// With `download: true` and no `modelFolder`, `WhisperKit.init` goes
-    /// through `WhisperKit.download` (online listing + snapshot), not
-    /// `ModelDownloader.resolveRepo`.
     static func make(
         model: String,
         repo: String,

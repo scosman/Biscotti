@@ -9,8 +9,11 @@ public protocol TranscriptionEngine: Sendable {
     /// updates (see `ModelCache`). Run it before processing: the load path
     /// only reads models that are already on disk.
     ///
-    /// The `status` callback receives a human-readable message for each download
-    /// stage (e.g. "Downloading speech-to-text model"). There is no numeric
+    /// The `status` callback receives a human-readable message for each
+    /// component that really downloads (e.g. "Downloading speech-to-text
+    /// model"): at once for a missing or partial model, and for a complete one
+    /// only if its update check starts transferring files. An update check
+    /// that finds nothing new reports nothing. There is no numeric
     /// percentage: the underlying SDK only exposes file-count-weighted progress,
     /// which is misleading for a repo with one multi-GB file among small ones.
     ///

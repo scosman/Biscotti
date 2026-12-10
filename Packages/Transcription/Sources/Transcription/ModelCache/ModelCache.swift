@@ -42,8 +42,13 @@ import os.log
 /// Every download, repair and delete holds the component's cross-process
 /// lock (``ModelCacheFileLock``). Load paths never download: they build the
 /// SDK objects read-only from ``componentDirectory(_:)``.
+///
+/// A download is announced (``ensureDownloaded(_:onDownload:)``'s
+/// `onDownload`) only when one is expected or bytes are moving, so the
+/// update check that every transcription job runs on a complete model stays
+/// silent.
 struct ModelCache {
-    /// What ``ensureDownloaded(_:)`` did.
+    /// What ``ensureDownloaded(_:onDownload:)`` did.
     enum Outcome: Equatable {
         /// Complete before the call (per manifest, or a listing check that
         /// adopted the files by writing one) and the model files on disk are
@@ -125,41 +130,83 @@ struct ModelCache {
     /// Holds the component's cross-process lock throughout, so another
     /// process cannot delete files this call is downloading (or the reverse).
     ///
+    /// - Parameter onDownload: Called when this call downloads: before any
+    ///   network work when the source is known offline to be missing files
+    ///   (fresh install, partial download), before the SDK download when a
+    ///   listing shows files missing or the state is unknown, and otherwise
+    ///   (a complete source's update check, or a filled install while repair
+    ///   is off) only once the SDK starts
+    ///   transferring bytes. Never called for a complete source whose update
+    ///   check transfers nothing. May be called more than once, from any thread.
     /// - Throws: `CancellationError` if cancelled; ``ModelCacheError/lockUnavailable(_:)``;
     ///   the SDK's download error (never when the source was already
     ///   complete); or ``TranscriptionError/downloadFailed(_:)`` if files are
     ///   still missing after the download (tripping the breaker only when a
     ///   second listing confirms them) or a folder cannot be deleted.
     @discardableResult
-    func ensureDownloaded(_ source: ModelSource) async throws -> Outcome {
+    func ensureDownloaded(
+        _ source: ModelSource,
+        onDownload: @escaping @Sendable () -> Void = {}
+    ) async throws -> Outcome {
         let lock = try await takeLock(for: source.component)
         defer { lock.release() }
 
         let manifest = records.manifest(for: source)
         if let manifest, missing(manifest.files, of: source).isEmpty {
-            return try await refresh(source, from: manifest)
+            return try await refresh(source, from: manifest, onDownload: onDownload)
+        }
+        // A manifest naming a missing file, or empty folders: a download is
+        // certain. Filled folders without a manifest may be complete; the
+        // listing below decides (with repair off, only an SDK transfer announces).
+        if manifest != nil || !hasFilledFolders(source) {
+            onDownload()
         }
         if records.isBreakerTripped(for: source.component, sdkVersion: sdkVersion) {
             Self.log.notice("\(source.label, privacy: .public): repair is off after an earlier verification mismatch; using the SDK download as-is")
-            try await downloader.download(source)
+            try await runSDKDownload(source, onDownload: onDownload)
             return .deferredToSDK
         }
         guard let expected = try await expectedFiles(of: source) else {
-            try await downloader.download(source)
+            onDownload()
+            try await runSDKDownload(source, onDownload: onDownload)
             return try verifyWithoutListing(source, manifest: manifest)
         }
 
         let missingBefore = missing(expected, of: source)
         guard !missingBefore.isEmpty else {
-            return try await refresh(source, from: writeManifest(expected, for: source))
+            return try await refresh(source, from: writeManifest(expected, for: source), onDownload: onDownload)
         }
         Self.log.notice("\(source.label, privacy: .public): \(missingBefore.count) file(s) missing; repairing (\(Self.summary(of: missingBefore), privacy: .public))")
+        onDownload()
         if source.sdkSkipsNonEmptyFolders {
             try removeFolders(holding: missingBefore, of: source)
         }
-        try await downloader.download(source)
+        try await runSDKDownload(source, onDownload: onDownload)
         try await verifyDownload(of: source, expected: expected)
         return .downloaded
+    }
+
+    /// Runs the SDK download, calling `onDownload` once the SDK reports
+    /// bytes moving (see ``showsTransfer(_:)``).
+    private func runSDKDownload(_ source: ModelSource, onDownload: @escaping @Sendable () -> Void) async throws {
+        try await downloader.download(source) { progress in
+            if Self.showsTransfer(progress) {
+                onDownload()
+            }
+        }
+    }
+
+    /// Whether a Hub snapshot `Progress` report means bytes are moving.
+    ///
+    /// The SDK's snapshot (`HubApi.snapshot`, v1.1.1) reports progress only
+    /// while a file transfers: a file already up to date returns before any
+    /// report. It sets a file's share complete when that file is done, and
+    /// the per-file throughput (`.throughputKey`) only while one transfers.
+    /// It also reports once at the very end, every file complete, whether or
+    /// not anything transferred; that report alone is not a transfer.
+    static func showsTransfer(_ progress: Progress) -> Bool {
+        progress.userInfo[.throughputKey] != nil
+            || progress.completedUnitCount < progress.totalUnitCount
     }
 
     /// Runs the SDK download for a source that is complete per `manifest`, so
@@ -171,9 +218,16 @@ struct ModelCache {
     /// logged and the local copy kept. After a successful WhisperKit download,
     /// the manifest is rewritten if the listing changed and every listed file
     /// is on disk. SpeakerKit skips that listing (see the comment below).
-    private func refresh(_ source: ModelSource, from manifest: ModelManifest) async throws -> Outcome {
+    ///
+    /// Silent unless the SDK transfers bytes (an upstream update): then
+    /// `onDownload` is called as the transfer starts.
+    private func refresh(
+        _ source: ModelSource,
+        from manifest: ModelManifest,
+        onDownload: @escaping @Sendable () -> Void
+    ) async throws -> Outcome {
         do {
-            try await downloader.download(source)
+            try await runSDKDownload(source, onDownload: onDownload)
         } catch {
             try Self.rethrowIfCancelled(error)
             Self.log.info("\(source.label, privacy: .public): update check failed (\(error.localizedDescription, privacy: .public)); keeping the complete local copy")
@@ -469,7 +523,7 @@ extension ModelCache {
 }
 
 extension ModelCache {
-    /// An error from ``ensureDownloaded(_:)`` as download callers report it.
+    /// An error from ``ensureDownloaded(_:onDownload:)`` as download callers report it.
     enum DownloadFailure: Equatable {
         /// The call was cancelled: report `CancellationError`, not a failure.
         case cancelled

@@ -131,12 +131,13 @@ struct StatusMachineTests {
         #expect(await machine.current == .needsDownload)
     }
 
-    @Test("Cannot skip from needsDownload to loading")
-    func cannotSkipToLoading() async {
+    @Test("Models already on disk load straight from needsDownload")
+    func loadFromNeedsDownload() async {
         let machine = ModelStatusMachine()
 
-        #expect(await machine.transition(to: .loading) == false)
-        #expect(await machine.current == .needsDownload)
+        #expect(await machine.transition(to: .loading) == true)
+        #expect(await machine.transition(to: .ready) == true)
+        #expect(await machine.current == .ready)
     }
 
     @Test("Cannot skip from needsDownload to ready")
@@ -194,6 +195,28 @@ struct StatusMachineTests {
         let machine = ModelStatusMachine(initial: .running)
 
         #expect(await machine.transition(to: .loading) == false)
+    }
+
+    // MARK: - endDownload
+
+    @Test("endDownload returns a download to the status before it")
+    func endDownloadRestores() async {
+        let machine = ModelStatusMachine()
+        await machine.transition(to: .downloading(progress: 0.0))
+
+        #expect(await machine.endDownload(returningTo: .needsDownload) == true)
+        #expect(await machine.current == .needsDownload)
+    }
+
+    @Test("endDownload leaves any status other than downloading alone")
+    func endDownloadLeavesOtherStatuses() async {
+        let error = TranscriptionError.downloadFailed("test")
+        for status: ModelStatus in [.needsDownload, .loading, .ready, .running, .error(error)] {
+            let machine = ModelStatusMachine(initial: status)
+
+            #expect(await machine.endDownload(returningTo: .needsDownload) == false)
+            #expect(await machine.current == status)
+        }
     }
 
     // MARK: - forceSet

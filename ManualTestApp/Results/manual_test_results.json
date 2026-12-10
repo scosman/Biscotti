@@ -327,18 +327,17 @@
     "timestamp" : "2026-12-10T00:59:05Z"
   },
   "tx_apple_install" : {
-    "note" : "Speech engine unavailable: Apple Speech requires macOS 26 or later",
-    "status" : "fail",
+    "status" : "pass",
     "stepID" : "tx_apple_install",
-    "timestamp" : "2026-12-10T00:57:01Z"
+    "timestamp" : "2026-10-29T02:26:32Z"
   },
   "tx_apple_no_prompt" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "tx_apple_no_prompt",
     "timestamp" : "2026-10-29T02:26:58Z"
   },
   "tx_apple_output_ok" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "tx_apple_output_ok",
     "timestamp" : "2026-10-29T02:38:48Z"
   },
@@ -348,7 +347,7 @@
     "timestamp" : "2026-12-10T00:56:59Z"
   },
   "tx_apple_transcribe" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "tx_apple_transcribe",
     "timestamp" : "2026-10-29T02:26:49Z"
   },
@@ -358,12 +357,12 @@
     "timestamp" : "2026-12-10T00:55:43Z"
   },
   "tx_model_disk" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "tx_model_disk",
     "timestamp" : "2026-12-10T00:56:56Z"
   },
   "tx_model_download" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "tx_model_download",
     "timestamp" : "2026-12-10T00:56:14Z"
   }

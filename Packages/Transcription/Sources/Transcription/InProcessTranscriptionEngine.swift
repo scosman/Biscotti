@@ -95,19 +95,24 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
         try Task.checkCancellation()
         Self.log.debug("ensureModelsDownloaded: begin, components=\(components.map(\.rawValue))")
         try await checkDiskSpace(components: components)
-        await statusMachine.transition(to: .downloading(progress: 0.0))
 
-        // No numeric progress: the SDK's only progress signal is file-count
-        // weighted (one ~3 GB file counts the same as a tiny config), which is
-        // misleading, so we report a status message per stage instead.
-        if components.contains(.whisper) {
-            status("Downloading speech-to-text model")
-            try await ensureComponentDownloaded(.whisper)
+        // Announced only when a component really downloads (see
+        // ``ModelCache/ensureDownloaded(_:onDownload:)``): the update check on
+        // complete models, run before every job, stays silent and leaves the
+        // status alone. No numeric progress: the SDK's only progress signal is
+        // file-count weighted (one ~3 GB file counts the same as a tiny
+        // config), which is misleading, so we report a status message per
+        // component instead.
+        let statusBefore = await statusMachine.current
+        let downloadStarted = FirstReportRelay<ModelComponent> { [statusMachine] component in
+            await statusMachine.transition(to: .downloading(progress: 0.0))
+            status(Self.downloadMessage(for: component))
         }
-        if components.contains(.speakerID) {
-            status("Downloading speaker ID model")
-            try await ensureComponentDownloaded(.speakerID)
+        for component in [ModelComponent.whisper, .speakerID] where components.contains(component) {
+            try await ensureComponentDownloaded(component, downloadStarted: downloadStarted)
         }
+        await downloadStarted.finish()
+        await statusMachine.endDownload(returningTo: statusBefore)
         Self.log.debug("ensureModelsDownloaded: complete")
     }
 
@@ -455,15 +460,28 @@ private extension InProcessTranscriptionEngine {
         }
     }
 
+    /// The status message for a download of `component`.
+    static func downloadMessage(for component: ModelComponent) -> String {
+        switch component {
+        case .whisper: "Downloading speech-to-text model"
+        case .speakerID: "Downloading speaker ID model"
+        }
+    }
+
     /// Brings `component` up to date through the model cache: downloads it if
     /// missing, repairs a partial download, and lets the SDK fetch updates
-    /// (see ``ModelCache``). Always runs the SDK step. Runs with
-    /// ``modelWork`` held.
+    /// (see ``ModelCache``). Always runs the SDK step, and reports
+    /// `component` to `downloadStarted` only when it really downloads. Runs
+    /// with ``modelWork`` held.
     ///
     /// Rethrows cancellation as `CancellationError` (status back to
     /// `needsDownload`); reports any other failure as a ``TranscriptionError``
-    /// (see ``ModelCache/DownloadFailure``).
-    func ensureComponentDownloaded(_ component: ModelComponent) async throws {
+    /// (see ``ModelCache/DownloadFailure``). Finishes `downloadStarted`
+    /// before setting either, so a late announcement cannot overwrite it.
+    func ensureComponentDownloaded(
+        _ component: ModelComponent,
+        downloadStarted: FirstReportRelay<ModelComponent>
+    ) async throws {
         let modelSource = source(for: component)
         do {
             // Only a verified change marks the model stale. `.deferredToSDK`
@@ -471,11 +489,15 @@ private extension InProcessTranscriptionEngine {
             // in place is safe: WhisperKit re-reads its model files on every
             // load (`loadModels()`), and a loaded SpeakerKit keeps working from
             // memory until it is unloaded.
-            if try await modelCache.ensureDownloaded(modelSource).replacedFiles {
+            let outcome = try await modelCache.ensureDownloaded(modelSource) {
+                downloadStarted.report(component)
+            }
+            if outcome.replacedFiles {
                 // Reload on next use; a running job keeps its instance.
                 staleComponents.insert(component)
             }
         } catch {
+            await downloadStarted.finish()
             let failure = ModelCache.DownloadFailure(error, source: modelSource)
             switch failure {
             case .cancelled:

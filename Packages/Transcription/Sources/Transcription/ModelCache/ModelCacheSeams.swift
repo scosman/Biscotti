@@ -14,10 +14,12 @@ protocol ModelFileListing: Sendable {
 /// Runs the SDK's own download for a model source.
 ///
 /// The testable seam for the network download in ``ModelCache``. Production
-/// creates the SDK object with `download: true` (``SDKModelDownloader``);
-/// tests write files instead.
+/// runs the SDK's download entry points (``SDKModelDownloader``); tests write
+/// files instead.
 protocol ModelSourceDownloading: Sendable {
-    func download(_ source: ModelSource) async throws
+    /// Downloads `source`, passing on the SDK's Hub `Progress` reports as
+    /// they come (see ``ModelCache/showsTransfer(_:)`` for what they mean).
+    func download(_ source: ModelSource, progress: @escaping @Sendable (Progress) -> Void) async throws
 }
 
 /// Lists repo files with the SDK's public `ModelDownloader.fetchFilenames`,
@@ -35,27 +37,36 @@ struct HubModelFileLister: ModelFileListing {
     }
 }
 
-/// Downloads through the SDK exactly as a `download: true` init does, then
-/// drops the instance: loading is the load path's job.
+/// Downloads through the same SDK calls a `download: true` init makes, adding
+/// the progress callback the inits do not pass, and loads nothing: loading
+/// is the load path's job.
 struct SDKModelDownloader: ModelSourceDownloading {
     let downloadBase: URL
 
-    func download(_ source: ModelSource) async throws {
+    func download(_ source: ModelSource, progress: @escaping @Sendable (Progress) -> Void) async throws {
         switch source.kind {
         case let .whisper(model):
-            _ = try await WhisperKit(WhisperKitConfigFactory.make(
-                model: model,
-                repo: source.repo,
-                load: false,
-                download: true,
-                downloadBase: downloadBase
-            ))
+            // What `WhisperKit.init` runs for a named model with `download: true`
+            // and no `modelFolder` (`setupModels`): an online listing + snapshot.
+            _ = try await WhisperKit.download(
+                variant: model,
+                downloadBase: downloadBase,
+                from: source.repo,
+                progressCallback: progress
+            )
         case .speakerID:
-            _ = try await SpeakerKit(SpeakerKitConfigFactory.make(
+            // What `SpeakerKit.init` runs with `download: true`
+            // (`PyannoteModelLoader.resolveModels`): `resolveRepo` over the
+            // same patterns, repo and revision.
+            let config = SpeakerKitConfigFactory.make(
+                download: true, load: false, downloadBase: downloadBase
+            ).modelDownloadConfig
+            _ = try await ModelDownloader(config: config).resolveRepo(
+                patterns: source.patterns,
+                downloadBase: downloadBase,
                 download: true,
-                load: false,
-                downloadBase: downloadBase
-            ))
+                progressCallback: progress
+            )
         }
     }
 }

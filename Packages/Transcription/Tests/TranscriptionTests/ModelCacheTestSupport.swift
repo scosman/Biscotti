@@ -140,10 +140,19 @@ actor FakeFileLister: ModelFileListing {
 
 /// Stands in for the SDK download: writes a repo's files into the cache,
 /// following a queue of per-call behaviours (default: write every file).
+///
+/// Like the SDK's snapshot, every download that does not throw ends with a
+/// progress report showing every file complete, whether or not anything
+/// transferred. Only the transfer behaviours report a transfer.
 actor FakeSourceDownloader: ModelSourceDownloading {
     enum Behavior {
-        /// Writes every file of the source's repo.
+        /// Writes every file of the source's repo; reports no transfer.
         case writeAll
+        /// Reports a file part-way through transferring, then writes every file.
+        case transfer
+        /// Reports a file part-way through transferring, then waits for
+        /// ``releaseBlockedDownload()`` (cancellable), then writes every file.
+        case transferThenBlock
         /// Writes every file except these (an SDK that accepts a partial cache).
         case writeAllExcept([String])
         /// Throws without writing anything.
@@ -179,12 +188,19 @@ actor FakeSourceDownloader: ModelSourceDownloading {
         filesByRepo[repo] = files
     }
 
-    func download(_ source: ModelSource) async throws {
+    func download(_ source: ModelSource, progress: @escaping @Sendable (Progress) -> Void) async throws {
         downloadedSources.append(source)
         let files = filesByRepo[source.repo] ?? []
         let behavior: Behavior = behaviors.isEmpty ? .writeAll : behaviors.removeFirst()
         switch behavior {
         case .writeAll:
+            try write(files, in: source)
+        case .transfer:
+            progress(.hubSnapshot(fileCount: files.count, completedFiles: 0, currentFilePercent: 40))
+            try write(files, in: source)
+        case .transferThenBlock:
+            progress(.hubSnapshot(fileCount: files.count, completedFiles: 0, currentFilePercent: 40))
+            try await block()
             try write(files, in: source)
         case let .writeAllExcept(skipped):
             try write(files.filter { !skipped.contains($0) }, in: source)
@@ -192,11 +208,16 @@ actor FakeSourceDownloader: ModelSourceDownloading {
             throw error
         case let .writeThenBlock(first):
             try write(first, in: source)
-            blockedDownloadStarted = true
-            while !isReleased {
-                try await Task.sleep(for: .milliseconds(5))
-            }
+            try await block()
             try write(files, in: source)
+        }
+        progress(.hubSnapshot(fileCount: files.count, completedFiles: files.count))
+    }
+
+    private func block() async throws {
+        blockedDownloadStarted = true
+        while !isReleased {
+            try await Task.sleep(for: .milliseconds(5))
         }
     }
 
@@ -207,6 +228,35 @@ actor FakeSourceDownloader: ModelSourceDownloading {
         for file in files {
             try writeFile(at: repo.appendingPathComponent(file))
         }
+    }
+}
+
+// MARK: - Progress
+
+extension Progress {
+    /// A `Progress` shaped like the SDK's Hub snapshot report: one unit per
+    /// file, each file a child counting to 100, the first `completedFiles`
+    /// done and the next at `currentFilePercent` if given. `throughput`
+    /// (bytes/s) is set as the SDK sets it while a file transfers.
+    static func hubSnapshot(
+        fileCount: Int,
+        completedFiles: Int,
+        currentFilePercent: Int64? = nil,
+        throughput: Double? = nil
+    ) -> Progress {
+        let snapshot = Progress(totalUnitCount: Int64(fileCount))
+        for index in 0 ..< fileCount {
+            let file = Progress(totalUnitCount: 100, parent: snapshot, pendingUnitCount: 1)
+            if index < completedFiles {
+                file.completedUnitCount = 100
+            } else if index == completedFiles, let currentFilePercent {
+                file.completedUnitCount = currentFilePercent
+            }
+        }
+        if let throughput {
+            snapshot.setUserInfoObject(throughput, forKey: .throughputKey)
+        }
+        return snapshot
     }
 }
 

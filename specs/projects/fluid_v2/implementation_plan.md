@@ -48,7 +48,7 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
   - Interim `results/parakeet.md` with full Cohere results and judged head-to-head. Nemotron did not clearly win (WER 10.54% vs Whisper 10.35%, worst speaker agreement and word timing); no spec amendment.
 
 ### Stage 4: Lock
-- [ ] **Phase 6: Results and two-model lock.**
+- [x] **Phase 6: Results and two-model lock.**
   - Re-pin FluidAudio to upstream `FluidInference/FluidAudio` revision `21da845be254c736aa7f02e68e0b5e129f8deb6f` (done, commit `76938e4`; a `// TODO` remains to re-pin to a tagged release when one ships).
   - Write `results/overview.md` with the pass/fail table (`sttlab_fluid.md` §8).
   - **User decision (2026-12-09): lock both models.** Cohere Transcribe 2.0 Nano (`cohere-nano-v1`) and Parakeet TDT Ultra with `melChunkContext` on (`parakeet-ultra-v2`). Both are user-selectable.

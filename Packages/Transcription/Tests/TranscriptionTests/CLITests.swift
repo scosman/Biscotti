@@ -160,17 +160,17 @@ struct VocabParsingTests {
 
 @Suite("CLI Fluid engine support")
 struct CLIFluidTests {
-    @Test("--engine fluid (backward compat) builds cohere config")
-    func fluidEngineMapsToCohere() throws {
+    @Test("--engine fluid is rejected (alias removed in Phase 6)")
+    func fluidEngineRejects() throws {
         let cli = try TranscribeCLI.parse([
             "--mic", "/mic.wav",
             "--engine", "fluid"
         ])
-        #expect(cli.engine == "fluid")
         let writer = CapturingOutputWriter()
-        let config = try cli.buildConfig(writer: writer)
-        #expect(config.engine == .cohere)
-        #expect(config.method == .cohereNanoV1)
+        #expect(throws: (any Error).self) {
+            _ = try cli.buildConfig(writer: writer)
+        }
+        #expect(writer.stderrText.contains("unknown engine"))
     }
 
     @Test("--engine cohere builds cohere config")

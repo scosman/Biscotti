@@ -116,8 +116,7 @@ struct TranscribeCLI: AsyncParsableCommand {
                 throw ExitCode.failure
             }
             return .apple(locale: loc)
-        case "fluid", "cohere":
-            // "fluid" accepted for backward compatibility with STTLab scripts.
+        case "cohere":
             return try buildFluidConfig(defaultMethod: .cohereNanoV1, writer: writer)
         case "parakeet":
             return try buildFluidConfig(defaultMethod: .parakeetUltraV2, writer: writer)

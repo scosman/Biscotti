@@ -267,7 +267,9 @@ Returns `CoherePipeline.LoadedModels` whose `.alignment` is non-nil when the v3 
 
 **Chunking.** `CohereChunker` from the original design is not needed as a separate type: FluidAudio's `transcribeLong` with `.pauseAligned()` handles pause-aligned chunking internally (using `pauseAlignedChunks` with energy-based cut placement).
 
-**Loop guard.** `CohereLoopGuard` runs post-transcription in `FluidSTT.transcribe` (not per-chunk as originally designed). It checks the full word list for runs of >= 8 words repeated >= 3 times. The re-decode-on-loop strategy (splitting and re-trying halves) is deferred to Phase 5b after observing loop patterns on hardware. Currently the loop is logged but the transcript is still returned.
+**Loop guard and re-decode.** `CohereLoopGuard` runs post-transcription in `FluidSTT.transcribe` (not per-chunk as originally designed). It checks the full word list for runs of >= 8 words repeated >= 3 times. When a loop is detected, `CohereRetryHelpers.retryLoop` splits the audio at the loop's midpoint and re-decodes both halves with fresh adapters (reusing the main `loadAndDecode` path for cancellation safety and logging). If the combined result has no loop, it replaces the original; otherwise the original is kept.
+
+**Capped-window re-decode.** When `cappedWindows > 0`, `CohereRetryHelpers.retryCappedWindows` splits the audio at the midpoint and re-decodes both halves. FluidAudio's `cappedWindows` is a plain count — it exposes no window boundary positions or sample ranges — so the only option is a whole-file bisect at `samples.count / 2`. This costs a full second decode of the entire file, but capped windows are rare (observed on < 5 % of Cohere runs in Phase 5 hardware testing). The combined result is accepted only if it has no loop and at least as many words as the original (or strictly more words when the original had no loop either).
 
 **Model files.** The Cohere 2.0 Nano repo (`FluidInference/cohere-transcribe-2.0-nano-coreml/q8`) ships:
 - `cohere_encoder_v3.mlmodelc` (INT8, with alignment outputs)

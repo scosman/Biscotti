@@ -96,4 +96,15 @@ struct FluidModelCatalogTests {
         #expect(model?.encoderPrecision == nil)
         #expect(model?.melChunkContext == nil)
     }
+
+    @Test("catalog contains exactly two locked models")
+    func catalogCountIsTwo() {
+        #expect(FluidModelCatalog.all.count == 2)
+    }
+
+    @Test("deleted method ids return nil")
+    func deletedIdsReturnNil() {
+        #expect(FluidModelCatalog.model(forMethodID: "parakeet-ultra-v1") == nil)
+        #expect(FluidModelCatalog.model(forMethodID: "parakeet-v3-v1") == nil)
+    }
 }

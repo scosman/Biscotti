@@ -37,7 +37,7 @@ Same row anatomy as the other two (Apple UI design §2.1): badge, name line + se
 
 | Element | Content |
 |---|---|
-| Badge | "Recommended" when it is the recommended engine (functional spec §7.5) |
+| Badge | "Recommended" when it is the recommended engine (functional spec §8.6) |
 | Name | `{Name}` |
 | Traits (left→right, top→bottom) | ✓ "Most accurate"* · ✓ "{N}× faster" · ✓ "{LangCount} languages, auto-detection" + help tag (§2.7) · – "No custom vocabulary" (✓ "Custom vocabulary" once boosting ships, functional spec §6.2) |
 | Technical line | "{Tech} · {Size}" |
@@ -166,7 +166,26 @@ Re-transcribe ▸ │ Parakeet (current transcription)
 - {Name} item text follows the existing rules: "{Name}", "{Name} (current transcription)", "{Name} (not downloaded)", "{Name} (downloading…)", "{Name} (download failed)".
 - **This reorders Apple and Whisper** (today: Apple, then Whisper) to match the sheet.
 
-## 6. States Checklist (for tests)
+## 7. Rough Notes (2026-12-09) — Not a Design
+
+These notes record the user's rough pitch after the Phase 5 results. **The existing UI design (§§1–6) wins over these notes wherever they conflict.** Run the final UI design by the user before building (Phase 10).
+
+### 7.1 Model-choice sheet pitches (four rows)
+
+- **Cohere Nano:** recommended for 16 GB+ Macs. Pitched as the most accurate model, fast (about 60x real time), no custom vocabulary, {N} languages, {N} MB download.
+- **Parakeet Ultra:** recommended for Macs with less than 16 GB RAM. Pitched as very accurate, extremely fast (about 250x real time), {N} languages, custom vocabulary, {N} MB download.
+- **Apple Speech:** never recommended. Pitched as mid accuracy, fast (about 60x real time, unconfirmed), zero download, one language at a time, no custom vocabulary.
+- **Whisper:** never recommended (the "long-tail language" pick). Pitched as mid accuracy, slow (about 14x real time), 99 languages, custom vocabulary.
+
+Measured context (for reference only, not for display): Cohere about 70--75x with word timestamps after the FluidAudio strided-copy fix; Ultra about 268x; Whisper about 15x.
+
+### 7.2 Sidebar upgrade prompt
+
+For every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (the final copy is designed with the user in Phase 10). The prompt opens Settings and the model-choice sheet. The app needs a persisted "engine chosen by user" flag to distinguish intentional Whisper selection from the default or the existing-user pin. A Whisper user with custom vocabulary can still upgrade to Parakeet Ultra (which supports vocabulary). See `functional_spec.md` §8.6 item 4.
+
+---
+
+## 8. States Checklist (for tests)
 
 - **Sheet {Name} row:** {not downloaded, downloading(fraction/nil), preparing, failed, ready} × {target, not target} × {recommended, not} × {boosting shipped, not}, plus insufficient disk.
 - **Whisper row:** new traits ("Slowest", `{Whisper strength}`).

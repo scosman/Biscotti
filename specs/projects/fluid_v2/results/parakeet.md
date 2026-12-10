@@ -1,5 +1,7 @@
 # Interim Results: All Candidates vs MAI-Transcribe 2.5
 
+**Decision (2026-12-09): both models locked.** Cohere Transcribe 2.0 Nano and Parakeet TDT Ultra (with `melChunkContext` on), both user-selectable. Cohere recommended for 16 GB+ Macs; Ultra recommended for less than 16 GB. See `functional_spec.md` §8.6.
+
 Phase 5 interim write-up. Run date: 2026-12-09. The model lock is Phase 6 (the user's decision).
 
 ## Setup

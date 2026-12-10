@@ -98,12 +98,12 @@ Each word reaching SpeakerKit must have:
 
 ## 6. Custom Vocabulary
 
-**Built only after the lock, and only if it's worth it** (user decision). The test pass criteria don't depend on custom vocabulary. If Cohere wins, boosting would be wasted work, so it isn't built until the model is known.
+**Built after the lock, for Parakeet Ultra** (user decision 2026-12-09; supersedes "only if it's worth it"). Both models are locked (§8.6). Ultra supports vocabulary boosting; Cohere does not. Vocabulary boosting for Ultra is planned work, gated by the STTLab A/B (§6.2). The test pass criteria still do not depend on custom vocabulary.
 
 ### 6.1 Before boosting is built (and permanently if it is never built)
 The Fluid engine has **no custom vocabulary**. It follows Apple's rules: the job sends no vocabulary and records an empty `vocabularyUsed`, the toggle shows off while the Fluid model is the target, and the same alerts apply (§7.4).
 
-### 6.2 Optional boosting stage (only if the locked model is in the Parakeet family)
+### 6.2 Boosting stage (Parakeet Ultra is locked; no longer optional)
 - The engine runs FluidAudio vocabulary boosting after decoding. It updates word text in place and keeps the word timings. The Fluid engine then becomes a **vocabulary-capable** engine, like Whisper. The job sends the effective vocabulary.
 - **Download:** the boosting model (Parakeet CTC 110M, about 98 MB) is **always** downloaded with the Fluid component, so there's one row, one download and one size caption.
 - FluidAudio ignores terms shorter than 3 characters. Biscotti keeps sending them, and Whisper still uses them. This difference is documented, not worked around.
@@ -137,8 +137,8 @@ The Apple rules (`../apple_speech_engine/functional_spec.md` §7) generalize fro
 - While the Fluid engine has no vocabulary support (§6.1), it behaves exactly like Apple in all of the above. If the boosting stage ships (§6.2), it behaves like Whisper.
 
 ### 7.5 Default engine
-- **The test decides.** If the locked model meets the pass criteria (§8.4) and beats Whisper overall, **Recommended becomes the Fluid model on every macOS version**. Otherwise Recommended stays Whisper and the Fluid model is opt-in.
-- **New users only** (user decision, as in the Apple project). When Recommended changes to Fluid, existing installs that finished onboarding with an empty selection are pinned to `whisper` once at launch, so their transcripts don't change engine, and they aren't forced into a large download at their next meeting. This is the Apple project's §4.4 migration, brought back for this case. New users get the Fluid model by default.
+- ~~**The test decides.** If the locked model meets the pass criteria (§8.4) and beats Whisper overall, **Recommended becomes the Fluid model on every macOS version**.~~ **Superseded** by §8.6 (2026-12-09): recommendation by RAM, with two locked models. Whisper is never recommended for new users. See §8.6 for the full policy.
+- **New users only** (user decision, as in the Apple project). When Recommended changes to Fluid, existing installs that finished onboarding with an empty selection are pinned to `whisper` once at launch, so their transcripts don't change engine, and they aren't forced into a large download at their next meeting. This is the Apple project's §4.4 migration, brought back for this case. New users get the recommended Fluid model by default. This also supersedes the `apple_speech_engine` functional spec §13 decision (Whisper default for new users on every macOS version).
 - Users with an explicit selection keep it.
 
 ## 8. Test Phase (locks the model)
@@ -174,17 +174,34 @@ Speed and memory are reported with no hard bar.
 - **The lock waits for Cohere** (user decision): the Parakeet runs and the Nemotron probe go first. Cohere Nano is run as soon as FluidAudio ships Cohere word timings, and the lock happens after that. Integration (§7) starts after the lock.
 - If no candidate passes, the project stops after the test. The engine code stays unshipped, and we record why.
 
+### 8.6 Decisions after Phase 5 results (2026-12-09)
+
+Phase 5 results are in `results/parakeet.md`. All candidates passed the §8.4 criteria. The user locked **both** leading models:
+
+1. **Two-model lock.** Cohere Transcribe 2.0 Nano (`cohere-nano-v1`) and Parakeet TDT Ultra with `melChunkContext` on (needs a new method id; the Phase 5 run used `parakeet-ultra-v1+mcc-on`, but the mcc-on setting is different from the original `parakeet-ultra-v1`). Both are user-selectable. This changes the "one locked model" rule in §2, §3 (scope), §7.1 (one row), and D1. Parakeet v3 and Nemotron are not locked; their leftovers are deleted (D9 updated). **Open design question (Phase 6):** how two Fluid models fit the engine model — one `.fluid` engine with two selectable models, or two engine entries — and what that means for `fluidCurrent`, `SpeechEngineManager`, the existing-user pin and the Speech to Text Model sheet (now four rows: Cohere, Parakeet Ultra, Apple Speech, Whisper). The coding agent proposes; the user decides.
+
+2. **Recommendation policy (replaces §7.5 and the "test decides" rule).**
+   - **Cohere Nano:** recommended for Macs with 16 GB RAM or more.
+   - **Parakeet Ultra:** recommended for Macs with less than 16 GB RAM.
+   - **Apple Speech:** never recommended.
+   - **Whisper:** never recommended. It becomes the "long-tail language" choice.
+   This supersedes §7.5's single-default model and the `apple_speech_engine` functional spec §13 (Whisper default for new users on every macOS version). New users get the RAM-appropriate Fluid model.
+
+3. **Vocabulary boosting is planned work.** Because Ultra is locked, the Phase 8 boosting stage is no longer optional. The STTLab A/B gate stays: if boosting makes transcripts worse, it is not enabled and Ultra runs without vocabulary. See §6.
+
+4. **Upgrade UX for existing Whisper users (Phase 7 decision).** The sidebar shows an upgrade prompt to every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (UI design reviewed with the user in Phase 10). The prompt opens Settings and the model-choice sheet. **Implementation need:** the app must distinguish "user explicitly chose Whisper" from "Whisper was set by the existing-user pin or is the boot default." A persisted "engine chosen by user" flag is needed; existing users without it count as "by default." A Whisper user with custom vocabulary can still upgrade to Ultra, which supports vocabulary.
+
 ## 9. Delivery Stages (for the implementation plan)
 
 1. **Production engine, no vocabulary:** the Parakeet TDT adapter (Ultra and v3), shared glue, language labelling, downloads, the CLI flag, and unit and AI tests.
 2. **Test harness and Parakeet runs:** `sttlab fluid`, the Nemotron probe and the report changes. Run the Parakeet candidates on hardware.
 3. **Cohere adapter and run:** *blocked until FluidAudio exports Cohere word timings (#1237; open PR #1240 started 2026-12-08).* Cohere adapter, loop guard, pause-aligned chunking; then run it in STTLab.
-4. **Lock:** results write-up and model decision. Non-locked adapters from another family are deleted; same-family variants stay.
-5. **Optional: vocabulary boosting** (§6.2). Only if the locked model is in the Parakeet family. Includes its STTLab A/B gate.
+4. **Lock:** results write-up and model decision. ~~Non-locked adapters from another family are deleted; same-family variants stay.~~ **Superseded (2026-12-09):** both families locked; delete v3 and Nemotron only (§8.6).
+5. ~~**Optional: vocabulary boosting** (§6.2). Only if the locked model is in the Parakeet family.~~ **Superseded (2026-12-09):** vocabulary boosting for Parakeet Ultra is planned work, not optional (§8.6). Includes its STTLab A/B gate.
 6. **UI integration:** sheet row, onboarding, Settings, Re-transcribe, three-engine vocabulary rules, default decision and the existing-user pin.
 7. **Docs and final manual-test pass.**
 
-Stages 1–2 don't depend on Cohere. Stage 3 waits for an external release, so the plan has a pause there. Stage 5 is skipped if the lock picks Cohere, or if the user decides it isn't worth it.
+Stages 1–2 don't depend on Cohere. Stage 3 waits for an external release, so the plan has a pause there.
 
 ## 10. Testing
 
@@ -196,15 +213,15 @@ Stages 1–2 don't depend on Cohere. Stage 3 waits for an external release, so t
 
 | # | Question | Decision |
 |---|---|---|
-| D1 | Number of Fluid rows | One. The test picks the best model. |
+| D1 | Number of Fluid rows | ~~One. The test picks the best model.~~ **Updated (2026-12-09):** two models locked (§8.6); how they fit the engine model is open (Phase 6). |
 | D2 | Row name | The model name. No mention of FluidAudio. |
-| D3 | Default | Aim for the new default; the test decides (§7.5). |
-| D4 | Custom vocabulary | Optional stage after the lock, Parakeet only (§6). Not part of the model test. |
+| D3 | Default | Aim for the new default; the test decides (§7.5). Decided: recommendation by RAM (§8.6). |
+| D4 | Custom vocabulary | Planned for Parakeet Ultra after the lock (§6, §8.6). Gated by the STTLab A/B. Not part of the model test. |
 | D5 | Language | No picker; judged on coverage only (§5, §8.4). |
 | D6 | Test harness | Same test as the Apple validation, through the production engine (§8.1). |
 | D7 | Nemotron | Probe via FluidAudio's command-line tool; production adapter only if it clearly wins (§8.3). |
 | D8 | Cohere timing | Hold the lock until Cohere timings ship (§8.5). |
-| D9 | Non-locked adapters | Delete the other family's adapter after the lock; keep same-family variants. |
+| D9 | Non-locked adapters | ~~Delete the other family's adapter after the lock; keep same-family variants.~~ **Updated (2026-12-09):** both families are locked (Cohere Nano + Parakeet Ultra). Delete Parakeet v3 and Nemotron leftovers only. The shared Parakeet TDT adapter, the Cohere adapter and both locked catalog entries stay. |
 | D10 | Boosting model download | Always downloaded with the Fluid component, once boosting is built. |
 | D11 | Default change for existing users | New users only; existing users with no explicit choice are pinned to Whisper (§7.5). |
 

@@ -41,48 +41,55 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
   - Update `build_fluidaudiocli.sh` to the same revision.
 
 ### Stage 3: Mac runs
-- [ ] **Phase 5: Mac runs (Mac).**
+- [x] **Phase 5: Mac runs (Mac).**
   - Runs: Parakeet Ultra (default and `melChunkContext` on), Parakeet v3, the Nemotron probe, and Cohere Nano — all on the pinned `main` revision.
-  - Analyze, then judge (with reuse).
-  - Segment tuning: commit the `FluidSegmenter.Parameters.tuned` values and write `results/segmenting.md`.
-  - Interim `results/parakeet.md` plus Cohere results. If Nemotron clearly wins, stop and amend the spec (functional spec §8.3).
+  - Analyze, then judge (with reuse). Judged head-to-head: Ultra mcc-on vs Cohere Nano (3,945 regions, 10 Sonnet judges).
+  - Segment tuning: committed `FluidSegmenter.Parameters.tuned` values (3/8/30 s, kept placeholders) and wrote `results/segmenting.md`.
+  - Interim `results/parakeet.md` with full Cohere results and judged head-to-head. Nemotron did not clearly win (WER 10.54% vs Whisper 10.35%, worst speaker agreement and word timing); no spec amendment.
 
 ### Stage 4: Lock
-- [ ] **Phase 6: Results and model lock.**
-  - Re-pin FluidAudio to upstream `FluidInference/FluidAudio` (a tagged release containing PR #1240 + the strided-copy alignment fix, or later). Currently on fork `scosman/FluidAudio` branch `fix/cohere-alignment-strided-copy` at `f037511` for the Cohere strided-copy perf fix (see `fluidaudio_cohere_alignment_slow_path.md`). If Cohere showed timing issues, wait for #1237 before locking.
+- [ ] **Phase 6: Results and two-model lock.**
+  - Re-pin FluidAudio to upstream `FluidInference/FluidAudio` revision `21da845be254c736aa7f02e68e0b5e129f8deb6f` (the strided-copy fix merged upstream). Re-pin to a tagged release when one ships. Currently on fork `scosman/FluidAudio` branch `fix/cohere-alignment-strided-copy` at `f037511` for the Cohere strided-copy perf fix (see `fluidaudio_cohere_alignment_slow_path.md`).
   - Write `results/overview.md` with the pass/fail table (`sttlab_fluid.md` §8).
-  - **User decision.** If nothing passes, record why and stop the project here.
-  - Set `fluidCurrent` (a new id if the `melChunkContext` setting changed).
-  - Delete the other family's adapter, catalog entries and tests (D9).
-  - If Cohere is locked: build the deferred loop-guard split-and-re-decode and capped-window re-decode-as-two-halves (functional spec §4.4), informed by the loop patterns seen in the Phase 5 runs.
-  - Measure the `{Size}`, `{N}`, `{LangCount}` values for the UI.
-  - Decide the default (functional spec §7.5).
+  - **User decision (2026-12-09): lock both models.** Cohere Transcribe 2.0 Nano (`cohere-nano-v1`) and Parakeet TDT Ultra with `melChunkContext` on. Ultra needs a new method id (the mcc-on setting changed from the original `parakeet-ultra-v1`; assign one, e.g. `parakeet-ultra-v2`). Both are user-selectable.
+  - **Open design question (propose, then the user decides, then amend architecture):** how two Fluid models fit the engine model. Options include one `.fluid` engine with two selectable models, or two engine entries. This affects `fluidCurrent`, `SpeechEngineManager`, the existing-user pin, and the Speech to Text Model sheet (now four rows: Cohere, Parakeet Ultra, Apple Speech, Whisper). The coding agent proposes; the user decides.
+  - After the design decision above: set the method id(s) for both locked models (Ultra mcc-on needs a new id).
+  - Delete Parakeet v3 and Nemotron leftovers only (catalog entries, adapter code if separate from the shared Parakeet TDT adapter, and tests). The shared Parakeet TDT adapter stays for Ultra. The Cohere adapter stays. Updates D9.
+  - Build the deferred Cohere loop-guard split-and-re-decode and capped-window re-decode-as-two-halves (functional spec §4.4), informed by the loop patterns seen in the Phase 5 runs.
+  - Measure `{Size}`, `{N}`, `{LangCount}` for **both** locked models.
+  - Default decided (2026-12-09): recommendation by RAM (see functional spec §8.6). Implement in Phase 9.
 
-- [ ] **Phase 7: Decide upgrade-model UX** (discussion with the user).
-  - If the locked model is much better than Whisper, existing users should be advised to upgrade in the UI (probably the sidebar).
-  - Needs the Phase 5/6 results to decide.
-  - Include checks such as whether the user has custom vocabulary (Whisper-only).
-  - Output: a decision recorded in the spec (and in `ui_design.md` if it changes the UI), feeding the app-logic and UI phases.
+- [x] **Phase 7: Decide upgrade-model UX** (decided 2026-12-09).
+  - **Decision:** recommend an upgrade in the **sidebar** for every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (the UI design is reviewed with the user in Phase 10). The prompt opens Settings and the model-choice sheet.
+  - A persisted "engine chosen by user" flag is needed: existing users whose Whisper selection was written by the existing-user pin (§2.4 of `app_integration.md`) or who never made a selection count as "by default". Users who pick Whisper in the sheet or onboarding count as intentional.
+  - Keep the custom-vocabulary check: a Whisper user with custom vocabulary can still upgrade to Ultra, which supports vocabulary.
+  - Recorded in `functional_spec.md` §8.6 and `ui_design.md` §7. The UI design itself is reviewed with the user in Phase 10.
 
-### Stage 5: Optional vocabulary boosting
-- [ ] **Phase 8: Vocabulary boosting** (only if a Parakeet model is locked and the user wants it).
+### Stage 5: Vocabulary boosting
+- [ ] **Phase 8: Vocabulary boosting for Parakeet Ultra.**
+  - Parakeet Ultra is locked (2026-12-09), so this phase is no longer optional.
   - Review the `vocabularyApplied` result field (architecture §4).
   - CTC model in the component; `FluidVocabularyBooster` splice; `supportsCustomVocabulary = true`.
-  - STTLab A/B gate; tests (`fluid_engine.md` §11).
-  - If the gate fails, leave it disabled.
+  - STTLab A/B gate (keep the gate: if it fails, boosting stays off and Ultra runs without vocabulary).
+  - Tests (`fluid_engine.md` §11).
 
 ### Stage 6: UI integration
-- [ ] **Phase 9: App logic for three engines.**
+- [ ] **Phase 9: App logic for three engines (now four models).**
   - `SpeechEngineManager`, policies, `SpeechEngineDisplay`, `EngineDownloadState.preparing`.
   - `TranscriptionService` components and vocabulary.
   - Existing-user pin in `AppCore`.
   - Settings and Meeting Detail logic.
+  - **Recommendation policy by RAM** (2026-12-09 decision): Cohere recommended for 16 GB+ Macs; Parakeet Ultra recommended for less than 16 GB. Apple Speech and Whisper are never recommended. Implement in `SpeechEnginePolicies`.
+  - **Four-row sheet:** Cohere, Parakeet Ultra, Apple Speech, Whisper (order reviewed with the user in Phase 10).
+  - **Sidebar upgrade prompt** (Phase 7 decision): for users with Whisper by default only. Needs the persisted "engine chosen by user" flag. Opens Settings and the model-choice sheet.
   - Tests (`app_integration.md` §2–3, §7–10).
 - [ ] **Phase 10: UI.**
-  - Sheet third row, order, alerts, "Language:" line.
+  - Sheet four rows, order, alerts, "Language:" line.
   - `SpeechEngineLanguages` + `LanguageListFormatter` help tags.
   - Onboarding row, Re-transcribe submenu, licence notices.
-  - Tests (`app_integration.md` §4–6, §8, §10; UI design §6 checklist).
+  - **Run the UI design by the user before building.** The rough notes in `ui_design.md` §7 are the starting point; the user approves the final design.
+  - Sidebar upgrade prompt copy and layout (Phase 7 decision, `ui_design.md` §7.2).
+  - Tests (`app_integration.md` §4–6, §8, §10; UI design §8 checklist).
 
 ### Stage 7: Docs and manual tests
 - [ ] **Phase 11: Docs and manual-test pass.**

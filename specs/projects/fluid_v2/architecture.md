@@ -30,6 +30,8 @@ This doc covers the shape of the change: package setup, the shared types, the XP
 
 The functional spec amendments (A1, A8–A10) are applied to `functional_spec.md` when this doc is approved. The UI design (§4.1) gets one correction from A8: if the warm-up is dropped, the first job shows "Transcribing…", not "Preparing…". The **row** state "Preparing…" (sheet and onboarding, during the warm-up) stays, through a new `EngineDownloadState.preparing` (`components/app_integration.md` §2).
 
+**Two-model lock (2026-12-09).** Both Cohere Nano and Parakeet Ultra are locked (functional spec §8.6). D9 is updated below. **Open design question (Phase 6):** how two Fluid models fit the engine model — one `.fluid` engine with two selectable models, or two engine entries — and what that means for `fluidCurrent`, `SpeechEngineManager`, the existing-user pin and the Speech to Text Model sheet (now four rows). The coding agent proposes; the user decides. The resolution amends this architecture doc.
+
 ## 2. Package Setup
 
 ### 2.1 `Packages/Transcription/Package.swift`
@@ -109,7 +111,7 @@ public var engine: SpeechEngine {
 public static func fluid() -> TranscriptionConfig { TranscriptionConfig(method: .fluidCurrent, locale: nil) }
 ```
 - If the Ultra `melChunkContext` A/B (functional spec §8.2) picks the non-default setting, it ships as a new method id (`parakeet-ultra-v2`), so stored transcripts stay truthful. Ids that were only ever used in STTLab can be renamed freely before the lock.
-- Stage 4 deletes the ids and catalog entries of the non-locked family (D9). Stored transcripts never carry those ids, because the app never sent them.
+- Stage 4 deletes the ids and catalog entries of Parakeet v3 and Nemotron (D9, updated 2026-12-09: both families are locked). Stored transcripts never carry those ids, because the app never sent them.
 
 ### 3.3 Removing `.all`
 `Set<ModelComponent>.all` is deleted, so every call site fails to compile and has to choose. Current sites:

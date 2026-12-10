@@ -45,11 +45,11 @@ All three judged engines beat Whisper on WER, word timing and LLM-judged quality
 
 ### Shared weakness
 
-All three engines struggle with recurring technical terms and proper names. The judge summaries show these account for the largest share of medium- and high-severity regions. Phase 8 (vocabulary boosting) can address this for Parakeet models. Cohere has no vocabulary-boosting support. A quantitative split of mistakes with vs without technical terms is deferred to `results/overview.md` (Phase 6).
+All three engines struggle with recurring technical terms and proper names. The judge summaries show these account for the largest share of medium- and high-severity regions. Phase 8 (vocabulary boosting) can address this for Parakeet models. Cohere has no vocabulary-boosting support. The head-to-head section below quantifies how term errors split between the two leading engines.
 
-### Ultra vs Cohere (unjudged)
+### Ultra vs Cohere
 
-Ultra mcc-on and Cohere Nano have 4,772 disagreement regions between them and 6.55% WER against each other. These regions were not judged (by user choice). The WER and LLM-judged numbers above are the basis for the comparison.
+Ultra mcc-on and Cohere Nano have 4,772 disagreement regions between them and 6.55% WER against each other. These regions are now judged head-to-head; see "Head-to-head: Ultra mcc-on vs Cohere Nano (judged)" below.
 
 ### Cohere Nano vs Ultra mcc-on (for the Phase 6 decision)
 
@@ -63,9 +63,60 @@ Both engines pass the functional spec section 8.4 criteria. This section summari
 
 **Speed and memory.** Ultra is about 3.3x faster: about 268x vs about 75x (a 1 h meeting takes about 13 s vs about 50 s; Whisper takes about 4 min). Ultra uses about 200 MB; Cohere uses about 500 MB.
 
-**Limit.** Both engines were judged against Whisper, not against each other. The 4,772 Cohere-vs-Ultra disagreement regions were not judged. A head-to-head judge run is the decisive test if needed before the Phase 6 lock.
+**Limit.** Both engines were judged against Whisper, not against each other. The 4,772 Cohere-vs-Ultra disagreement regions are now judged head-to-head; see the next section.
 
-**Summary.** Cohere leads on transcription quality by a clear but moderate margin. Ultra leads on speed and memory and is very slightly ahead on speaker agreement. The lock is the user's decision.
+**Summary.** Cohere leads on transcription quality by a clear but moderate margin. Ultra leads on speed and memory and is very slightly ahead on speaker agreement. The lock is the user's decision. The head-to-head below quantifies the margin and the role of jargon.
+
+### Head-to-head: Ultra mcc-on vs Cohere Nano (judged)
+
+**Method.** Word-aligned the two engines' transcripts on all 16 meetings. After removing filler words (um, uh, mm-hmm), case and punctuation: 4,530 disagreement regions. 585 trivial variants dropped (okay/ok, gonna/going to, two/2, yeah/yes, split compounds). 3,945 regions judged by 10 Sonnet judges (about 400 each), every region read, with the MAI 2.5 reference text as a guide. Each region rated "does it matter to a reader": none / low / medium / high. A manual spot-check of 30 medium/high decisions agreed with the judge's engine choice in all 30 (judges slightly under-rate meaning reversals as medium instead of high). Private notes with examples exist outside the repo (git-ignored `results/private/`).
+
+**WER gap is not driven by fillers.** STTLab WER already drops fillers and expands contractions. Approximate breakdown of the 1.78 pp gap (Ultra 7.76% vs Cohere 5.98%): filler variants 0.01, backchannels (yeah/ok/right) 0.06, repeated words 0.41, short function/discourse words 0.27, other words 1.03.
+
+**Results (better engine x severity):**
+
+| Better engine | None | Low | Medium | High | Total |
+|---|---|---|---|---|---|
+| Cohere | 1,254 | 325 | 342 | 214 | 2,135 |
+| Ultra | 865 | 199 | 211 | 115 | 1,390 |
+| Both acceptable | 141 | 7 | 0 | 0 | 148 |
+| Both wrong | 25 | 28 | 61 | 22 | 136 |
+| Unclear | 121 | 13 | 2 | 0 | 136 |
+
+**Findings.** About 3 of 4 disagreements do not matter (none or low). Medium+high: Cohere better 556, Ultra better 326 (1.7x). High only: 214 vs 115. Cohere wins medium+high on 15 of 16 meetings (Ultra wins only on m01). By category (medium+high, Cohere / Ultra): names and terms 397/219, meaning change 120/77, missing content 15/12, invented content 14/10, numbers/dates 10/7, other 0/1.
+
+**Term concentration (View 1: how concentrated are Ultra's meaningful errors).** Ultra has 556 medium+high errors where Cohere is correct. 376 (68%) are on terms (names, product names, jargon, acronyms); 180 (32%) are general (ordinary words, meaning changes, missing content) that vocabulary cannot fix. The term errors span 117 distinct terms; 78 occur once.
+
+| Ultra's top terms | Share of Ultra's medium+high errors | Share of its term errors |
+|---|---|---|
+| Top 1 | 27% | 40% |
+| Top 3 | 31% | 45% |
+| Top 5 | 34% | -- |
+| Top 6 | 35% | 52% |
+| Top 10 | 40% | 59% |
+| Top 20 | 46% | 68% |
+
+**View 2: how much of the gap custom vocabulary could close (best case, every instance fixed).**
+
+| If vocabulary fixes Ultra's... | Ultra vs Cohere errors | Ratio |
+|---|---|---|
+| Nothing | 556 vs 326 | 1.71x |
+| Top 1 term | 407 vs 326 | 1.25x |
+| Top 3 terms | 386 vs 326 | 1.18x |
+| Top 5 terms | 368 vs 326 | 1.13x |
+| Top 6 terms | 359 vs 326 | 1.10x |
+| Top 10 terms | 335 vs 326 | 1.03x |
+| Top 20 terms | 302 vs 326 | 0.93x |
+
+One term alone closes about 65% of the gap (149 of 230 extra errors). On general (non-term) errors Cohere still leads, 145 vs 180. Cohere's own losses are also concentrated (its top term is 14% of its 326 losses; top 6 are 29%). 83 medium+high regions are wrong in both engines; one term accounts for 59% of those -- vocabulary would fix those for Ultra only.
+
+**Caveats.** Best case assumes a perfect fix. FluidAudio vocabulary boosting is unmeasured on meeting audio. The user must enter the terms. Terms are specific to these meetings (one user's domain). Boosting is English only.
+
+#### Decision rule: jargon and custom vocabulary
+
+User decision (2026-12-09). A worse rate on jargon is acceptable only if the user could fix it with a few key terms they use often. No user enters 20 terms. Few enter 5. So mostly favour the better model. The exception: if "enter your top 5 terms" could close the gap and swing the result, discuss before locking.
+
+**Applying the rule.** With a perfect fix of the top 5 terms, Ultra is still behind (1.13x). Cohere also leads on ordinary words. The rule favours Cohere. This is evidence for Phase 6. The lock is still the user's decision.
 
 ## Unjudged runs
 
@@ -161,4 +212,4 @@ Whisper's WER rose the most (+1.02 pp). The ranking is unchanged: Cohere > Ultra
 - **No non-English meeting in the test set.** All 16 meetings are English. Non-English quality is untested.
 - **Phase 6: re-pin to upstream FluidAudio.** The fork pin (`scosman/FluidAudio` at `f037511`) is temporary. When the strided-copy fix (or equivalent) ships in an upstream release, re-pin to `FluidInference/FluidAudio`.
 - **Backlog B1: Cohere verbatim vs clean.** Cohere ran in verbatim mode (the FluidAudio default). Clean mode removes fillers and stutters but was reported to drop real clauses. A comparison on these meetings is on the backlog. See `backlog.md`.
-- **Phase 6: model lock.** The user decides which model to lock, based on these numbers. Cohere leads on quality (WER, LLM-judged, timing). The Parakeet family leads on speed (253--268x vs about 80x) and supports vocabulary boosting (Phase 8). The lock is the user's call.
+- **Phase 6: model lock.** The user decides which model to lock. The head-to-head confirms Cohere leads on transcription quality; Ultra leads on speed (253--268x vs about 80x). The decision rule says a jargon gap is acceptable only if a few key terms could close it; with the top 5 terms fixed, Ultra is still behind (1.13x). The lock is the user's call.

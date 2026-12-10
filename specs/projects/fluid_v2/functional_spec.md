@@ -170,7 +170,7 @@ A candidate passes only if all of these hold:
 Speed and memory are reported with no hard bar.
 
 ### 8.5 Lock
-- Among passing candidates, the user picks one, weighing accuracy first, then speed and memory, then language coverage, then whether custom vocabulary is possible later (Parakeet yes, Cohere no). The decision and its numbers are recorded in `results/` in this project (as in the Apple validation).
+- Among passing candidates, the user picks one, weighing accuracy first, then speed and memory, then language coverage, then whether custom vocabulary is possible later (Parakeet yes, Cohere no). **Decision rule — jargon and custom vocabulary (user, 2026-12-09):** a worse jargon rate is acceptable only if the user could fix it with a few key terms they use often. No user enters 20 terms. Few enter 5. So mostly favour the better model. The exception: if "enter your top 5 terms" could close the gap and swing the result, discuss before locking. See `results/parakeet.md` for the quantitative test of this rule. The decision and its numbers are recorded in `results/` in this project (as in the Apple validation).
 - **The lock waits for Cohere** (user decision): the Parakeet runs and the Nemotron probe go first. Cohere Nano is run as soon as FluidAudio ships Cohere word timings, and the lock happens after that. Integration (§7) starts after the lock.
 - If no candidate passes, the project stops after the test. The engine code stays unshipped, and we record why.
 

@@ -180,6 +180,29 @@ Take the lines attributed to that step (from its `STEP … BEGIN` marker to the 
 
 Give the human a one-paragraph verdict per step; on FAIL they paste it into that step's note.
 
+### Pass/fail rule (`md_coreaudiod_restart`)
+
+This step checks that detection survives a coreaudiod restart, which drops every Core Audio listener. `AudioActivityMonitor` registers its listeners again after a wait (15 s after a registration that worked; doubling up to 600 s while registrations fail). There is no polling. The human runs `sudo killall coreaudiod`, waits 30 s, checks that Meet's mic level moves (turning the mic off and on in Meet if not), leaves the meeting, waits 30 s, and rejoins.
+
+1. In the unified log (subsystem `net.scosman.biscotti.audiocapture`), in this order:
+   - `coreaudiod restarted — ending the stream so listeners are registered again` (category `ProcessActivity`)
+   - `Audio process notifications stopped; registering them again in 15 s` (category `AudioActivityMonitor`)
+   - about 15 s later, `Reconcile (initial): added=[…] removed=[] tracked=N` (`ProcessActivity`), then `Audio process notifications working again (registration 2)` (`AudioActivityMonitor`)
+2. In the session log, after the 30 s wait that follows the restart: leaving gives `mic users dropped (N->0)`, and rejoining gives `mic users appeared (0->N)` with an `EVENT micUsersResumed`.
+
+- **PASS** if both hold. The 30 s waits matter: leaving must come after the re-registration, and rejoining must come after the 20 s of active mic checks that a drop starts, so both lines come from notifications.
+- **INCONCLUSIVE, not FAIL,** if the last `mic users …` line before the leave has an empty `now=` set (that line may come before the re-registration, from the detector's active checks after the restart's drop): Meet did not get the mic back after the restart, so leaving had nothing to drop. Ask the human to rerun, toggling Meet's mic first.
+- **FAIL** if leaving or rejoining adds no session-log line (detection is dead), or the unified log lacks the restart line (`kAudioHardwarePropertyServiceRestarted` did not fire) or the `working again` line (registering again failed; look for `Failed to register process list listener` and the next `registering them again in` wait). If the restart line is there but no `registering them again in` line follows, the old stream never ended: suspect that removing listeners on their own dispatch queue blocked (the restart callback defers `finish()` onto that queue). `Removing … listener failed` lines (category `CoreAudioHelpers`) right after the restart line are expected, because the restart already dropped those listeners: record their status as a finding, not a FAIL.
+
+```
+/usr/bin/log show --style compact --info --start '<restart time - 1 min>' --predicate \
+  'subsystem BEGINSWITH "net.scosman.biscotti" AND (category == "ProcessActivity" OR category == "AudioActivityMonitor" OR category == "Detection" OR category == "CoreAudioHelpers")'
+```
+
+### Check: listener removal works (any md_* session)
+
+Every stream removes its listeners when it ends (consumer stops, or re-registration after a restart). The remove calls pass the same `AudioObjectPropertyListenerBlock` that was registered, because the HAL matches listeners by block identity; if removal silently failed, every Stop/Start and every re-registration would leak listeners. To check, with `.info` persisted (§1): in the Meeting Detection tab press Start Detector, Stop Detector, then Start Detector again, then turn the Meet mic off and on once. Each toggle must give **one** `Listener fired: obj=N IsRunningInput` line per process (category `ProcessActivity`); two or more for one toggle mean the first session's listeners were not removed. Also look for `Removing system listener failed` / `Removing process listener failed` (category `CoreAudioHelpers`, `.error`); `Removing process listener: obj=N already gone` (`.info`) is expected when a process exited. A `Removing process listener failed` line for an obj whose process had exited (or for any process after a coreaudiod restart) means the HAL reports a gone process with a different status: record the status as a finding, not a FAIL; duplicate `Listener fired` lines are the FAIL signal. Also, after any `Reconcile (…): … removed=[…]` line (e.g. the account-switch reload), `ProcessActivity` lines must keep appearing; if they stop, suspect that removing a departed process's listeners on the listener queue blocked (FAIL).
+
 ### Rule: auto-stop confirms actively that the mic stopped
 
 Meeting detection (start and stop of a meeting) is driven by Core Audio notifications. The auto-stop path does not trust the notifications alone, because a false stop loses audio. When the non-self mic-user set goes empty, `MeetingDetector`:

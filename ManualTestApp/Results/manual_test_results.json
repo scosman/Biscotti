@@ -7,7 +7,7 @@
   "ac_device_sample_rate" : {
     "status" : "not-run",
     "stepID" : "ac_device_sample_rate",
-    "timestamp" : "2026-10-08T13:44:37Z"
+    "timestamp" : "2026-12-08T19:20:46Z"
   },
   "ac_files_exist" : {
     "note" : "Both .aac files exist with sane sizes",
@@ -18,22 +18,22 @@
   "ac_meet_close_midcapture" : {
     "status" : "not-run",
     "stepID" : "ac_meet_close_midcapture",
-    "timestamp" : "2026-10-08T13:45:34Z"
+    "timestamp" : "2026-12-08T19:20:46Z"
   },
   "ac_meet_open_midcapture" : {
     "status" : "not-run",
     "stepID" : "ac_meet_open_midcapture",
-    "timestamp" : "2026-10-08T13:45:45Z"
+    "timestamp" : "2026-12-08T19:20:46Z"
   },
   "ac_mega_timing" : {
     "status" : "not-run",
     "stepID" : "ac_mega_timing",
-    "timestamp" : "2026-10-08T13:54:46Z"
+    "timestamp" : "2026-12-08T19:20:46Z"
   },
   "ac_mega_voice" : {
     "status" : "not-run",
     "stepID" : "ac_mega_voice",
-    "timestamp" : "2026-10-08T13:48:32Z"
+    "timestamp" : "2026-12-08T19:20:46Z"
   },
   "ac_playback_mic" : {
     "status" : "not-run",
@@ -53,7 +53,7 @@
   "ac_route_change" : {
     "status" : "not-run",
     "stepID" : "ac_route_change",
-    "timestamp" : "2026-10-08T13:42:09Z"
+    "timestamp" : "2026-12-08T19:20:46Z"
   },
   "ac_start_recording" : {
     "status" : "not-run",
@@ -63,7 +63,7 @@
   "ac_stop_recording" : {
     "status" : "not-run",
     "stepID" : "ac_stop_recording",
-    "timestamp" : "2026-10-08T13:47:29Z"
+    "timestamp" : "2026-12-08T19:20:46Z"
   },
   "ac_two_dialogs" : {
     "status" : "not-run",
@@ -171,9 +171,9 @@
     "timestamp" : "2026-08-31T23:38:26Z"
   },
   "au_record_started" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "au_record_started",
-    "timestamp" : "2026-08-31T23:39:17Z"
+    "timestamp" : "2026-12-08T19:20:46Z"
   },
   "au_search_filtered" : {
     "status" : "pass",
@@ -306,20 +306,25 @@
     "stepID" : "mcp_real_client",
     "timestamp" : "2026-09-01T00:30:00Z"
   },
+  "md_coreaudiod_restart" : {
+    "status" : "not-run",
+    "stepID" : "md_coreaudiod_restart",
+    "timestamp" : "2026-12-09T12:00:00Z"
+  },
   "md_dac_route_change" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "md_dac_route_change",
-    "timestamp" : "2026-12-09T03:38:29Z"
+    "timestamp" : "2026-12-09T12:00:00Z"
   },
   "md_meet_account_switch" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "md_meet_account_switch",
-    "timestamp" : "2026-12-09T03:38:28Z"
+    "timestamp" : "2026-12-09T12:00:00Z"
   },
   "md_meet_mic_switch" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "md_meet_mic_switch",
-    "timestamp" : "2026-12-09T03:38:29Z"
+    "timestamp" : "2026-12-09T12:00:00Z"
   },
   "tx_ai_test_passed" : {
     "status" : "pass",

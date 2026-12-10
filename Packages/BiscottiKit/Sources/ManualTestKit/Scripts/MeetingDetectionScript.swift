@@ -50,6 +50,23 @@ public extension TestScript {
                     + "allMicUsersStopped followed by micUsersResumed) and reports "
                     + "the gap. Record Claude’s verdict; on fail paste Claude’s "
                     + "details in the note."
+            ),
+            .humanQuestion(
+                id: "md_coreaudiod_restart",
+                prompt: "Restart Core Audio while in the meeting: in Terminal run "
+                    + "“sudo killall coreaudiod” (audio cuts out for a few "
+                    + "seconds). Wait 30 s: the detector registers for Core Audio "
+                    + "notifications again about 15 s after the restart. Check that "
+                    + "Meet’s mic level moves when you speak; if it doesn’t, or Meet "
+                    + "shows a mic error, turn the mic off and on in Meet. Then leave "
+                    + "the meeting, wait 30 s, and rejoin with the mic on. Claude "
+                    + "analyses this log and the unified log: PASS if leaving shows "
+                    + "“mic users dropped” and rejoining shows “mic users appeared”, "
+                    + "and the unified log shows the restart and the registration "
+                    + "working again. FAIL if leaving or rejoining adds no lines "
+                    + "(detection stopped). Inconclusive if Meet had no mic before "
+                    + "you left. Record Claude’s verdict; on fail paste Claude’s "
+                    + "details in the note."
             )
         ]
     )
@@ -61,7 +78,8 @@ public extension TestScript {
         PlaybookPhase(id: "md_setup", title: "Setup"),
         PlaybookPhase(id: "md_meet_account_switch", title: "Account switch"),
         PlaybookPhase(id: "md_meet_mic_switch", title: "Mic switch"),
-        PlaybookPhase(id: "md_dac_route_change", title: "DAC plug-in")
+        PlaybookPhase(id: "md_dac_route_change", title: "DAC plug-in"),
+        PlaybookPhase(id: "md_coreaudiod_restart", title: "coreaudiod restart")
     ]
 }
 

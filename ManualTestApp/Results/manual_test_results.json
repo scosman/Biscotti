@@ -5,9 +5,9 @@
     "timestamp" : "2026-12-10T02:04:09Z"
   },
   "ac_device_sample_rate" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "ac_device_sample_rate",
-    "timestamp" : "2026-12-08T19:20:46Z"
+    "timestamp" : "2026-12-10T02:19:49Z"
   },
   "ac_files_exist" : {
     "note" : "Both .aac files exist with sane sizes",
@@ -153,7 +153,7 @@
   "au_open_record" : {
     "status" : "pass",
     "stepID" : "au_open_record",
-    "timestamp" : "2026-09-01T00:03:33Z"
+    "timestamp" : "2026-12-10T02:20:03Z"
   },
   "au_open_search" : {
     "status" : "pass",
@@ -171,9 +171,9 @@
     "timestamp" : "2026-08-31T23:38:26Z"
   },
   "au_record_started" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "au_record_started",
-    "timestamp" : "2026-12-08T19:20:46Z"
+    "timestamp" : "2026-12-10T02:20:08Z"
   },
   "au_search_filtered" : {
     "status" : "pass",

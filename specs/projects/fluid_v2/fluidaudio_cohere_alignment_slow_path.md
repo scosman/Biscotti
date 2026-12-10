@@ -1,6 +1,6 @@
 # FluidAudio bug: Cohere word timestamps use a per-element copy (about 6× slowdown)
 
-Found 2026-12-09 during the Phase 5 Mac runs. Status: **open, not yet reported upstream**.
+Found 2026-12-09 during the Phase 5 Mac runs. Status: **fixed upstream** (merged as PR #1248; pinned at `21da845be254c736aa7f02e68e0b5e129f8deb6f`).
 
 ## Summary
 
@@ -89,5 +89,7 @@ The output with `--timestamps` (transcript plus every word's start and end time)
 
 ## Follow-ups
 
-- Report upstream (issue and/or PR to FluidInference/FluidAudio). This needs the user's OK first, because it is outward-facing.
-- When the fix lands, bump the pin, and record the new Cohere speed in the Phase 6 results (`results/overview.md`).
+- ~~Report upstream (issue and/or PR to FluidInference/FluidAudio). This needs the user's OK first, because it is outward-facing.~~ Done — merged as PR #1248.
+- ~~When the fix lands, bump the pin~~ Done — pinned at upstream `21da845`.
+- Record the new Cohere speed in the Phase 6 results (`results/overview.md`).
+- Re-pin to a tagged FluidInference/FluidAudio release (one that contains `21da845` or later) when one ships.

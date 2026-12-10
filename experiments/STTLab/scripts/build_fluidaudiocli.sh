@@ -2,12 +2,9 @@
 set -euo pipefail
 
 # Pinned to same FluidAudio revision as Packages/Transcription/Package.swift.
-# TODO: Re-pin to upstream FluidInference/FluidAudio (a tagged release) once the
-# strided-copy alignment fix is merged upstream. See
-# specs/projects/fluid_v2/fluidaudio_cohere_alignment_slow_path.md
-FLUID_REV="f03751191eb815a891d50684c221c137dd5c21f6"
-# TODO: restore to FluidInference/FluidAudio when re-pinning upstream (see above).
-FLUID_REMOTE="https://github.com/scosman/FluidAudio.git"
+# TODO: Re-pin to a tagged FluidInference/FluidAudio release (one that contains 21da845 or later) when one ships.
+FLUID_REV="21da845be254c736aa7f02e68e0b5e129f8deb6f"
+FLUID_REMOTE="https://github.com/FluidInference/FluidAudio.git"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BUILD_DIR="$SCRIPT_DIR/../build"
 CLONE_DIR="$BUILD_DIR/FluidAudio"

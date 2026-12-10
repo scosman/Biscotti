@@ -231,9 +231,9 @@ FluidAudio has no Cohere word timings yet (#1237, PR #1240). This section fixes 
 - Words go through the same `FluidWordBuilder` if the release gives token pieces with a `▁` convention. If it gives words, a `FluidWord` mapping applies the same punctuation-end, probability and monotonic rules.
 - Unit tests: chunk cut placement on synthetic energy curves; loop detection (exact, near-boundary, 7-word run not flagged); capped-window choice.
 
-### 10.1. Cohere API Addendum (pinned revision `f037511`)
+### 10.1. Cohere API Addendum (written against `4f2da07`/`f037511`)
 
-Recorded 2026-12-09 from the FluidAudio source at `4f2da07` (upstream main). Now pinned to fork `scosman/FluidAudio` at `f03751191eb815a891d50684c221c137dd5c21f6` (upstream main + PR #1247 autorelease pools + strided-copy alignment fix; see `fluidaudio_cohere_alignment_slow_path.md`). Re-pin to upstream `FluidInference/FluidAudio` (a tagged release) once the strided-copy fix is merged upstream.
+Recorded 2026-12-09 from the FluidAudio source at `4f2da07` (upstream main). Now pinned to upstream `FluidInference/FluidAudio` at `21da845be254c736aa7f02e68e0b5e129f8deb6f` (upstream HEAD; includes PR #1247 autorelease pools + PR #1248 strided-copy alignment fix; see `fluidaudio_cohere_alignment_slow_path.md`). Re-pin to a tagged release (one that contains `21da845` or later) when one ships.
 
 **Loading.**
 ```swift

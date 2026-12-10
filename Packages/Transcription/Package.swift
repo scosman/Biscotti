@@ -15,12 +15,8 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.1.0"),
-        // TODO: Re-pin to upstream FluidInference/FluidAudio (a tagged release) once the
-        // strided-copy alignment fix is merged upstream. See
-        // specs/projects/fluid_v2/fluidaudio_cohere_alignment_slow_path.md for the bug
-        // and the verified fix (about 6× → 70× RTFx on Cohere word timestamps).
-        // Fork is upstream main at 4f2da07 + PR #1247 (autorelease pools) + the fix commit.
-        .package(url: "https://github.com/scosman/FluidAudio.git", revision: "f03751191eb815a891d50684c221c137dd5c21f6", traits: []),
+        // TODO: Re-pin to a tagged FluidInference/FluidAudio release (one that contains 21da845 or later) when one ships.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "21da845be254c736aa7f02e68e0b5e129f8deb6f", traits: []),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0")
     ],
     targets: [

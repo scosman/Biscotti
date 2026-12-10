@@ -160,8 +160,8 @@ struct VocabParsingTests {
 
 @Suite("CLI Fluid engine support")
 struct CLIFluidTests {
-    @Test("--engine fluid parses and builds fluid config")
-    func fluidEngineParsesCorrectly() throws {
+    @Test("--engine fluid (backward compat) builds cohere config")
+    func fluidEngineMapsToCohere() throws {
         let cli = try TranscribeCLI.parse([
             "--mic", "/mic.wav",
             "--engine", "fluid"
@@ -169,28 +169,52 @@ struct CLIFluidTests {
         #expect(cli.engine == "fluid")
         let writer = CapturingOutputWriter()
         let config = try cli.buildConfig(writer: writer)
-        #expect(config.engine == .fluid)
-        #expect(config.method == .fluidCurrent)
+        #expect(config.engine == .cohere)
+        #expect(config.method == .cohereNanoV1)
     }
 
-    @Test("--engine fluid --method parakeet-ultra-v1 parses correctly")
-    func fluidWithMethodParsesCorrectly() throws {
+    @Test("--engine cohere builds cohere config")
+    func cohereEngine() throws {
         let cli = try TranscribeCLI.parse([
             "--mic", "/mic.wav",
-            "--engine", "fluid",
-            "--method", "parakeet-ultra-v1"
+            "--engine", "cohere"
         ])
         let writer = CapturingOutputWriter()
         let config = try cli.buildConfig(writer: writer)
-        #expect(config.engine == .fluid)
-        #expect(config.method.id == "parakeet-ultra-v1")
+        #expect(config.engine == .cohere)
+        #expect(config.method == .cohereNanoV1)
     }
 
-    @Test("--engine fluid --method unknown rejects")
+    @Test("--engine parakeet builds parakeet config")
+    func parakeetEngine() throws {
+        let cli = try TranscribeCLI.parse([
+            "--mic", "/mic.wav",
+            "--engine", "parakeet"
+        ])
+        let writer = CapturingOutputWriter()
+        let config = try cli.buildConfig(writer: writer)
+        #expect(config.engine == .parakeet)
+        #expect(config.method == .parakeetUltraV2)
+    }
+
+    @Test("--engine cohere --method parakeet-ultra-v2 overrides default")
+    func cohereWithMethodOverride() throws {
+        let cli = try TranscribeCLI.parse([
+            "--mic", "/mic.wav",
+            "--engine", "cohere",
+            "--method", "parakeet-ultra-v2"
+        ])
+        let writer = CapturingOutputWriter()
+        let config = try cli.buildConfig(writer: writer)
+        // The method id overrides the default; engine derives from the catalog entry.
+        #expect(config.method.id == "parakeet-ultra-v2")
+    }
+
+    @Test("--engine cohere --method unknown rejects")
     func fluidUnknownMethodRejects() throws {
         let cli = try TranscribeCLI.parse([
             "--mic", "/mic.wav",
-            "--engine", "fluid",
+            "--engine", "cohere",
             "--method", "nonexistent-model"
         ])
         let writer = CapturingOutputWriter()

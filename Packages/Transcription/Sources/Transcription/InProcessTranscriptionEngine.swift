@@ -75,8 +75,11 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
         if components.contains(.speakerID) {
             try await downloadSpeakerKitIfNeeded(status: status)
         }
-        if components.contains(.fluid) {
-            try await downloadFluidIfNeeded(status: status)
+        if components.contains(.cohere) {
+            try await downloadFluidIfNeeded(model: FluidModelCatalog.cohereNano, status: status)
+        }
+        if components.contains(.parakeet) {
+            try await downloadFluidIfNeeded(model: FluidModelCatalog.parakeetUltra, status: status)
         }
         Self.log.debug("ensureModelsDownloaded: complete")
     }
@@ -115,7 +118,7 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
                 locale: locale,
                 status: { _ in } // status messages go through the XPC status channel
             )
-        case .fluid:
+        case .cohere, .parakeet:
             let fluidResult = try await runFluidSTT(
                 samples: mergeResult.samples,
                 config: config,
@@ -175,8 +178,10 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
                 )
             case .speakerID:
                 try ModelStorage.removeDirectory(ModelStorage.speakerIDDirectory)
-            case .fluid:
-                try FluidModelStore.delete(FluidModelCatalog.current)
+            case .cohere:
+                try FluidModelStore.delete(FluidModelCatalog.cohereNano)
+            case .parakeet:
+                try FluidModelStore.delete(FluidModelCatalog.parakeetUltra)
             }
         }
     }
@@ -202,8 +207,10 @@ extension InProcessTranscriptionEngine {
             )
         case .speakerID:
             speakerKitModelsPresent()
-        case .fluid:
-            FluidModelStore.isPresent(FluidModelCatalog.current)
+        case .cohere:
+            FluidModelStore.isPresent(FluidModelCatalog.cohereNano)
+        case .parakeet:
+            FluidModelStore.isPresent(FluidModelCatalog.parakeetUltra)
         }
     }
 
@@ -391,7 +398,7 @@ private extension InProcessTranscriptionEngine {
         switch engine {
         case .whisper: results.first?.language ?? "unknown"
         case .apple: locale ?? "unknown"
-        case .fluid: fluidLanguage ?? "unknown"
+        case .cohere, .parakeet: fluidLanguage ?? "unknown"
         }
     }
 }
@@ -470,8 +477,11 @@ private extension InProcessTranscriptionEngine {
         if components.contains(.speakerID), !Self.speakerKitModelsPresent() {
             requiredBytes += Self.estimatedSpeakerIDDownloadBytes
         }
-        if components.contains(.fluid), !FluidModelStore.isPresent(FluidModelCatalog.current) {
-            requiredBytes += FluidModelCatalog.current.estimatedDownloadBytes
+        if components.contains(.cohere), !FluidModelStore.isPresent(FluidModelCatalog.cohereNano) {
+            requiredBytes += FluidModelCatalog.cohereNano.estimatedDownloadBytes
+        }
+        if components.contains(.parakeet), !FluidModelStore.isPresent(FluidModelCatalog.parakeetUltra) {
+            requiredBytes += FluidModelCatalog.parakeetUltra.estimatedDownloadBytes
         }
         guard requiredBytes > 0 else { return }
 
@@ -518,8 +528,10 @@ private extension InProcessTranscriptionEngine {
         }
     }
 
-    func downloadFluidIfNeeded(status: @escaping @Sendable (String) -> Void) async throws {
-        let model = FluidModelCatalog.current
+    func downloadFluidIfNeeded(
+        model: FluidModel,
+        status: @escaping @Sendable (String) -> Void
+    ) async throws {
         do {
             let didDownload = try await FluidModelStore.ensureDownloaded(model, status: status)
             if didDownload {

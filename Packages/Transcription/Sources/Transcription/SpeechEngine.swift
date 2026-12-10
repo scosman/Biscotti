@@ -2,7 +2,13 @@
 public enum SpeechEngine: String, Codable, Sendable, CaseIterable {
     case whisper
     case apple
-    case fluid
+    case cohere
+    case parakeet
+
+    /// Whether this engine is backed by FluidAudio.
+    public var isFluid: Bool {
+        self == .cohere || self == .parakeet
+    }
 }
 
 /// Separately downloadable model components managed by this package.
@@ -12,8 +18,10 @@ public enum ModelComponent: String, Codable, Sendable, CaseIterable {
     case whisper
     /// SpeakerKit diarization model (models/argmaxinc/speakerkit-coreml).
     case speakerID
-    /// FluidAudio STT model (models/FluidInference/<folderName>).
-    case fluid
+    /// Cohere Transcribe 2.0 Nano model (models/FluidInference/cohere-transcribe-2.0-nano/q8).
+    case cohere
+    /// Parakeet TDT Ultra model (models/FluidInference/parakeet-ultra).
+    case parakeet
 }
 
 public extension Set<ModelComponent> {
@@ -22,7 +30,8 @@ public extension Set<ModelComponent> {
         switch engine {
         case .whisper: [.whisper, .speakerID]
         case .apple: [.speakerID]
-        case .fluid: [.fluid, .speakerID]
+        case .cohere: [.cohere, .speakerID]
+        case .parakeet: [.parakeet, .speakerID]
         }
     }
 }
@@ -53,9 +62,14 @@ public struct TranscriptionConfig: Codable, Sendable, Equatable {
         TranscriptionConfig(method: .appleV1, locale: locale)
     }
 
-    /// Config for the current Fluid method.
-    public static func fluid() -> TranscriptionConfig {
-        TranscriptionConfig(method: .fluidCurrent, locale: nil)
+    /// Config for the locked Cohere Nano method.
+    public static func cohere() -> TranscriptionConfig {
+        TranscriptionConfig(method: .cohereNanoV1, locale: nil)
+    }
+
+    /// Config for the locked Parakeet Ultra method.
+    public static func parakeet() -> TranscriptionConfig {
+        TranscriptionConfig(method: .parakeetUltraV2, locale: nil)
     }
 
     /// The engine this config targets.

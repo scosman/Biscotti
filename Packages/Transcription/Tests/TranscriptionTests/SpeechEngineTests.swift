@@ -21,16 +21,15 @@ struct MethodEngineMappingTests {
         #expect(TranscriptionMethod.appleV1.id == "apple-v1")
     }
 
-    @Test("Fluid method ids map to fluid engine")
+    @Test("Fluid method ids map to cohere/parakeet engines")
     func fluidMethods() {
-        #expect(TranscriptionMethod.parakeetUltraV1.engine == .fluid)
-        #expect(TranscriptionMethod.parakeetV3V1.engine == .fluid)
-        #expect(TranscriptionMethod.fluidCurrent.engine == .fluid)
+        #expect(TranscriptionMethod.parakeetUltraV2.engine == .parakeet)
+        #expect(TranscriptionMethod.cohereNanoV1.engine == .cohere)
     }
 
     @Test("TranscriptionMethod Codable round-trip")
     func methodCodable() throws {
-        let methods: [TranscriptionMethod] = [.v1, .v2, .appleV1, .parakeetUltraV1, .parakeetV3V1]
+        let methods: [TranscriptionMethod] = [.v1, .v2, .appleV1, .parakeetUltraV2, .cohereNanoV1]
         for method in methods {
             let data = try JSONEncoder().encode(method)
             let decoded = try JSONDecoder().decode(TranscriptionMethod.self, from: data)
@@ -60,12 +59,20 @@ struct TranscriptionConfigTests {
         #expect(config.engine == .apple)
     }
 
-    @Test("fluid factory produces correct config")
-    func fluidFactory() {
-        let config = TranscriptionConfig.fluid()
-        #expect(config.method == .fluidCurrent)
+    @Test("cohere factory produces correct config")
+    func cohereFactory() {
+        let config = TranscriptionConfig.cohere()
+        #expect(config.method == .cohereNanoV1)
         #expect(config.locale == nil)
-        #expect(config.engine == .fluid)
+        #expect(config.engine == .cohere)
+    }
+
+    @Test("parakeet factory produces correct config")
+    func parakeetFactory() {
+        let config = TranscriptionConfig.parakeet()
+        #expect(config.method == .parakeetUltraV2)
+        #expect(config.locale == nil)
+        #expect(config.engine == .parakeet)
     }
 
     @Test("config Codable round-trip")
@@ -74,7 +81,8 @@ struct TranscriptionConfigTests {
             .whisper(),
             .apple(locale: "en_US"),
             .apple(locale: "fr_FR"),
-            .fluid()
+            .cohere(),
+            .parakeet()
         ]
         for config in configs {
             let data = try JSONEncoder().encode(config)
@@ -101,16 +109,28 @@ struct ModelComponentTests {
         let components: Set<ModelComponent> = .required(for: .apple)
         #expect(components.contains(.speakerID))
         #expect(!components.contains(.whisper))
-        #expect(!components.contains(.fluid))
+        #expect(!components.contains(.cohere))
+        #expect(!components.contains(.parakeet))
         #expect(components.count == 1)
     }
 
-    @Test("required(for: .fluid) returns fluid + speakerID")
-    func requiredForFluid() {
-        let components: Set<ModelComponent> = .required(for: .fluid)
-        #expect(components.contains(.fluid))
+    @Test("required(for: .cohere) returns cohere + speakerID")
+    func requiredForCohere() {
+        let components: Set<ModelComponent> = .required(for: .cohere)
+        #expect(components.contains(.cohere))
         #expect(components.contains(.speakerID))
         #expect(!components.contains(.whisper))
+        #expect(!components.contains(.parakeet))
+        #expect(components.count == 2)
+    }
+
+    @Test("required(for: .parakeet) returns parakeet + speakerID")
+    func requiredForParakeet() {
+        let components: Set<ModelComponent> = .required(for: .parakeet)
+        #expect(components.contains(.parakeet))
+        #expect(components.contains(.speakerID))
+        #expect(!components.contains(.whisper))
+        #expect(!components.contains(.cohere))
         #expect(components.count == 2)
     }
 
@@ -228,13 +248,22 @@ struct XPCDownloadRequestTests {
         #expect(decoded.componentSet == .required(for: .whisper))
     }
 
-    @Test("fluid components round-trip")
-    func fluidComponentsRoundTrip() throws {
-        let request = XPCDownloadRequest(components: .required(for: .fluid))
+    @Test("cohere components round-trip")
+    func cohereComponentsRoundTrip() throws {
+        let request = XPCDownloadRequest(components: .required(for: .cohere))
         let data = try JSONEncoder().encode(request)
         let decoded = try JSONDecoder().decode(XPCDownloadRequest.self, from: data)
 
-        #expect(decoded.componentSet == .required(for: .fluid))
+        #expect(decoded.componentSet == .required(for: .cohere))
+    }
+
+    @Test("parakeet components round-trip")
+    func parakeetComponentsRoundTrip() throws {
+        let request = XPCDownloadRequest(components: .required(for: .parakeet))
+        let data = try JSONEncoder().encode(request)
+        let decoded = try JSONDecoder().decode(XPCDownloadRequest.self, from: data)
+
+        #expect(decoded.componentSet == .required(for: .parakeet))
     }
 }
 

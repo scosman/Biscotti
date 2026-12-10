@@ -1045,8 +1045,10 @@ public extension MeetingDetailViewModel {
             .apple(locale: core.speechEngines.appleLocale)
         case .whisper:
             .whisper()
-        case .fluid:
-            .fluid() // Stage 6: Fluid re-transcribe config
+        case .cohere:
+            .cohere() // TODO: Phase 9 — Fluid re-transcribe config
+        case .parakeet:
+            .parakeet() // TODO: Phase 9 — Fluid re-transcribe config
         }
         core.enqueueReTranscription(meetingID: meetingID, config: config)
     }

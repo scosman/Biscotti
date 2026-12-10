@@ -25,13 +25,13 @@ struct TranscribeCLI: AsyncParsableCommand {
     @Option(name: .long, help: "Comma-separated custom vocabulary terms.")
     var vocab: String?
 
-    @Option(name: .long, help: "STT engine: whisper (default), apple, or fluid.")
+    @Option(name: .long, help: "STT engine: whisper (default), apple, cohere, or parakeet.")
     var engine: String?
 
     @Option(name: .long, help: "Locale for Apple Speech (e.g. en_US). Required when --engine apple.")
     var locale: String?
 
-    @Option(name: .long, help: "Fluid method id (e.g. parakeet-ultra-v1). Defaults to the locked model.")
+    @Option(name: .long, help: "Fluid method id (e.g. parakeet-ultra-v2). Defaults to the engine's locked model.")
     var method: String?
 
     @Flag(name: .long, help: "Output TranscriptResult as JSON to stdout.")
@@ -58,11 +58,20 @@ struct TranscribeCLI: AsyncParsableCommand {
 
         let transcriber = Transcriber(backend: .inProcess)
 
-        // Download the components the engine needs.
-        // For Fluid, only download .fluid when using the locked model (fluidCurrent).
-        // Other Fluid models download inside FluidSTT (fluid_engine.md §13).
-        let components: Set<ModelComponent> = if config.engine == .fluid {
-            config.method == .fluidCurrent ? [.speakerID, .fluid] : [.speakerID]
+        // Download the locked model's component via ensureModelsDownloaded.
+        // Other Fluid models (non-locked) download inside FluidSTT (fluid_engine.md §13).
+        let components: Set<ModelComponent> = if config.engine.isFluid {
+            if let model = FluidModelCatalog.model(forMethodID: config.method.id),
+               model.id == FluidModelCatalog.parakeetUltra.id
+            {
+                [.speakerID, .parakeet]
+            } else if let model = FluidModelCatalog.model(forMethodID: config.method.id),
+                      model.id == FluidModelCatalog.cohereNano.id
+            {
+                [.speakerID, .cohere]
+            } else {
+                [.speakerID] // non-locked model; FluidSTT downloads it
+            }
         } else {
             .required(for: config.engine)
         }
@@ -107,18 +116,26 @@ struct TranscribeCLI: AsyncParsableCommand {
                 throw ExitCode.failure
             }
             return .apple(locale: loc)
-        case "fluid":
-            return try buildFluidConfig(writer: writer)
+        case "fluid", "cohere":
+            // "fluid" accepted for backward compatibility with STTLab scripts.
+            return try buildFluidConfig(defaultMethod: .cohereNanoV1, writer: writer)
+        case "parakeet":
+            return try buildFluidConfig(defaultMethod: .parakeetUltraV2, writer: writer)
         default:
-            writer.writeStderr("Error: unknown engine '\(engineStr)'. Use 'whisper', 'apple', or 'fluid'.")
+            writer.writeStderr(
+                "Error: unknown engine '\(engineStr)'. Use 'whisper', 'apple', 'cohere', or 'parakeet'."
+            )
             throw ExitCode.failure
         }
     }
 
     /// Build a Fluid config, optionally targeting a specific method.
-    private func buildFluidConfig(writer: some OutputWriter) throws -> TranscriptionConfig {
+    private func buildFluidConfig(
+        defaultMethod: TranscriptionMethod,
+        writer: some OutputWriter
+    ) throws -> TranscriptionConfig {
         guard let methodID = method else {
-            return .fluid()
+            return TranscriptionConfig(method: defaultMethod, locale: nil)
         }
         guard FluidModelCatalog.model(forMethodID: methodID) != nil else {
             let known = FluidModelCatalog.all.map(\.id).joined(separator: ", ")

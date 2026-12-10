@@ -72,8 +72,8 @@ public final class SpeechEngineManager {
             return false
         case .whisper:
             return whisper == .downloaded
-        case .fluid:
-            return false // Stage 6: Fluid readiness check
+        case .cohere, .parakeet:
+            return false // TODO: Phase 9 — Fluid readiness check
         }
     }
 
@@ -105,8 +105,10 @@ public final class SpeechEngineManager {
             "Apple Speech (\(appleLanguageName) only)"
         case .whisper:
             "Whisper"
-        case .fluid:
-            "Fluid" // Stage 6: Fluid summary label
+        case .cohere:
+            "Cohere" // TODO: Phase 9 — Fluid summary labels
+        case .parakeet:
+            "Parakeet" // TODO: Phase 9 — Fluid summary labels
         }
     }
 
@@ -122,8 +124,10 @@ public final class SpeechEngineManager {
             .apple(locale: appleLocale)
         case .whisper:
             .whisper()
-        case .fluid:
-            .fluid() // Stage 6: Fluid job config
+        case .cohere:
+            .cohere() // TODO: Phase 9 — Fluid job config
+        case .parakeet:
+            .parakeet() // TODO: Phase 9 — Fluid job config
         }
     }
 
@@ -256,14 +260,14 @@ public extension SpeechEngineManager {
             guard hasEnoughDiskForWhisper else { return }
         case .apple:
             guard case .available = appleAvailability else { return }
-        case .fluid:
-            break // Stage 6: Fluid disk-space guard
+        case .cohere, .parakeet:
+            break // TODO: Phase 9 — Fluid disk-space guard
         }
         await writeSelection(engine)
         switch engine {
         case .whisper: await downloadWhisperModels()
         case .apple: await downloadAppleAssets()
-        case .fluid: break // Stage 6: Fluid download
+        case .cohere, .parakeet: break // TODO: Phase 9 — Fluid download
         }
     }
 

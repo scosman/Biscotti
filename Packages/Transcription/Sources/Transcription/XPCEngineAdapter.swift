@@ -136,8 +136,10 @@ final class XPCEngineAdapter: TranscriptionEngine, @unchecked Sendable {
                 )
             case .speakerID:
                 try ModelStorage.removeDirectory(ModelStorage.speakerIDDirectory)
-            case .fluid:
-                try FluidModelStore.delete(FluidModelCatalog.current)
+            case .cohere:
+                try FluidModelStore.delete(FluidModelCatalog.cohereNano)
+            case .parakeet:
+                try FluidModelStore.delete(FluidModelCatalog.parakeetUltra)
             }
         }
     }

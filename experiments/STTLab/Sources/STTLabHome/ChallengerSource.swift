@@ -24,8 +24,9 @@ public enum ChallengerSource: Sendable {
     static func fluidDisplayName(runTag tag: String) -> String {
         let base = tag.components(separatedBy: "+").first ?? tag
         switch base {
-        case "parakeet-ultra-v1": return "Parakeet Ultra"
-        case "parakeet-v3-v1": return "Parakeet v3"
+        case "parakeet-ultra-v2": return "Parakeet Ultra"
+        case "parakeet-ultra-v1": return "Parakeet Ultra (v1)" // legacy run data
+        case "parakeet-v3-v1": return "Parakeet v3" // legacy run data
         case "cohere-nano-v1": return "Cohere Nano"
         case "nemotron-probe": return "Nemotron (probe)"
         default: return base
@@ -66,7 +67,7 @@ public enum ChallengerParseError: Error, CustomStringConvertible {
         case .missingResultsDir:
             return "--results is required when --challenger is apple"
         case .emptyRunTag:
-            return "--challenger fluid: requires a run tag (e.g. fluid:parakeet-ultra-v1)"
+            return "--challenger fluid: requires a run tag (e.g. fluid:parakeet-ultra-v2)"
         case let .unknownFormat(s):
             return "Unknown --challenger format: \(s) (expected 'apple' or 'fluid:<runTag>')"
         }

@@ -38,9 +38,10 @@ enum MethodResolver {
         _ method: TranscriptionMethod,
         physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
     ) -> ResolvedMethodSettings {
-        // Check Fluid catalog first (method ids like "parakeet-ultra-v1").
-        if FluidModelCatalog.model(forMethodID: method.id) != nil {
-            return resolveFluid(physicalMemory: physicalMemory)
+        // Check Fluid catalog first (method ids like "parakeet-ultra-v2", "cohere-nano-v1").
+        if let model = FluidModelCatalog.model(forMethodID: method.id) {
+            let engine: SpeechEngine = model.family == .cohere ? .cohere : .parakeet
+            return resolveFluid(engine: engine, physicalMemory: physicalMemory)
         }
         switch method.id {
         case "v1":
@@ -84,14 +85,17 @@ enum MethodResolver {
         )
     }
 
-    // MARK: - Fluid
+    // MARK: - Fluid (Cohere / Parakeet)
 
-    private static func resolveFluid(physicalMemory: UInt64) -> ResolvedMethodSettings {
+    private static func resolveFluid(
+        engine: SpeechEngine,
+        physicalMemory: UInt64
+    ) -> ResolvedMethodSettings {
         let eightGB: UInt64 = 8 * 1024 * 1024 * 1024
         let isLowRAM = physicalMemory <= eightGB
 
         return ResolvedMethodSettings(
-            engine: .fluid,
+            engine: engine,
             sttModel: sttModel,
             sttModelRepo: defaultRepo,
             enableWordTimestamps: true,

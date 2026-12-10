@@ -175,7 +175,7 @@ public extension OnboardingViewModel {
         switch appCore.speechEngines.target {
         case .apple: appCore.speechEngines.apple
         case .whisper: appCore.speechEngines.whisper
-        case .fluid: .notDownloaded // Stage 6: Fluid download state
+        case .cohere, .parakeet: .notDownloaded // TODO: Phase 9 — Fluid download state
         }
     }
 

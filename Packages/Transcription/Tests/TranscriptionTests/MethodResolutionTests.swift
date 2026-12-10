@@ -80,33 +80,36 @@ struct MethodResolutionTests {
         #expect(settings.diarizationStrategy == .subsegment)
     }
 
-    // MARK: - Fluid
+    // MARK: - Fluid (Parakeet + Cohere)
 
-    @Test("parakeet-ultra-v1 resolves with fluid engine")
-    func fluidUltraResolvesCorrectly() {
+    @Test("parakeet-ultra-v2 resolves with parakeet engine")
+    func parakeetUltraResolvesCorrectly() {
         let sixteenGB: UInt64 = 16 * 1024 * 1024 * 1024
-        let settings = MethodResolver.resolve(.parakeetUltraV1, physicalMemory: sixteenGB)
+        let settings = MethodResolver.resolve(.parakeetUltraV2, physicalMemory: sixteenGB)
 
-        #expect(settings.engine == .fluid)
+        #expect(settings.engine == .parakeet)
         #expect(settings.diarizationStrategy == .subsegment)
         #expect(settings.enableWordTimestamps == true)
         #expect(settings.sequentialLoading == false)
     }
 
-    @Test("parakeet-v3-v1 resolves with fluid engine")
-    func fluidV3ResolvesCorrectly() {
+    @Test("cohere-nano-v1 resolves with cohere engine")
+    func cohereNanoResolvesCorrectly() {
         let sixteenGB: UInt64 = 16 * 1024 * 1024 * 1024
-        let settings = MethodResolver.resolve(.parakeetV3V1, physicalMemory: sixteenGB)
+        let settings = MethodResolver.resolve(.cohereNanoV1, physicalMemory: sixteenGB)
 
-        #expect(settings.engine == .fluid)
+        #expect(settings.engine == .cohere)
+        #expect(settings.diarizationStrategy == .subsegment)
+        #expect(settings.enableWordTimestamps == true)
+        #expect(settings.sequentialLoading == false)
     }
 
     @Test("fluid methods enable sequential loading on low RAM")
     func fluidLowRAM() {
         let eightGB: UInt64 = 8 * 1024 * 1024 * 1024
-        let settings = MethodResolver.resolve(.parakeetUltraV1, physicalMemory: eightGB)
+        let settings = MethodResolver.resolve(.parakeetUltraV2, physicalMemory: eightGB)
 
-        #expect(settings.engine == .fluid)
+        #expect(settings.engine == .parakeet)
         #expect(settings.sequentialLoading == true)
     }
 }

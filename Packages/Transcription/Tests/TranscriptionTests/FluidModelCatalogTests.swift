@@ -10,20 +10,26 @@ struct FluidModelCatalogTests {
         #expect(Set(ids).count == ids.count, "Duplicate model ids in catalog")
     }
 
-    @Test("all catalog entries derive fluid engine")
+    @Test("all catalog entries derive a Fluid engine (cohere or parakeet)")
     func allEntriesAreFluid() {
         for model in FluidModelCatalog.all {
             let method = TranscriptionMethod(id: model.id)
-            #expect(method.engine == .fluid, "\(model.id) should map to .fluid")
+            #expect(method.engine.isFluid, "\(model.id) should map to a Fluid engine")
         }
     }
 
-    @Test("fluidCurrent is in the catalog")
-    func fluidCurrentInCatalog() {
-        let currentID = TranscriptionMethod.fluidCurrent.id
-        let found = FluidModelCatalog.model(forMethodID: currentID)
-        #expect(found != nil, "fluidCurrent must be a catalog entry")
-        #expect(found?.id == currentID)
+    @Test("parakeetUltra convenience accessor returns the catalog entry")
+    func parakeetUltraInCatalog() {
+        let model = FluidModelCatalog.parakeetUltra
+        #expect(model.id == TranscriptionMethod.parakeetUltraV2.id)
+        #expect(model.family == .parakeetTDT)
+    }
+
+    @Test("cohereNano convenience accessor returns the catalog entry")
+    func cohereNanoInCatalog() {
+        let model = FluidModelCatalog.cohereNano
+        #expect(model.id == TranscriptionMethod.cohereNanoV1.id)
+        #expect(model.family == .cohere)
     }
 
     @Test("revision overrides table is populated for all models")
@@ -78,9 +84,9 @@ struct FluidModelCatalogTests {
         #expect(langs.contains("ko"))
     }
 
-    @Test("cohereNanoV1 method maps to fluid engine")
-    func cohereEngineIsFluid() {
-        #expect(TranscriptionMethod.cohereNanoV1.engine == .fluid)
+    @Test("cohereNanoV1 method maps to cohere engine")
+    func cohereEngineIsCohere() {
+        #expect(TranscriptionMethod.cohereNanoV1.engine == .cohere)
     }
 
     @Test("Cohere entry has nil Parakeet-only fields")

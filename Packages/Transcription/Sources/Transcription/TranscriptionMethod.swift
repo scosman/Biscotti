@@ -29,24 +29,20 @@ public struct TranscriptionMethod: Sendable, Equatable, Codable {
     /// from attributed-string runs; diarization uses SpeakerKit (same as Whisper).
     public static let appleV1 = TranscriptionMethod(id: "apple-v1")
 
-    /// Parakeet Ultra via FluidAudio (Parakeet TDT family, int8 precision).
-    public static let parakeetUltraV1 = TranscriptionMethod(id: "parakeet-ultra-v1")
-
-    /// Parakeet v3 via FluidAudio (Parakeet TDT family, int8V2 precision).
-    public static let parakeetV3V1 = TranscriptionMethod(id: "parakeet-v3-v1")
+    /// Parakeet Ultra via FluidAudio (Parakeet TDT family, int8, melChunkContext on).
+    public static let parakeetUltraV2 = TranscriptionMethod(id: "parakeet-ultra-v2")
 
     /// Cohere Transcribe 2.0 Nano via FluidAudio (Cohere family).
     public static let cohereNanoV1 = TranscriptionMethod(id: "cohere-nano-v1")
-
-    /// The locked Fluid model. Set at the lock (stage 4); `parakeetUltraV1` until then.
-    public static let fluidCurrent: TranscriptionMethod = .parakeetUltraV1
 
     /// The current default method the engine uses.
     public static let current: TranscriptionMethod = .v2
 
     /// Which STT engine this method uses.
     public var engine: SpeechEngine {
-        if FluidModelCatalog.model(forMethodID: id) != nil { return .fluid }
+        if let model = FluidModelCatalog.model(forMethodID: id) {
+            return model.family == .cohere ? .cohere : .parakeet
+        }
         return id.hasPrefix("apple") ? .apple : .whisper
     }
 }

@@ -10,7 +10,7 @@ public enum FluidModelFamily: String, Sendable, Equatable {
 /// A FluidAudio ASR model known to Biscotti: identity, download coordinates,
 /// and the FluidAudio settings needed to load and run it.
 public struct FluidModel: Sendable, Equatable, Identifiable {
-    /// Method id (e.g. "parakeet-ultra-v1"). Doubles as the model identity.
+    /// Method id (e.g. "parakeet-ultra-v2"). Doubles as the model identity.
     public let id: String
 
     /// Which family adapter to use.
@@ -85,33 +85,20 @@ public enum FluidModelCatalog {
 
     // MARK: - Catalog entries
 
-    /// All production Fluid models.
+    /// All production Fluid models (locked: Parakeet Ultra v2 and Cohere Nano v1).
     public static let all: [FluidModel] = [
         FluidModel(
-            id: TranscriptionMethod.parakeetUltraV1.id,
+            id: TranscriptionMethod.parakeetUltraV2.id,
             family: .parakeetTDT,
             repo: "FluidInference/parakeet-ultra-coreml",
             folderName: "parakeet-ultra",
             // Recorded from public HF API on 2026-12-08.
             revision: "95eaa59a39d4394f047a4dc5cce480388a60d1b6",
-            estimatedDownloadBytes: 750_000_000,
+            estimatedDownloadBytes: 650_000_000, // measured 632 MB on HF
             languages: parakeetLanguages,
             asrVersion: .ultra,
             encoderPrecision: .int8,
-            melChunkContext: nil
-        ),
-        FluidModel(
-            id: TranscriptionMethod.parakeetV3V1.id,
-            family: .parakeetTDT,
-            repo: "FluidInference/parakeet-tdt-0.6b-v3-coreml",
-            folderName: "parakeet-tdt-0.6b-v3",
-            // Recorded from public HF API on 2026-12-08.
-            revision: "7dd20fe6b1797d35f5e3307e8b1732d9a178edfe",
-            estimatedDownloadBytes: 750_000_000,
-            languages: parakeetLanguages,
-            asrVersion: .v3,
-            encoderPrecision: .int8V2,
-            melChunkContext: nil
+            melChunkContext: true // locked with melChunkContext on (Phase 5 A/B winner)
         ),
         FluidModel(
             id: TranscriptionMethod.cohereNanoV1.id,
@@ -123,7 +110,7 @@ public enum FluidModelCatalog {
             folderName: "cohere-transcribe-2.0-nano/q8",
             // Recorded from public HF API on 2026-12-09.
             revision: "98f452ae43451bd13c66d9a9ef697f439c5e8a61",
-            estimatedDownloadBytes: 600_000_000,
+            estimatedDownloadBytes: 600_000_000, // measured 585 MB required files on HF
             languages: cohereLanguages,
             asrVersion: nil,
             encoderPrecision: nil,
@@ -136,11 +123,18 @@ public enum FluidModelCatalog {
         all.first { $0.id == id }
     }
 
-    /// The locked model (the one `ModelComponent.fluid` maps to).
-    /// Safe: `fluidCurrent` is always in the catalog (test-guarded).
-    public static var current: FluidModel {
-        guard let entry = model(forMethodID: TranscriptionMethod.fluidCurrent.id) else {
-            preconditionFailure("fluidCurrent must be in catalog")
+    /// The locked Parakeet Ultra model (melChunkContext on).
+    public static var parakeetUltra: FluidModel {
+        guard let entry = model(forMethodID: TranscriptionMethod.parakeetUltraV2.id) else {
+            preconditionFailure("parakeetUltraV2 must be in catalog")
+        }
+        return entry
+    }
+
+    /// The locked Cohere Nano model.
+    public static var cohereNano: FluidModel {
+        guard let entry = model(forMethodID: TranscriptionMethod.cohereNanoV1.id) else {
+            preconditionFailure("cohereNanoV1 must be in catalog")
         }
         return entry
     }

@@ -29,7 +29,7 @@ struct FluidModelStoreTests {
 
     @Test("directory(for:) uses FluidInference/<folderName> layout for Parakeet")
     func directoryLayoutParakeet() {
-        let model = FluidModelCatalog.all[0] // parakeet-ultra-v1
+        let model = FluidModelCatalog.all[0] // parakeet-ultra-v2
         let dir = FluidModelStore.directory(for: model)
         let path = dir.path
         #expect(path.contains("FluidInference"))
@@ -97,7 +97,7 @@ struct FluidModelStoreTests {
         defer { Self.cleanup(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
-            let baseModel = FluidModelCatalog.all[0] // parakeet-ultra-v1
+            let baseModel = FluidModelCatalog.all[0] // parakeet-ultra-v2
             let variant = baseModel.with(melChunkContext: true)
 
             // Both point to the same directory.

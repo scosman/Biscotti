@@ -40,33 +40,35 @@ public enum FluidSTT {
             adapter: adapter, model: model, samples: samples
         )
 
-        // 4. Word building + language labelling
-        let transcript = assembleTranscript(
-            tokens: decoded.tokens, model: model,
-            loadSeconds: decoded.loadSeconds, decodeSeconds: decoded.decodeSeconds
-        )
-
-        // 5. Cohere loop guard: flag if the transcript has repeated word loops,
-        //    which Cohere Nano exhibits on some audio. The transcript is still
-        //    returned (the loop may cover only part of the output); callers
-        //    (STTLab, the production pipeline) can use this information.
+        // 4. Cohere loop guard: split-and-re-decode on detected loops,
+        //    and re-decode capped windows as two halves (functional spec §4.4).
+        var tokens = decoded.tokens
+        var cappedWindows = decoded.cappedWindows
         if model.family == .cohere {
-            let wordTexts = transcript.words.map(\.text)
-            if CohereLoopGuard.hasLoop(in: wordTexts) {
-                log.warning(
-                    "Cohere loop guard: repeated-word loop detected in \(model.id) output"
-                )
-            }
+            let result = await handleCohereRetries(
+                tokens: tokens,
+                cappedWindows: cappedWindows,
+                samples: samples,
+                model: model,
+                status: status
+            )
+            tokens = result.tokens
+            cappedWindows = result.cappedWindows
         }
 
-        return transcript
+        // 5. Word building + language labelling
+        return assembleTranscript(
+            tokens: tokens, model: model,
+            loadSeconds: decoded.loadSeconds, decodeSeconds: decoded.decodeSeconds
+        )
     }
 
     /// Result of a load-decode-unload cycle.
-    private struct DecodeResult {
+    struct DecodeResult {
         var tokens: [FluidToken]
         var loadSeconds: Double
         var decodeSeconds: Double
+        var cappedWindows: Int
     }
 
     /// Load, decode, and unload. Returns tokens with timing measurements.
@@ -92,9 +94,11 @@ public enum FluidSTT {
 
         // Decode (timed), always unloading afterwards
         let tokens: [FluidToken]
+        let cappedWindows: Int
         let decodeStart = CFAbsoluteTimeGetCurrent()
         do {
             tokens = try await adapter.transcribe(samples)
+            cappedWindows = await (adapter as? CohereAdapter)?.lastCappedWindows ?? 0
         } catch {
             await adapter.unload()
             if error is CancellationError { throw error }
@@ -116,7 +120,45 @@ public enum FluidSTT {
             throw TranscriptionError.transcriptionFailed("No speech decoded")
         }
 
-        return DecodeResult(tokens: tokens, loadSeconds: loadSeconds, decodeSeconds: decodeSeconds)
+        return DecodeResult(
+            tokens: tokens, loadSeconds: loadSeconds,
+            decodeSeconds: decodeSeconds, cappedWindows: cappedWindows
+        )
+    }
+
+    /// Handle Cohere-specific post-decode retries: loop-guard split-and-re-decode
+    /// and capped-window re-decode-as-two-halves (functional spec §4.4).
+    private static func handleCohereRetries(
+        tokens: [FluidToken],
+        cappedWindows: Int,
+        samples: [Float],
+        model: FluidModel,
+        status _: @escaping @Sendable (String) -> Void
+    ) async -> (tokens: [FluidToken], cappedWindows: Int) {
+        let words = FluidWordBuilder.words(from: tokens)
+        let wordTexts = words.map(\.text)
+        let loops = CohereLoopGuard.detectLoops(in: wordTexts)
+
+        // Split-and-re-decode on detected loop
+        if !loops.isEmpty {
+            if let result = await CohereRetryHelpers.retryLoop(
+                loops: loops, words: words, samples: samples, model: model
+            ) {
+                return result
+            }
+        }
+
+        // Capped-window re-decode-as-two-halves
+        if cappedWindows > 0 {
+            if let result = await CohereRetryHelpers.retryCappedWindows(
+                tokens: tokens, cappedWindows: cappedWindows,
+                hasLoop: !loops.isEmpty, samples: samples, model: model
+            ) {
+                return result
+            }
+        }
+
+        return (tokens, cappedWindows)
     }
 
     /// Build words, detect language, and assemble the final transcript.
@@ -191,5 +233,134 @@ public enum FluidSTT {
         let sumOfSquares = samples.reduce(Float(0)) { $0 + $1 * $1 }
         let rms = (sumOfSquares / Float(samples.count)).squareRoot()
         return rms < silenceRMSFloor
+    }
+}
+
+// MARK: - Cohere retry helpers (extracted for lint body-length)
+
+/// Helpers for Cohere loop-guard split-and-re-decode and capped-window
+/// re-decode-as-two-halves (functional spec §4.4).
+private enum CohereRetryHelpers {
+    private static let log = Logger(
+        subsystem: "net.scosman.biscotti",
+        category: "CohereRetry"
+    )
+
+    /// Decode a sample range with a fresh Cohere adapter, returning tokens
+    /// with times offset to absolute.
+    static func decodeCohereHalf(
+        samples: [Float],
+        model: FluidModel,
+        timeOffset: Double
+    ) async throws -> (tokens: [FluidToken], cappedWindows: Int) {
+        let adapter = CohereAdapter()
+        try await adapter.load(model)
+        let tokens: [FluidToken]
+        let capped: Int
+        do {
+            tokens = try await adapter.transcribe(samples)
+            capped = await adapter.lastCappedWindows
+        } catch {
+            await adapter.unload()
+            throw error
+        }
+        await adapter.unload()
+        let adjusted = tokens.map { tok in
+            FluidToken(
+                text: tok.text,
+                start: tok.start + timeOffset,
+                end: tok.end + timeOffset,
+                confidence: tok.confidence
+            )
+        }
+        return (adjusted, capped)
+    }
+
+    /// Split audio at the first loop's midpoint, re-decode both halves,
+    /// and return the combined result if the loop is resolved.
+    static func retryLoop(
+        loops: [CohereLoopGuard.Loop],
+        words: [FluidWord],
+        samples: [Float],
+        model: FluidModel
+    ) async -> (tokens: [FluidToken], cappedWindows: Int)? {
+        log.warning(
+            "Cohere loop guard: \(loops.count) loop(s) detected, attempting split-and-re-decode"
+        )
+        let loop = loops[0]
+        let loopStartWord = words[loop.startIndex]
+        let loopEndIdx = min(
+            loop.startIndex + loop.runLength * loop.repetitions - 1,
+            words.count - 1
+        )
+        let loopEndWord = words[loopEndIdx]
+        let splitTime = (loopStartWord.start + loopEndWord.end) / 2.0
+        let splitSample = Int(splitTime * 16000.0)
+
+        guard splitSample > 0, splitSample < samples.count else { return nil }
+        do {
+            let firstHalf = Array(samples[0 ..< splitSample])
+            let secondHalf = Array(samples[splitSample...])
+            let (tokA, capA) = try await decodeCohereHalf(
+                samples: firstHalf, model: model, timeOffset: 0
+            )
+            let (tokB, capB) = try await decodeCohereHalf(
+                samples: secondHalf, model: model, timeOffset: splitTime
+            )
+            let combined = tokA + tokB
+            let combinedTexts = FluidWordBuilder.words(from: combined).map(\.text)
+            if !CohereLoopGuard.hasLoop(in: combinedTexts) {
+                log.info("Cohere loop guard: split-and-re-decode resolved the loop")
+                return (combined, capA + capB)
+            }
+            log.warning("Cohere loop guard: split still loops, keeping original")
+        } catch {
+            log.warning("Cohere loop guard: split failed (\(error.localizedDescription))")
+        }
+        return nil
+    }
+
+    /// Split audio at the midpoint, re-decode both halves, and return
+    /// the combined result if it has more words and no loop.
+    static func retryCappedWindows(
+        tokens: [FluidToken],
+        cappedWindows: Int,
+        hasLoop: Bool,
+        samples: [Float],
+        model: FluidModel
+    ) async -> (tokens: [FluidToken], cappedWindows: Int)? {
+        log.warning(
+            "Cohere: \(cappedWindows) capped window(s), re-decoding as two halves"
+        )
+        let midSample = samples.count / 2
+        guard midSample > 0 else { return nil }
+        do {
+            let firstHalf = Array(samples[0 ..< midSample])
+            let secondHalf = Array(samples[midSample...])
+            let midTime = Double(midSample) / 16000.0
+            let (tokA, capA) = try await decodeCohereHalf(
+                samples: firstHalf, model: model, timeOffset: 0
+            )
+            let (tokB, capB) = try await decodeCohereHalf(
+                samples: secondHalf, model: model, timeOffset: midTime
+            )
+            let combined = tokA + tokB
+            let combinedWords = FluidWordBuilder.words(from: combined)
+            let originalWords = FluidWordBuilder.words(from: tokens)
+            let combinedHasLoop = CohereLoopGuard.hasLoop(in: combinedWords.map(\.text))
+
+            if !combinedHasLoop, combinedWords.count >= originalWords.count {
+                log.info("Cohere: capped re-decode produced \(combinedWords.count) words (was \(originalWords.count))")
+                return (combined, capA + capB)
+            }
+            if !combinedHasLoop, !hasLoop, combinedWords.count > originalWords.count {
+                log.info("Cohere: capped re-decode more words (\(combinedWords.count) vs \(originalWords.count))")
+                return (combined, capA + capB)
+            }
+            log.info("Cohere: capped re-decode not better, keeping original")
+        } catch {
+            log.warning("Cohere: capped re-decode failed (\(error.localizedDescription))")
+        }
+        return nil
     }
 }

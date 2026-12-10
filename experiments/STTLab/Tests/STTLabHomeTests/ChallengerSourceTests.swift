@@ -34,18 +34,18 @@ struct ChallengerSourceTests {
         }
     }
 
-    @Test("parse 'fluid:parakeet-ultra-v1' returns .fluid")
+    @Test("parse 'fluid:parakeet-ultra-v2' returns .fluid")
     func parseFluid() throws {
         let params = FluidSegmenter.Parameters(
             pauseSplitSeconds: 3, sentenceSplitMinSeconds: 8, maxSegmentSeconds: 30
         )
         let source = try ChallengerSource.parse(
-            "fluid:parakeet-ultra-v1",
+            "fluid:parakeet-ultra-v2",
             resultsDir: nil,
             parameters: params
         )
         if case let .fluid(tag, p) = source {
-            #expect(tag == "parakeet-ultra-v1")
+            #expect(tag == "parakeet-ultra-v2")
             #expect(p == params)
         } else {
             Issue.record("Expected .fluid case")
@@ -85,16 +85,23 @@ struct ChallengerSourceTests {
     @Test("displayName for known Fluid run tags")
     func displayNameFluid() {
         let source = ChallengerSource.fluid(
-            runTag: "parakeet-ultra-v1",
+            runTag: "parakeet-ultra-v2",
             parameters: .tuned
         )
         #expect(source.displayName == "Parakeet Ultra")
 
-        let v3 = ChallengerSource.fluid(
-            runTag: "parakeet-v3-v1",
+        let cohere = ChallengerSource.fluid(
+            runTag: "cohere-nano-v1",
             parameters: .tuned
         )
-        #expect(v3.displayName == "Parakeet v3")
+        #expect(cohere.displayName == "Cohere Nano")
+
+        // Legacy v1 run data still maps to a recognizable name.
+        let v1 = ChallengerSource.fluid(
+            runTag: "parakeet-ultra-v1",
+            parameters: .tuned
+        )
+        #expect(v1.displayName == "Parakeet Ultra (v1)")
     }
 
     @Test("Fluid loader produces EngineTranscript from synthetic output")

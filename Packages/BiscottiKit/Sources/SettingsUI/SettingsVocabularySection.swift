@@ -50,12 +50,11 @@ extension SettingsView {
             VocabularyListSheet(viewModel: viewModel)
         }
         .alert(
-            "Requires Whisper Transcription",
-            isPresented: $viewModel.showRequiresWhisperAlert
+            viewModel.requiresVocabularyEngineAlertTitle,
+            isPresented: $viewModel.showRequiresVocabularyEngineAlert
         ) {
             Button("Cancel", role: .cancel) {}
-            // TODO(Phase 10): update button text to reference vocabularyEngine name
-            Button("Switch to Whisper") {
+            Button(viewModel.requiresVocabularyEngineButtonText) {
                 Task { await viewModel.switchToVocabularyEngine() }
             }
         } message: {

@@ -1,6 +1,7 @@
 import AppCore
 import DataStore
 import Foundation
+import Transcription
 import TranscriptionService
 
 /// Which action is blocked by the vocabulary alert.
@@ -155,6 +156,16 @@ public final class SpeechModelSheetViewModel {
         return base
     }
 
+    /// Message for the "Turn Off Custom Vocabulary?" alert.
+    /// Uses the pending engine name from the stashed action.
+    public var turnOffVocabularyMessage: String {
+        if let engine = pendingAction?.engine {
+            let name = SpeechEngineDisplay.name(engine)
+            return "\(name) doesn\u{2019}t support custom vocabulary. You need to disable it to switch models."
+        }
+        return "This model doesn\u{2019}t support custom vocabulary. You need to disable it to switch models."
+    }
+
     /// Message for the "Apple Speech requires macOS 26" learn-more alert.
     public var learnMoreMessage: String {
         "This Mac is running macOS \(engines.osMajorVersion). Update macOS to use Apple\u{2019}s built-in speech model. Whisper works on this Mac today."
@@ -185,7 +196,49 @@ public final class SpeechModelSheetViewModel {
             ],
             isAnyDownloadInFlight: engines.isAnyDownloadInFlight,
             isJobInFlight: core.transcription.isJobInFlight,
-            osMajor: engines.osMajorVersion
+            osMajor: engines.osMajorVersion,
+            languages: languageInputs
         )
+    }
+
+    /// Builds `LanguageTraitInput` values for each engine.
+    private var languageInputs: [SpeechEngine: LanguageTraitInput] {
+        var result: [SpeechEngine: LanguageTraitInput] = [
+            .whisper: LanguageTraitInput(
+                codes: SpeechEngineLanguages.whisper,
+                mode: .auto
+            ),
+            .cohere: LanguageTraitInput(
+                codes: SpeechEngineLanguages.cohere,
+                mode: .auto
+            ),
+            .parakeet: LanguageTraitInput(
+                codes: SpeechEngineLanguages.parakeet,
+                mode: .auto
+            )
+        ]
+
+        // Apple: use runtime locales reduced to distinct language codes
+        switch engines.appleAvailability {
+        case .available:
+            var seen = Set<String>()
+            var distinct: [String] = []
+            for option in engines.appleLocales {
+                let code = Locale(identifier: option.id).language.languageCode?.identifier ?? option.id
+                if seen.insert(code).inserted {
+                    distinct.append(code)
+                }
+            }
+            let defaultLangCode = Locale(identifier: engines.appleLocale)
+                .language.languageCode?.identifier ?? "en"
+            result[.apple] = LanguageTraitInput(
+                codes: distinct,
+                mode: .manual(defaultCode: defaultLangCode)
+            )
+        default:
+            result[.apple] = LanguageTraitInput(codes: [], mode: .unavailable)
+        }
+
+        return result
     }
 }

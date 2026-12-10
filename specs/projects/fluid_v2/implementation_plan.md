@@ -83,7 +83,7 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
   - **`sttEngineChosenByUser` flag** (decided 2026-12-09, functional spec §8.6 item 4): new persisted `Bool`, default `false`. Set `true` when the user picks an engine in the model-choice sheet or in onboarding (explicit choice). Also set `true` as soon as the user clicks the sidebar upgrade prompt and the selection screen opens — seeing the choices and not changing is their choice. App-made writes (`persistTargetIfUnset()` default, the existing-user pin) do **not** set it. Existing Whisper users with the flag `false` see the sidebar upgrade prompt. Apple users: no prompt. New users get the RAM-appropriate Fluid engine by default, so no prompt.
   - **Sidebar upgrade prompt** (Phase 7 decision): shows when selected engine is Whisper **and** `sttEngineChosenByUser == false`. **No dismiss action.** Clicking it sets the flag `true` and opens Settings → the model-choice sheet.
   - Tests (`app_integration.md` §2–3, §7–10).
-- [ ] **Phase 10: UI.**
+- [x] **Phase 10: UI.**
   - Sheet four rows, order, alerts, "Language:" line.
   - `SpeechEngineLanguages` + `LanguageListFormatter` help tags.
   - Onboarding row, Re-transcribe submenu, licence notices.

@@ -23,7 +23,6 @@ public struct SpeechModelSheet: View {
             Text("Speech to Text Model")
                 .font(.headline)
 
-            // TODO(Phase 10): update copy for four engines
             Text(
                 "Choose the model used to transcribe your meetings. All run entirely on your Mac."
             )
@@ -88,10 +87,7 @@ public struct SpeechModelSheet: View {
                 viewModel.confirmTurnOffVocabulary()
             }
         } message: {
-            // TODO(Phase 10): generalize engine name in alert text
-            Text(
-                "This model doesn\u{2019}t support custom vocabulary. You need to disable it to switch."
-            )
+            Text(viewModel.turnOffVocabularyMessage)
         }
         // Delete engine confirmation
         .confirmationDialog(
@@ -160,6 +156,11 @@ struct SpeechEngineRowView: View {
                 // Trait grid
                 traitGrid
 
+                // Apple locale picker line (below grid, only when available)
+                if row.showLocaleLine {
+                    localeLine
+                }
+
                 // Progress / failure
                 progressContent
             }
@@ -221,36 +222,35 @@ struct SpeechEngineRowView: View {
                         .foregroundStyle(trait.isPro ? .sage : .inkTertiary)
                 )
 
-            if trait.hasLocalePicker {
-                HStack(spacing: 4) {
-                    Text(trait.text)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(trait.isPro ? .ink : .inkSecondary)
-                        .fixedSize()
-                        .layoutPriority(1)
-
-                    localePicker
-                }
-            } else {
-                Text(trait.text)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(trait.isPro ? .ink : .inkSecondary)
-            }
+            Text(trait.text)
+                .font(.system(size: 12.5))
+                .foregroundStyle(trait.isPro ? .ink : .inkSecondary)
         }
+        .help(trait.help ?? "")
     }
 
-    private var localePicker: some View {
-        Picker("", selection: Binding(
-            get: { selectedLocale },
-            set: { onLocale($0) }
-        )) {
-            ForEach(localeOptions) { option in
-                Text(option.displayName).tag(option.id)
+    /// "Language:" line with the locale picker, shown below the Apple
+    /// trait grid when Apple is available (UI design SS2.7).
+    private var localeLine: some View {
+        HStack(spacing: 4) {
+            Text("Language:")
+                .font(Tokens.metadataFont)
+                .foregroundStyle(Tokens.secondaryText)
+
+            Picker("", selection: Binding(
+                get: { selectedLocale },
+                set: { onLocale($0) }
+            )) {
+                ForEach(localeOptions) { option in
+                    Text(option.displayName).tag(option.id)
+                }
             }
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .labelsHidden()
+
+            Spacer()
         }
-        .pickerStyle(.menu)
-        .controlSize(.small)
-        .labelsHidden()
     }
 
     // MARK: - Progress content

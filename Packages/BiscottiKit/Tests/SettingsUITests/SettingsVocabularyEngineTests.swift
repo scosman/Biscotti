@@ -104,7 +104,7 @@ struct SettingsVocabularyEngineTests {
 
         await viewModel.requestCustomVocabularyEnabled(true)
 
-        #expect(viewModel.showRequiresWhisperAlert == true)
+        #expect(viewModel.showRequiresVocabularyEngineAlert == true)
         // Did not actually enable
         #expect(viewModel.customVocabularyEnabled == false)
     }
@@ -126,7 +126,7 @@ struct SettingsVocabularyEngineTests {
 
         await viewModel.requestCustomVocabularyEnabled(true)
 
-        #expect(viewModel.showRequiresWhisperAlert == false)
+        #expect(viewModel.showRequiresVocabularyEngineAlert == false)
         #expect(viewModel.customVocabularyEnabled == true)
     }
 
@@ -146,7 +146,7 @@ struct SettingsVocabularyEngineTests {
 
         await viewModel.requestCustomVocabularyEnabled(true)
 
-        #expect(viewModel.showRequiresWhisperAlert == true)
+        #expect(viewModel.showRequiresVocabularyEngineAlert == true)
         #expect(viewModel.customVocabularyEnabled == false)
     }
 
@@ -168,11 +168,11 @@ struct SettingsVocabularyEngineTests {
 
         let viewModel = SettingsViewModel(core: fix.core)
         await viewModel.load()
-        viewModel.showRequiresWhisperAlert = true
+        viewModel.showRequiresVocabularyEngineAlert = true
 
         await viewModel.switchToVocabularyEngine()
 
-        #expect(viewModel.showRequiresWhisperAlert == false)
+        #expect(viewModel.showRequiresVocabularyEngineAlert == false)
         #expect(viewModel.customVocabularyEnabled == true)
         // Vocabulary engine is Whisper (the only vocab-capable engine)
         #expect(fix.speechEngines.selection == .whisper)
@@ -243,5 +243,47 @@ struct SettingsVocabularyEngineTests {
         await viewModel.load()
 
         #expect(viewModel.requiresVocabularyEngineAlertMessage.contains("downloads Whisper"))
+    }
+
+    // MARK: - Dynamic alert title and button text
+
+    @Test("requiresVocabularyEngineAlertTitle contains vocab engine name")
+    func alertTitleContainsEngineName() async throws {
+        let fix = try makeCoreFixture(
+            appleAvailability: .available,
+            appleLocales: ["en_US"],
+            appleEquivalent: "en_US",
+            appleInstalled: ["en_US"],
+            testName: "SettingsVocabEngine"
+        )
+        defer { fix.cleanup() }
+
+        await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.apple)
+
+        let viewModel = SettingsViewModel(core: fix.core)
+        await viewModel.load()
+
+        #expect(viewModel.requiresVocabularyEngineAlertTitle.contains("Whisper"))
+    }
+
+    @Test("requiresVocabularyEngineButtonText contains vocab engine name")
+    func buttonTextContainsEngineName() async throws {
+        let fix = try makeCoreFixture(
+            appleAvailability: .available,
+            appleLocales: ["en_US"],
+            appleEquivalent: "en_US",
+            appleInstalled: ["en_US"],
+            testName: "SettingsVocabEngine"
+        )
+        defer { fix.cleanup() }
+
+        await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.apple)
+
+        let viewModel = SettingsViewModel(core: fix.core)
+        await viewModel.load()
+
+        #expect(viewModel.requiresVocabularyEngineButtonText.contains("Switch to Whisper"))
     }
 }

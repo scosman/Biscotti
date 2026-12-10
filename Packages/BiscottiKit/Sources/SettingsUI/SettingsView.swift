@@ -298,6 +298,12 @@ private extension SettingsView {
                 viewModel: SpeechModelSheetViewModel(core: viewModel.appCore)
             )
         }
+        .onChange(of: viewModel.showSpeechModelsRequested) { _, requested in
+            if requested {
+                viewModel.showSpeechModelsRequested = false
+                showSpeechModels = true
+            }
+        }
         .sheet(item: $summaryPromptModel) { model in
             SummaryPromptSheet(
                 model: model,

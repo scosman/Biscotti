@@ -38,7 +38,10 @@ import UserNotifications
 /// `shellViewModel`/`menuBarViewModel` always invalidates the UI.
 ///
 /// - TODO: License/attribution screen for argmax-oss-swift and model
-///   licenses must be added before ship (Project 9).
+///   licenses must be added before ship (Project 9). Obligations include:
+///   Parakeet Ultra CC-BY-4.0 (attribution required), Cohere Transcribe
+///   Apache-2.0, FluidAudio Apache-2.0 notices, plus existing WhisperKit
+///   and SpeakerKit MIT. See `SpeechEngineDisplay.licences` for URLs.
 @main
 struct BiscottiApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self)

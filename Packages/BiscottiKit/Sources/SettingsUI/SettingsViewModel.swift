@@ -66,6 +66,10 @@ public final class SettingsViewModel {
     /// (functional spec §5.2). Injected in tests.
     let presentSavePanel: @MainActor (String) -> URL?
 
+    /// Set to true by the sidebar upgrade prompt to open the speech model
+    /// sheet when Settings next appears. Consumed by `SettingsView.onChange`.
+    public var showSpeechModelsRequested = false
+
     // MARK: - General
 
     /// Launch at login toggle state. Reflects `SMAppService.mainApp.status`
@@ -125,8 +129,14 @@ public final class SettingsViewModel {
         )
     }
 
-    /// Whether the "Requires Whisper Transcription" alert is showing.
-    public var showRequiresWhisperAlert: Bool = false
+    /// Whether the "Requires {VocabEngine}" alert is showing.
+    public var showRequiresVocabularyEngineAlert: Bool = false
+
+    /// The vocabulary-capable engine the app should offer when vocabulary
+    /// needs to be enabled but the target can't use it.
+    public var vocabularyEngine: SpeechEngine {
+        appCore.speechEngines.vocabularyEngine
+    }
 
     /// Whether calendar-derived terms are included.
     public private(set) var calendarVocabularyEnabled: Bool = true
@@ -711,8 +721,7 @@ public extension SettingsViewModel {
     /// the target engine has no vocabulary support, shows the alert instead.
     func requestCustomVocabularyEnabled(_ enabled: Bool) async {
         if enabled, !appCore.speechEngines.isVocabularyCapable(appCore.speechEngines.target) {
-            // TODO(Phase 10): rename showRequiresWhisperAlert to showRequiresVocabularyEngineAlert
-            showRequiresWhisperAlert = true
+            showRequiresVocabularyEngineAlert = true
             return
         }
         await setCustomVocabularyEnabled(enabled)
@@ -721,7 +730,7 @@ public extension SettingsViewModel {
     /// Switches to the vocabulary-capable engine and enables custom vocabulary.
     /// Called from the "Requires {VocabEngine}" alert's confirm action.
     func switchToVocabularyEngine() async {
-        showRequiresWhisperAlert = false
+        showRequiresVocabularyEngineAlert = false
         let vocabEngine = appCore.speechEngines.vocabularyEngine
         if appCore.speechEngines.isReady(vocabEngine) {
             await appCore.speechEngines.writeSelectionChosen(vocabEngine)
@@ -729,6 +738,18 @@ public extension SettingsViewModel {
             await appCore.speechEngines.download(vocabEngine)
         }
         await setCustomVocabularyEnabled(true)
+    }
+
+    /// Alert title: "Requires {VocabEngine}".
+    var requiresVocabularyEngineAlertTitle: String {
+        let engineName = SpeechEngineDisplay.name(appCore.speechEngines.vocabularyEngine)
+        return "Requires \(engineName)"
+    }
+
+    /// Button text: "Switch to {VocabEngine}".
+    var requiresVocabularyEngineButtonText: String {
+        let engineName = SpeechEngineDisplay.name(appCore.speechEngines.vocabularyEngine)
+        return "Switch to \(engineName)"
     }
 
     /// Alert message for "Requires {VocabEngine}". Two variants

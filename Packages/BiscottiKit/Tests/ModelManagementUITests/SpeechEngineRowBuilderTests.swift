@@ -19,7 +19,8 @@ private func baseSnapshot(
     ],
     isAnyDownloadInFlight: Bool = false,
     isJobInFlight: Bool = false,
-    osMajor: Int = 26
+    osMajor: Int = 26,
+    languages: [SpeechEngine: LanguageTraitInput] = [:]
 ) -> SpeechEngineSnapshot {
     SpeechEngineSnapshot(
         availability: availability,
@@ -32,7 +33,8 @@ private func baseSnapshot(
         hasEnoughDisk: hasEnoughDisk,
         isAnyDownloadInFlight: isAnyDownloadInFlight,
         isJobInFlight: isJobInFlight,
-        osMajor: osMajor
+        osMajor: osMajor,
+        languages: languages
     )
 }
 
@@ -168,19 +170,24 @@ struct SpeechEngineRowBuilderAppleTests {
         let row = engineRow(for: .apple, in: snap)
         #expect(row.traits.count >= 3)
         #expect(row.traits.contains(where: { $0.text.contains("faster") && $0.isPro }))
-        #expect(row.traits.contains { $0.hasLocalePicker })
         #expect(row.traits.contains(where: { $0.text == "No custom vocabulary" && !$0.isPro }))
     }
 
-    @Test("Apple locale picker hidden when unavailable")
-    func appleLocalePickerHidden() {
+    @Test("Apple showLocaleLine true when available")
+    func appleShowLocaleLineWhenAvailable() {
+        let snap = baseSnapshot(apple: .downloaded)
+        let row = engineRow(for: .apple, in: snap)
+        #expect(row.showLocaleLine == true)
+    }
+
+    @Test("Apple showLocaleLine false when unavailable")
+    func appleShowLocaleLineWhenUnavailable() {
         let snap = baseSnapshot(
             availability: .requiresOSUpdate(currentMajor: 15),
             apple: .notDownloaded
         )
-        for trait in engineRow(for: .apple, in: snap).traits {
-            #expect(trait.hasLocalePicker == false)
-        }
+        let row = engineRow(for: .apple, in: snap)
+        #expect(row.showLocaleLine == false)
     }
 }
 
@@ -386,5 +393,122 @@ struct SpeechEngineRowBuilderEngineTests {
             engineRow(for: .apple, in: snap).technicalLine
                 == "SpeechTranscriber \u{00B7} macOS 26 \u{00B7} system download"
         )
+    }
+}
+
+// MARK: - Language trait integration
+
+@Suite("SpeechEngineRowBuilder -- language traits")
+struct SpeechEngineRowBuilderLanguageTraitTests {
+    @Test("Whisper row language trait has help text when input provided")
+    func whisperLangHelp() {
+        let snap = baseSnapshot(
+            languages: [.whisper: LanguageTraitInput(codes: ["en", "es", "fr"], mode: .auto)]
+        )
+        let row = engineRow(for: .whisper, in: snap)
+        // Should have a language trait with count
+        let langTrait = row.traits.first(where: { $0.text.contains("3 languages") })
+        #expect(langTrait != nil)
+        #expect(langTrait?.isPro == true)
+        #expect(langTrait?.help != nil)
+    }
+
+    @Test("Whisper row fallback when no language input")
+    func whisperLangFallback() {
+        let snap = baseSnapshot() // no languages dict
+        let row = engineRow(for: .whisper, in: snap)
+        let langTrait = row.traits.first(where: { $0.text.contains("100 languages") })
+        #expect(langTrait != nil)
+        #expect(langTrait?.help == nil) // fallback has no help
+    }
+
+    @Test("Cohere row language count is 14 when input provided")
+    func cohereLangCount() {
+        let codes = ["en", "es", "fr", "de", "pt", "it", "zh", "ja", "ko", "ru", "ar", "hi", "nl", "pl"]
+        let snap = baseSnapshot(
+            languages: [.cohere: LanguageTraitInput(codes: codes, mode: .auto)]
+        )
+        let row = engineRow(for: .cohere, in: snap)
+        #expect(row.traits.contains(where: { $0.text == "14 languages, auto-detection" }))
+    }
+
+    @Test("Apple row language trait in manual mode is not pro")
+    func appleLangManualNotPro() {
+        let snap = baseSnapshot(
+            apple: .downloaded,
+            languages: [.apple: LanguageTraitInput(codes: ["en", "fr", "de"], mode: .manual(defaultCode: "en"))]
+        )
+        let row = engineRow(for: .apple, in: snap)
+        let langTrait = row.traits.first(where: { $0.text.contains("3 languages") })
+        #expect(langTrait != nil)
+        #expect(langTrait?.isPro == false)
+    }
+
+    @Test("Apple row language trait unavailable mode shows Manual selection")
+    func appleLangUnavailable() {
+        let snap = baseSnapshot(
+            availability: .requiresOSUpdate(currentMajor: 15),
+            apple: .notDownloaded,
+            languages: [.apple: LanguageTraitInput(codes: [], mode: .unavailable)]
+        )
+        let row = engineRow(for: .apple, in: snap)
+        let langTrait = row.traits.first(where: { $0.text == "Manual selection" })
+        #expect(langTrait != nil)
+        #expect(langTrait?.isPro == false)
+    }
+
+    @Test("Parakeet row language trait has help text")
+    func parakeetLangHelp() {
+        let codes = [
+            "en", "es", "fr", "de", "pt", "it", "zh", "ja", "ko", "ru",
+            "ar", "hi", "nl", "pl", "tr", "sv", "uk", "vi", "id", "cs",
+            "bn", "ms", "fa", "th", "ta"
+        ]
+        let snap = baseSnapshot(
+            languages: [.parakeet: LanguageTraitInput(codes: codes, mode: .auto)]
+        )
+        let row = engineRow(for: .parakeet, in: snap)
+        let langTrait = row.traits.first(where: { $0.text.contains("25 languages") })
+        #expect(langTrait != nil)
+        #expect(langTrait?.help != nil)
+        // 25 > 16 so help should have "All languages:" section
+        #expect(langTrait?.help?.contains("All languages:") == true)
+    }
+
+    @Test("Non-Apple rows do not show locale line")
+    func nonAppleNoLocaleLine() {
+        let snap = baseSnapshot()
+        for engine: SpeechEngine in [.whisper, .cohere, .parakeet] {
+            let row = engineRow(for: engine, in: snap)
+            #expect(row.showLocaleLine == false)
+        }
+    }
+}
+
+// MARK: - Licence attribution
+
+@Suite("SpeechEngineDisplay -- licences")
+struct SpeechEngineDisplayLicenceTests {
+    @Test("Licence list has five entries")
+    func licenceCount() {
+        #expect(SpeechEngineDisplay.licences.count == 5)
+    }
+
+    @Test("Parakeet licence is CC-BY-4.0")
+    func parakeetLicence() {
+        let entry = SpeechEngineDisplay.licences.first(where: { $0.name.contains("Parakeet") })
+        #expect(entry?.licence == "CC-BY-4.0")
+    }
+
+    @Test("FluidAudio licence is Apache-2.0")
+    func fluidAudioLicence() {
+        let entry = SpeechEngineDisplay.licences.first(where: { $0.name == "FluidAudio" })
+        #expect(entry?.licence == "Apache-2.0")
+    }
+
+    @Test("WhisperKit licence is MIT")
+    func whisperKitLicence() {
+        let entry = SpeechEngineDisplay.licences.first(where: { $0.name.contains("WhisperKit") })
+        #expect(entry?.licence == "MIT")
     }
 }

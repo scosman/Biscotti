@@ -383,6 +383,18 @@ struct AppShellUpcomingSearchTests {
         #expect(shellVM.route == .settings)
     }
 
+    @Test("handleUpgradePromptTapped routes to settings and requests speech model sheet")
+    @MainActor
+    func handleUpgradePromptTappedOpensSettings() throws {
+        let fix = try makeCoreFixture(testName: "AppShellUITests")
+        defer { fix.cleanup() }
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        shellVM.handleUpgradePromptTapped()
+        #expect(shellVM.route == .settings)
+        #expect(shellVM.settingsViewModel.showSpeechModelsRequested == true)
+    }
+
     @Test("selectEvent routes to event preview")
     @MainActor
     func selectEventRoutes() throws {

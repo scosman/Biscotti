@@ -55,7 +55,7 @@ With four engines, relative claims must stay true. Speed is always stated relati
 
 | Engine | Today | New |
 |---|---|---|
-| Whisper | ✓ "Better with jargon & rare words" · ✓ "Any of 99 languages" · ✓ "Custom vocabulary" · – "5× slower" | ✓ **"99 languages, auto-detection"** + help tag · ✓ "Custom vocabulary" · ✓ **{Whisper strength}** · – **"Slowest"** |
+| Whisper | ✓ "Better with jargon & rare words" · ✓ "Any of 100 languages" · ✓ "Custom vocabulary" · – "5× slower" | ✓ **"100 languages, auto-detection"** + help tag · ✓ "Custom vocabulary" · ✓ **{Whisper strength}** · – **"Slowest"** |
 | Apple Speech | ✓ "5× faster" · ✓ "Built in, no download" · – "1 language" + locale pop-up · – "No custom vocabulary" | ✓ "5× faster" · ✓ "Built in, no download" · – **"{N} languages, manual selection"** + help tag · – "No custom vocabulary". The locale pop-up moves out of the grid (§2.7). |
 | {Name} | — | §2.2 |
 
@@ -93,7 +93,7 @@ Every row's language trait follows one pattern, so users can compare coverage at
 | Engine | Trait text | Pro/tradeoff |
 |---|---|---|
 | {Name} | "{LangCount} languages, auto-detection" | ✓ pro |
-| Whisper | "99 languages, auto-detection" | ✓ pro |
+| Whisper | "100 languages, auto-detection" | ✓ pro |
 | Apple Speech | "{N} languages, manual selection" | – tradeoff |
 
 **Help tag text.** For more than **16** languages: two paragraphs separated by a blank line, the top languages by popularity first, then the full list alphabetically. For 16 or fewer: one list in popularity order (see *Short lists* below).
@@ -110,15 +110,15 @@ You must select a language. {count} languages including {common}.
 
 All languages: {all}.
 ```
-Example (Whisper): "Automatic language detection for 99 languages including English, Spanish, French, German, Portuguese, Italian, Chinese, Japanese, Korean and Russian.\n\nAll languages: Afrikaans, Albanian, Amharic, …, Yoruba."
+Example (Whisper): "Automatic language detection for 100 languages including English, Spanish, French, German, Portuguese, Italian, Chinese, Japanese, Korean and Russian.\n\nAll languages: Afrikaans, Albanian, Amharic, …, Yoruba."
 
 - **Popularity order** (one rule for every engine, so the sentences are comparable; skewed to our mostly European user base): first the fixed priority list, in order: English, Spanish, French, German, Portuguese, Italian, Chinese, Japanese, Korean, Russian, Arabic, Hindi, Dutch, Polish, Turkish, Swedish, Ukrainian, Vietnamese, Indonesian, Czech. Then the remaining languages by total speakers (L1 + L2, a fixed table in code taken from Ethnologue). A language in neither goes last, alphabetically.
 - **`{common}`:** the engine's first **10** languages in popularity order. The last two are joined with " and " (no comma before "and").
 - **Apple:** the user's current language (the saved Apple locale's language, Apple spec §6.2) is moved to the front of `{common}` and marked "(default)", e.g. "…including English (default), Spanish, …".
 - **`{all}`** (more than 16 languages only): every supported language, alphabetical by localized display name, comma-separated, ending with a period. Language names only (no regions), in the user's UI language. Includes the languages already named in `{common}`.
 - **Short lists:** if the engine supports **16 or fewer** languages, the help tag is one paragraph listing every language in **popularity order** (not alphabetical; 16 names are readable as is): "Automatic language detection for {count} languages: {list}." / Apple: "You must select a language. {count} languages: {list}." (no "including", no second paragraph; last two joined with " and "). For Apple the current language still goes first, marked "(default)". Example (Cohere, 14): "Automatic language detection for 14 languages: English, Spanish, French, German, Portuguese, Italian, Chinese, Japanese, Korean, Arabic, Dutch, Polish, Vietnamese and Greek."
-- **Help tag** = the standard macOS tooltip (HIG "Offering help", SwiftUI `.help(_:)`), already used in the app (for example "Copy to Clipboard"). It is attached to the whole trait (marker and text). No icon, button or other new affordance; the trait looks the same as the others until hovered. macOS wraps long help tags; the full 99-language list for Whisper is intended (user decision).
-- **Sources:** {Name} uses a fixed list per model (the model card's language list, kept with the method id in code). Whisper uses WhisperKit's language table (99). Apple uses the runtime supported locales, reduced to distinct languages; `{N}` is that count.
+- **Help tag** = the standard macOS tooltip (HIG "Offering help", SwiftUI `.help(_:)`), already used in the app (for example "Copy to Clipboard"). It is attached to the whole trait (marker and text). No icon, button or other new affordance; the trait looks the same as the others until hovered. macOS wraps long help tags; the full 100-language list for Whisper is intended (user decision).
+- **Sources:** {Name} uses a fixed list per model (the model card's language list, kept with the method id in code). Whisper uses WhisperKit's language table (100; large-v3 includes Cantonese/yue). Apple uses the runtime supported locales, reduced to distinct languages; `{N}` is that count.
 - **Apple unavailable** (macOS 15 or `isAvailable` false): the trait shows "Manual selection" with no count, since the runtime list can't be read. Help tag: "Apple Speech requires macOS 26 or later." The row is dimmed, as today.
 - **Apple locale pop-up moves out of the grid.** "30 languages, manual selection" plus a pop-up doesn't fit in one grid cell at 520 pt width. The pop-up moves to its own line directly below the trait grid: "Language:" (`metadataFont`, `secondaryText`) + the existing `Picker` (`.menu`, `.small`). It shows only when Apple is available. Behaviour is unchanged.
 
@@ -176,7 +176,7 @@ These notes record the user's rough pitch after the Phase 5 results. **The exist
 - **Cohere Nano:** recommended for 16 GB+ Macs. Pitched as the most accurate model, fast (about 60x real time), no custom vocabulary, {N} languages, {N} MB download.
 - **Parakeet Ultra:** recommended for Macs with less than 16 GB RAM. Pitched as very accurate, extremely fast (about 250x real time), {N} languages, ~~custom vocabulary~~ no custom vocabulary (gate failed 2026-12-10, `results/vocabulary.md`), {N} MB download.
 - **Apple Speech:** never recommended. Pitched as mid accuracy, fast (about 60x real time, unconfirmed), zero download, one language at a time, no custom vocabulary.
-- **Whisper:** never recommended (the "long-tail language" pick). Pitched as mid accuracy, slow (about 14x real time), 99 languages, custom vocabulary.
+- **Whisper:** never recommended (the "long-tail language" pick). Pitched as mid accuracy, slow (about 14x real time), 100 languages, custom vocabulary.
 
 Measured context (for reference only, not for display): Cohere about 70--75x with word timestamps after the FluidAudio strided-copy fix; Ultra about 268x; Whisper about 15x.
 

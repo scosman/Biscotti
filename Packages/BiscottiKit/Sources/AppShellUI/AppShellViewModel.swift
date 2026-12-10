@@ -193,6 +193,23 @@ public final class AppShellViewModel {
         core.updateChecker.isUpdateAvailable
     }
 
+    /// Whether the sidebar should show the upgrade prompt for Whisper users
+    /// who never chose their engine intentionally.
+    public var showUpgradePrompt: Bool {
+        core.speechEngines.showUpgradePrompt
+    }
+
+    /// Called when the user taps the sidebar upgrade prompt. Sets the
+    /// chosen-by-user flag and navigates to Settings with the speech
+    /// model sheet open.
+    public func handleUpgradePromptTapped() {
+        Task {
+            await core.speechEngines.handleUpgradePromptTapped()
+        }
+        core.showSettings()
+        settingsViewModel.showSpeechModelsRequested = true
+    }
+
     // MARK: - Detail routing
 
     /// The current route determining which detail view to show.

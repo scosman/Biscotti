@@ -286,4 +286,38 @@ struct SpeechModelSheetViewModelTests {
         viewModel.showLearnMore = true
         #expect(viewModel.showLearnMore == true)
     }
+
+    // MARK: - Turn off vocabulary message
+
+    @Test("turnOffVocabularyMessage uses pending engine name after tapDownload")
+    func turnOffVocabMessageWithPendingEngine() async throws {
+        let (fix, viewModel) = try await makeVocabOnFixture()
+        defer { fix.cleanup() }
+        viewModel.tapDownload(.apple)
+        #expect(viewModel.turnOffVocabularyMessage.contains("Apple Speech"))
+    }
+
+    @Test("turnOffVocabularyMessage uses pending engine name for Cohere")
+    func turnOffVocabMessageCohere() async throws {
+        let (fix, viewModel) = try await makeVocabOnFixture()
+        defer { fix.cleanup() }
+        viewModel.tapDownload(.cohere)
+        #expect(viewModel.turnOffVocabularyMessage.contains("Cohere Nano"))
+    }
+
+    @Test("turnOffVocabularyMessage uses pending engine name for Parakeet")
+    func turnOffVocabMessageParakeet() async throws {
+        let (fix, viewModel) = try await makeVocabOnFixture()
+        defer { fix.cleanup() }
+        viewModel.tapDownload(.parakeet)
+        #expect(viewModel.turnOffVocabularyMessage.contains("Parakeet"))
+    }
+
+    @Test("turnOffVocabularyMessage fallback when no pending action")
+    func turnOffVocabMessageFallback() throws {
+        let (fix, viewModel) = try makeFixture()
+        defer { fix.cleanup() }
+        // No pending action set
+        #expect(viewModel.turnOffVocabularyMessage.contains("This model"))
+    }
 }

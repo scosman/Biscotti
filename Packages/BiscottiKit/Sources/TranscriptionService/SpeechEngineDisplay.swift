@@ -38,4 +38,45 @@ public enum SpeechEngineDisplay {
         guard let size = sizeLabel(engine) else { return nil }
         return "This frees about \(size). You can download it again anytime."
     }
+
+    // MARK: - Licence attribution
+
+    /// Model and library licence information for the future attribution screen.
+    /// Licence names and URLs only; no licence text is bundled.
+    public struct LicenceInfo: Equatable, Sendable {
+        public let name: String
+        public let licence: String
+        public let url: String
+    }
+
+    /// Licence attributions for all third-party models and libraries used by
+    /// the speech-to-text pipeline. Covers architecture SS2.4 (Parakeet
+    /// CC-BY-4.0, Cohere Apache-2.0, FluidAudio Apache-2.0).
+    public static let licences: [LicenceInfo] = [
+        LicenceInfo(
+            name: "WhisperKit (argmax-oss-swift)",
+            licence: "MIT",
+            url: "https://github.com/argmaxinc/argmax-oss-swift/blob/main/LICENSE"
+        ),
+        LicenceInfo(
+            name: "SpeakerKit (argmax-oss-swift)",
+            licence: "MIT",
+            url: "https://github.com/argmaxinc/argmax-oss-swift/blob/main/LICENSE"
+        ),
+        LicenceInfo(
+            name: "Parakeet TDT Ultra",
+            licence: "CC-BY-4.0",
+            url: "https://huggingface.co/FluidInference/parakeet-ultra-coreml/blob/main/LICENSE"
+        ),
+        LicenceInfo(
+            name: "Cohere Transcribe 2.0 Nano",
+            licence: "Apache-2.0",
+            url: "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/blob/main/LICENSE"
+        ),
+        LicenceInfo(
+            name: "FluidAudio",
+            licence: "Apache-2.0",
+            url: "https://github.com/FluidInference/FluidAudio/blob/main/LICENSE"
+        )
+    ]
 }

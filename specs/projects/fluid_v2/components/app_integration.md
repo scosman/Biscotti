@@ -27,7 +27,7 @@ Built only after the lock. `{Name}`, `{Tech}`, `{Size}`, `{N}`, the vocabulary c
 | OnboardingUI | `ModelRowState.swift` | per-engine size, disk, preparing (§6) |
 | SettingsUI | `SettingsViewModel.swift`, `SettingsVocabularySection.swift` | "Requires {VocabEngine}" (§7) |
 | MeetingDetailUI | `MeetingDetailViewModel.swift`, `ReTranscribeMenuBuilder.swift` | four items, engine from method id, vocabulary check by capability (§8) |
-| App | licence notices | Parakeet / FluidAudio (architecture §2.4) |
+| App | licence notices | Parakeet / FluidAudio (architecture §2.4). *2026-12-10:* no attribution screen exists yet for any library; licence metadata stored in `SpeechEngineDisplay.licences`; screen deferred to Project 9 TODO in `BiscottiApp.swift`. |
 
 ## 2. `SpeechEngineManager` for Four Engines
 
@@ -104,7 +104,7 @@ The Fluid values are set at the lock from the measured download. Whisper's exist
 ### 5.1 Data (`SpeechEngineLanguages`, Transcription)
 ```swift
 public enum SpeechEngineLanguages {
-    public static var whisper: [String]    // ISO 639-1 codes from WhisperKit's language table (99)
+    public static var whisper: [String]    // ISO 639-1 codes from WhisperKit's language table (100; large-v3 includes yue/Cantonese)
     public static var cohere: [String]     // FluidModelCatalog.cohereNano.languages
     public static var parakeet: [String]   // FluidModelCatalog.parakeetUltra.languages
 }

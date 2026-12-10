@@ -196,6 +196,13 @@ public struct AppShellView: View {
                     .padding(.bottom, 2)
             }
 
+            // Upgrade prompt for Whisper users who never chose intentionally
+            if viewModel.showUpgradePrompt {
+                upgradePromptRow
+                    .padding(.horizontal, Tokens.spacingSM)
+                    .padding(.bottom, 2)
+            }
+
             // Settings (pinned bottom)
             settingsRow
                 .padding(.horizontal, Tokens.spacingSM)
@@ -346,6 +353,29 @@ private extension AppShellView {
                 : Color.clear,
             in: RoundedRectangle(cornerRadius: 4)
         )
+    }
+
+    /// A quiet sidebar row prompting Whisper users to upgrade to a more
+    /// accurate model. No dismiss action — clicking opens Settings and
+    /// the model-choice sheet (functional spec SS8.6 item 4, ui_design SS7.2).
+    var upgradePromptRow: some View {
+        Button {
+            viewModel.handleUpgradePromptTapped()
+        } label: {
+            HStack(spacing: Tokens.spacingSM) {
+                Image(systemName: "arrow.up.circle")
+                    .foregroundStyle(.sage)
+                Text("Try a more accurate model")
+                    .font(Tokens.metaText)
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+            }
+            .padding(.vertical, Tokens.spacingXS)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ToolbarContentBuilder

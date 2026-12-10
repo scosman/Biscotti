@@ -68,6 +68,8 @@ The first stage-1 task, before any adapter code:
 ### 2.4 Licences
 Add Parakeet (CC-BY-4.0) attribution and FluidAudio (Apache-2.0) licence text next to the existing SpeakerKit/WhisperKit notices in stage 6 (app integration). Cohere (Apache-2.0) is added only if Cohere is locked.
 
+*2026-12-10 Phase 10 note:* No licence/attribution screen exists yet for any library. Licence metadata is stored in `SpeechEngineDisplay.licences` (names, licence IDs, URLs for all five libraries). The attribution screen is deferred to the existing Project 9 licence TODO in `BiscottiApp.swift`. Flagged for the user's review: Parakeet Ultra CC-BY-4.0 requires attribution; Cohere and FluidAudio Apache-2.0 require NOTICE files.
+
 ## 3. Shared Types (`Packages/Transcription`)
 
 ### 3.1 `SpeechEngine` and `ModelComponent`

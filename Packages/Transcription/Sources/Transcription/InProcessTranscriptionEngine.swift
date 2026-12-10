@@ -23,9 +23,16 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
     private var speakerKit: SpeakerKit?
 
     /// Components whose files a download replaced since they were loaded.
-    /// The next load drops the old instance and loads again. Never unloaded
+    /// The next load unloads the old instance and loads again. Never unloaded
     /// at download time: a job may be using the instance (``processAudio``
     /// does not hold ``modelWork`` while it transcribes or diarizes).
+    ///
+    /// The reload assumes jobs on one engine run one at a time, as every
+    /// caller does (`TranscriptionService` runs one job at a time; the XPC
+    /// worker gives each connection its own engine), so no other job is
+    /// using the instance the next load replaces. Overlapping jobs are
+    /// unsupported anyway: they share the status machine, and on low-RAM
+    /// Macs sequential loading unloads models between a job's stages.
     private var staleComponents: Set<ModelComponent> = []
 
     /// Serializes this engine's model downloads, repairs, loads and deletes.
@@ -68,16 +75,18 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
         self.init(method: method, diskSpaceChecker: SystemDiskSpaceChecker())
     }
 
-    /// Internal init for testing with an injected disk-space checker and
-    /// model cache (file listing + SDK download seams).
+    /// Internal init for testing with an injected disk-space checker, model
+    /// cache (file listing + SDK download seams) and starting status (e.g.
+    /// `.ready`, as if models were loaded).
     init(
         method: TranscriptionMethod = .current,
         diskSpaceChecker: DiskSpaceChecking,
-        modelCache: ModelCache = .live()
+        modelCache: ModelCache = .live(),
+        initialStatus: ModelStatus = .needsDownload
     ) {
         self.method = method
         defaultSettings = MethodResolver.resolve(method)
-        statusMachine = ModelStatusMachine(initial: .needsDownload)
+        statusMachine = ModelStatusMachine(initial: initialStatus)
         self.diskSpaceChecker = diskSpaceChecker
         self.modelCache = modelCache
     }
@@ -109,7 +118,7 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
             status(Self.downloadMessage(for: component))
         }
         for component in [ModelComponent.whisper, .speakerID] where components.contains(component) {
-            try await ensureComponentDownloaded(component, downloadStarted: downloadStarted)
+            try await ensureComponentDownloaded(component, downloadStarted: downloadStarted, statusBefore: statusBefore)
         }
         await downloadStarted.finish()
         await statusMachine.endDownload(returningTo: statusBefore)
@@ -193,6 +202,8 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
     public func deleteModels(_ components: Set<ModelComponent>) async throws {
         await modelWork.acquire()
         defer { modelWork.release() }
+        // As in ensureModelsDownloaded: a call cancelled while queued deletes nothing.
+        try Task.checkCancellation()
         Self.log.debug("deleteModels: \(components.map(\.rawValue))")
         await unloadModels()
         for component in components.sorted(by: { $0.rawValue < $1.rawValue }) {
@@ -474,13 +485,17 @@ private extension InProcessTranscriptionEngine {
     /// `component` to `downloadStarted` only when it really downloads. Runs
     /// with ``modelWork`` held.
     ///
-    /// Rethrows cancellation as `CancellationError` (status back to
-    /// `needsDownload`); reports any other failure as a ``TranscriptionError``
-    /// (see ``ModelCache/DownloadFailure``). Finishes `downloadStarted`
-    /// before setting either, so a late announcement cannot overwrite it.
+    /// Rethrows cancellation as `CancellationError`, with the status back to
+    /// `statusBefore` (the status when the download call began: `ready` keeps
+    /// models that are still loaded usable; an earlier error gives way to
+    /// `needsDownload`, as cancelling is not a failure). Reports any other
+    /// failure as a ``TranscriptionError`` (see ``ModelCache/DownloadFailure``).
+    /// Finishes `downloadStarted` before setting either, so a late
+    /// announcement cannot overwrite it.
     func ensureComponentDownloaded(
         _ component: ModelComponent,
-        downloadStarted: FirstReportRelay<ModelComponent>
+        downloadStarted: FirstReportRelay<ModelComponent>,
+        statusBefore: ModelStatus
     ) async throws {
         let modelSource = source(for: component)
         do {
@@ -501,7 +516,11 @@ private extension InProcessTranscriptionEngine {
             let failure = ModelCache.DownloadFailure(error, source: modelSource)
             switch failure {
             case .cancelled:
-                await statusMachine.forceSet(.needsDownload)
+                if case .error = statusBefore {
+                    await statusMachine.forceSet(.needsDownload)
+                } else {
+                    await statusMachine.forceSet(statusBefore)
+                }
             case let .failed(transcriptionError):
                 await statusMachine.transition(to: .error(transcriptionError))
             }

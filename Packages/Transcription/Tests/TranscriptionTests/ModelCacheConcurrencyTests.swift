@@ -131,12 +131,70 @@ struct EngineModelWorkTests {
         #expect(await fixture.lister.callCount == listings)
     }
 
+    @Test("a delete cancelled while queued behind another call deletes nothing")
+    func deleteCancelledWhileQueuedDeletesNothing() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        let engine = fixture.makeEngine()
+        try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+        await fixture.downloader.enqueue(.writeThenBlock([]))
+        let updateCall = startSpeakerDownload(engine)
+        #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
+
+        let deleteCall = Task { try await engine.deleteModels([.speakerID]) }
+        #expect(await eventually { await engine.queuedModelWorkCount == 1 })
+        deleteCall.cancel()
+        await fixture.downloader.releaseBlockedDownload()
+
+        try await updateCall.value
+        await #expect(throws: CancellationError.self) { try await deleteCall.value }
+        #expect(await engine.modelsPresent(components: [.speakerID]))
+    }
+
     @Test("a cancelled download leaves the status at needsDownload, not error")
     func cancellationIsNotAnError() async throws {
         let fixture = try ModelCacheFixture()
         defer { fixture.cleanUp() }
         let engine = fixture.makeEngine()
         await fixture.downloader.enqueue(.writeThenBlock([]))
+
+        let call = startSpeakerDownload(engine)
+        #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
+        call.cancel()
+
+        await #expect(throws: CancellationError.self) { try await call.value }
+        #expect(await engine.status() == .needsDownload)
+    }
+
+    @Test("a cancelled update check returns to the status it started from, so loaded models stay ready")
+    func cancelledUpdateCheckKeepsReady() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        try await fixture.makeEngine().ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+        let engine = fixture.makeEngine(initialStatus: .ready)
+        await fixture.downloader.enqueue(.transferThenBlock)
+
+        let call = startSpeakerDownload(engine)
+        #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
+        call.cancel()
+
+        await #expect(throws: CancellationError.self) { try await call.value }
+        #expect(await engine.status() == .ready)
+    }
+
+    @Test("a download cancelled after an earlier failure ends at needsDownload, not the old error")
+    func cancelledAfterErrorEndsAtNeedsDownload() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        let engine = fixture.makeEngine()
+        await fixture.downloader.enqueue(.fail(FakeSeamError(message: "offline")), .writeThenBlock([]))
+        await #expect(throws: TranscriptionError.self) {
+            try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+        }
+        guard case .error = await engine.status() else {
+            Issue.record("Expected status .error after the failed download")
+            return
+        }
 
         let call = startSpeakerDownload(engine)
         #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
@@ -173,11 +231,21 @@ struct EngineModelWorkTests {
         #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
 
         // Another engine (another connection or process) gets Speaker ID meanwhile.
-        try await fixture.makeEngine().ensureModelsDownloaded(components: [.speakerID], status: { _ in })
-
-        #expect(fixture.makeCache().isPresent(.speakerID))
+        let speakerFinished = Flag()
+        let speakerCall = Task {
+            try await fixture.makeEngine().ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+            await speakerFinished.set()
+        }
+        // Bounded, so a regression (Speaker ID waiting for Whisper's lock)
+        // fails here instead of hanging; Whisper is released either way.
+        let finishedWhileWhisperBlocked = await eventually { await speakerFinished.isSet }
         await fixture.downloader.releaseBlockedDownload()
+        let speakerResult = await speakerCall.result
         try await whisperCall.value
+        try speakerResult.get()
+
+        #expect(finishedWhileWhisperBlocked)
+        #expect(fixture.makeCache().isPresent(.speakerID))
     }
 
     @Test("a manifest showing a missing file reads as not present, and the next download repairs it")

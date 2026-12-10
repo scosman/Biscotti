@@ -106,6 +106,12 @@ public actor Transcriber {
     /// download (its first status message): the update check on complete
     /// models is silent, and goes straight to `.ready`.
     ///
+    /// On the hosted backend, calls on one `Transcriber` must not overlap:
+    /// status comes back on one connection-wide channel whose handler each
+    /// call sets and then clears. Callers serialize them
+    /// (`SpeechEngineManager` refuses a new download while one is in flight;
+    /// `TranscriptionService` runs one job at a time).
+    ///
     /// - Parameters:
     ///   - components: Which model components to download. Defaults to all.
     ///   - status: Optional callback receiving a human-readable status message.
@@ -134,6 +140,9 @@ public actor Transcriber {
                 components: components,
                 status: reportStatus
             )
+            // The hosted engine's reply does not observe cancellation: a
+            // worker that finishes after the caller cancelled still succeeds.
+            try Task.checkCancellation()
             await downloadStarted.finish()
             emitStatus(.ready)
         } catch is CancellationError {

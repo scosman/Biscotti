@@ -1,5 +1,6 @@
 import Foundation
 import os.log
+import Synchronization
 
 /// Keeps downloaded models complete, working around the SDK accepting a
 /// partial download as a valid cache.
@@ -15,7 +16,7 @@ import os.log
 ///   Checked offline. The SDK download still runs (WhisperKit picks up
 ///   upstream model updates; SpeakerKit's cache check keeps its valid local
 ///   copy), but a failure there (e.g. offline) is logged and the complete
-///   local copy is kept.
+///   local copy is kept, unless the failed update left a listed file missing.
 /// - **incomplete**: a file the manifest or a fresh listing expects is
 ///   missing. Only a fresh listing (which also shows the Hub is reachable)
 ///   decides what to repair; this is the only state that deletes anything.
@@ -31,10 +32,11 @@ import os.log
 /// Repair deletes only the folders holding missing files, and only where the
 /// SDK would otherwise skip them (``ModelSource/sdkSkipsNonEmptyFolders``),
 /// runs the SDK download once, and verifies against the listing. If files
-/// are still missing and a second listing confirms it (so a network drop
-/// mid-download is not mistaken for it), the detector disagrees with the SDK
-/// (drift), so a persistent circuit breaker turns repair off for that
-/// component until the user deletes the models or the SDK version changes.
+/// are still missing after an SDK download that ran online, and a second
+/// listing names them too (so neither an offline download nor an upstream
+/// change is mistaken for it), the detector disagrees with the SDK (drift),
+/// so a persistent circuit breaker turns repair off for that component
+/// until the user deletes the models or the SDK version changes.
 /// Each call does at most one delete and one download per source and never
 /// retries, and repair only runs when a caller asks to download, so there is
 /// no download loop.
@@ -138,11 +140,13 @@ struct ModelCache {
     ///   is off) only once the SDK starts
     ///   transferring bytes. Never called for a complete source whose update
     ///   check transfers nothing. May be called more than once, from any thread.
-    /// - Throws: `CancellationError` if cancelled; ``ModelCacheError/lockUnavailable(_:)``;
+    /// - Throws: `CancellationError` if cancelled (also when the SDK download
+    ///   returns once cancelled); ``ModelCacheError/lockUnavailable(_:)``;
     ///   the SDK's download error (never when the source was already
     ///   complete); or ``TranscriptionError/downloadFailed(_:)`` if files are
-    ///   still missing after the download (tripping the breaker only when a
-    ///   second listing confirms them) or a folder cannot be deleted.
+    ///   still missing after the download (tripping the breaker only on
+    ///   confirmed drift, see ``verifyDownload(of:expected:sdkRanOnline:)``),
+    ///   a failed update check left a file missing, or a folder cannot be deleted.
     @discardableResult
     func ensureDownloaded(
         _ source: ModelSource,
@@ -181,19 +185,35 @@ struct ModelCache {
         if source.sdkSkipsNonEmptyFolders {
             try removeFolders(holding: missingBefore, of: source)
         }
-        try await runSDKDownload(source, onDownload: onDownload)
-        try await verifyDownload(of: source, expected: expected)
+        let sdkRanOnline = try await runSDKDownload(source, onDownload: onDownload)
+        try await verifyDownload(of: source, expected: expected, sdkRanOnline: sdkRanOnline)
         return .downloaded
     }
 
     /// Runs the SDK download, calling `onDownload` once the SDK reports
     /// bytes moving (see ``showsTransfer(_:)``).
-    private func runSDKDownload(_ source: ModelSource, onDownload: @escaping @Sendable () -> Void) async throws {
+    ///
+    /// - Returns: Whether the SDK reported any progress, i.e. its Hub
+    ///   snapshot ran online. In v1.1.1 an online snapshot always reports at
+    ///   least once (at the very end); the offline one never does (it only
+    ///   validates the files already present). The SDK takes the offline
+    ///   path when `NWPathMonitor` says the network is down, and SpeakerKit's
+    ///   `resolveRepo` also takes it whenever every pattern folder is
+    ///   non-empty. Repair deletes the folders holding missing files first,
+    ///   so after a repair only the network state decides.
+    /// - Throws: The SDK's error, or `CancellationError` once the task is
+    ///   cancelled even if the SDK returned (its offline snapshot never checks).
+    @discardableResult
+    private func runSDKDownload(_ source: ModelSource, onDownload: @escaping @Sendable () -> Void) async throws -> Bool {
+        let reported = ProgressReportFlag()
         try await downloader.download(source) { progress in
+            reported.set()
             if Self.showsTransfer(progress) {
                 onDownload()
             }
         }
+        try Task.checkCancellation()
+        return reported.isSet
     }
 
     /// Whether a Hub snapshot `Progress` report means bytes are moving.
@@ -213,11 +233,14 @@ struct ModelCache {
     /// upstream updates arrive (WhisperKit lists and snapshots online;
     /// SpeakerKit's own cache check keeps a valid local copy without network).
     ///
-    /// Never fails the call or trips the breaker, except on cancellation:
-    /// the local copy is complete, so a failed download (e.g. offline) is
-    /// logged and the local copy kept. After a successful WhisperKit download,
-    /// the manifest is rewritten if the listing changed and every listed file
-    /// is on disk. SpeakerKit skips that listing (see the comment below).
+    /// Never trips the breaker. A failed download (e.g. offline) is logged
+    /// and the complete local copy kept; the call fails only on cancellation,
+    /// or if that failure left a listed file missing (the SDK deletes a file
+    /// it is replacing before moving the new copy in, and does not restore it
+    /// if the move fails): then with a retriable error, so the next call
+    /// repairs it. After a successful WhisperKit download, the manifest is
+    /// rewritten if the listing changed and every listed file is on disk.
+    /// SpeakerKit skips that listing (see the comment below).
     ///
     /// Silent unless the SDK transfers bytes (an upstream update): then
     /// `onDownload` is called as the transfer starts.
@@ -230,6 +253,13 @@ struct ModelCache {
             try await runSDKDownload(source, onDownload: onDownload)
         } catch {
             try Self.rethrowIfCancelled(error)
+            let lost = missing(manifest.files, of: source)
+            guard lost.isEmpty else {
+                Self.log.error("\(source.label, privacy: .public): update check failed (\(error.localizedDescription, privacy: .public)) and left \(lost.count) file(s) missing (\(Self.summary(of: lost), privacy: .public))")
+                throw TranscriptionError.downloadFailed(
+                    "\(source.label) update failed and left files missing; try again (\(Self.summary(of: lost)))"
+                )
+            }
             Self.log.info("\(source.label, privacy: .public): update check failed (\(error.localizedDescription, privacy: .public)); keeping the complete local copy")
             return .alreadyComplete
         }
@@ -270,31 +300,49 @@ struct ModelCache {
         return expected
     }
 
-    /// Checks a download the SDK reported as successful. On a mismatch
-    /// confirmed by a fresh listing, trips the breaker so later calls stop
-    /// repairing, and throws once.
-    private func verifyDownload(of source: ModelSource, expected: [String]) async throws {
-        guard !missing(expected, of: source).isEmpty else {
+    /// Checks a download the SDK reported as successful (`expected` is the
+    /// listing it was repairing against). Trips the breaker, so later calls
+    /// stop repairing, only on confirmed drift: the SDK download ran online
+    /// and a fresh listing still names files that were in `expected` and are
+    /// missing. Anything short of that fails the call with a retriable error.
+    private func verifyDownload(of source: ModelSource, expected: [String], sdkRanOnline: Bool) async throws {
+        let missingAfter = missing(expected, of: source)
+        guard !missingAfter.isEmpty else {
             writeManifest(expected, for: source)
             return
         }
-        // List again before blaming the SDK. If the network dropped after the
-        // first listing, the SDK's snapshot runs offline, validates only the
-        // files present and reports success, which looks just like drift.
+        // An SDK snapshot that went offline (the network dropped after our
+        // listing) validates only the files present and reports success,
+        // which looks just like drift. "No progress" means offline here only
+        // because repair deleted the folders holding missing files, so
+        // SpeakerKit's non-empty-folder shortcut cannot apply (see
+        // ``runSDKDownload(_:onDownload:)``).
+        guard sdkRanOnline else {
+            Self.log.error("\(source.label, privacy: .public): files still missing after a download that ran offline; not turning repair off (\(Self.summary(of: missingAfter), privacy: .public))")
+            throw Self.offlineRepairFailure(source, detail: Self.summary(of: missingAfter))
+        }
+        // List again before blaming the SDK: upstream may have changed.
         guard let relisted = try await expectedFiles(of: source) else {
-            let stillMissing = missing(expected, of: source)
-            Self.log.error("\(source.label, privacy: .public): files still missing after download and the file list is now unavailable; not turning repair off (\(Self.summary(of: stillMissing), privacy: .public))")
-            throw TranscriptionError.downloadFailed(
-                "\(source.label) files still missing after download; check the network and try again (\(Self.summary(of: stillMissing)))"
-            )
+            Self.log.error("\(source.label, privacy: .public): files still missing after download and the file list is now unavailable; not turning repair off (\(Self.summary(of: missingAfter), privacy: .public))")
+            throw Self.offlineRepairFailure(source, detail: Self.summary(of: missingAfter))
         }
         let stillMissing = missing(relisted, of: source)
         guard !stillMissing.isEmpty else {
             writeManifest(relisted, for: source)
             return
         }
-        Self.log.fault("\(source.label, privacy: .public): files still missing after a successful SDK download; turning repair off for SDK \(sdkVersion, privacy: .public). Missing: \(stillMissing.joined(separator: ", "), privacy: .public)")
-        let record = RepairBreakerRecord(sdkVersion: sdkVersion, missingFiles: stillMissing, trippedAt: Date())
+        // A file only the second listing names was added upstream after the
+        // SDK listed the repo: not drift.
+        let expectedSet = Set(expected)
+        let confirmed = stillMissing.filter(expectedSet.contains)
+        guard !confirmed.isEmpty else {
+            Self.log.error("\(source.label, privacy: .public): the file list changed during the download; not turning repair off (\(Self.summary(of: stillMissing), privacy: .public))")
+            throw TranscriptionError.downloadFailed(
+                "\(source.label) files changed upstream during the download; try again (\(Self.summary(of: stillMissing)))"
+            )
+        }
+        Self.log.fault("\(source.label, privacy: .public): files still missing after a successful SDK download; turning repair off for SDK \(sdkVersion, privacy: .public). Missing: \(confirmed.joined(separator: ", "), privacy: .public)")
+        let record = RepairBreakerRecord(sdkVersion: sdkVersion, missingFiles: confirmed, trippedAt: Date())
         do {
             try records.removeManifest(for: source.component)
             try records.tripBreaker(record, for: source.component)
@@ -302,7 +350,7 @@ struct ModelCache {
             Self.log.error("\(source.label, privacy: .public): could not record the repair breaker: \(error.localizedDescription, privacy: .public)")
         }
         throw TranscriptionError.downloadFailed(
-            "\(source.label) files still missing after download (\(Self.summary(of: stillMissing)))"
+            "\(source.label) files still missing after download (\(Self.summary(of: confirmed)))"
         )
     }
 
@@ -331,7 +379,7 @@ struct ModelCache {
     }
 
     /// The retriable error for files still missing after a download that had
-    /// no listing to repair against.
+    /// no listing to repair against, or that did not reach the Hub.
     private static func offlineRepairFailure(_ source: ModelSource, detail: String?) -> TranscriptionError {
         let message = "\(source.label) files are missing and could not be re-downloaded; check the network and try again"
         return .downloadFailed(detail.map { "\(message) (\($0))" } ?? message)
@@ -580,5 +628,18 @@ enum ModelCacheError: Error, LocalizedError, Equatable {
         case let .lockUnavailable(detail), let .deleteFailed(detail):
             detail
         }
+    }
+}
+
+/// Whether an SDK progress callback has fired; set from any thread.
+private final class ProgressReportFlag: Sendable {
+    private let reported = Mutex(false)
+
+    func set() {
+        reported.withLock { $0 = true }
+    }
+
+    var isSet: Bool {
+        reported.withLock { $0 }
     }
 }

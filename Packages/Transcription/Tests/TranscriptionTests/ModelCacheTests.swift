@@ -422,6 +422,49 @@ struct ModelCacheUpdateTests {
         #expect(fixture.records.manifest(for: speaker) != nil)
     }
 
+    @Test("complete: a call cancelled by the time the SDK update returns throws CancellationError")
+    func completeCancelledWhenSDKReturns() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        let cache = fixture.makeCache()
+        try await cache.ensureDownloaded(speaker)
+        let source = speaker
+
+        // SpeakerKit's offline cache check returns without checking cancellation.
+        await fixture.downloader.enqueue(.offline)
+        let update = Task {
+            _ = withUnsafeCurrentTask { $0?.cancel() }
+            return try await cache.ensureDownloaded(source)
+        }
+
+        await #expect(throws: CancellationError.self) { try await update.value }
+        #expect(await fixture.downloader.downloadedSources.count == 2)
+        #expect(fixture.records.manifest(for: speaker) != nil)
+    }
+
+    @Test("complete Whisper: a failed update that lost a file fails retriably, and the next call repairs it")
+    func completeFailedUpdateThatLostAFile() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        let whisper = ModelCacheFixture.whisperSource
+        let replaced = ModelCacheFixture.whisperFiles[0]
+        let cache = fixture.makeCache()
+        try await cache.ensureDownloaded(whisper)
+        await fixture.downloader.enqueue(.removeThenFail([replaced], FakeSeamError(message: "move failed")))
+
+        do {
+            try await cache.ensureDownloaded(whisper)
+            Issue.record("Expected downloadFailed")
+        } catch let TranscriptionError.downloadFailed(detail) {
+            #expect(detail.contains(replaced))
+        }
+
+        #expect(!cache.isPresent(whisper))
+        #expect(!fixture.records.isBreakerTripped(for: .whisper, sdkVersion: ArgmaxSDK.version))
+        #expect(try await cache.ensureDownloaded(whisper) == .downloaded)
+        #expect(cache.isPresent(whisper))
+    }
+
     @Test("adopting an install keeps the manifest even when the update download fails")
     func adoptionSurvivesFailedUpdate() async throws {
         let fixture = try ModelCacheFixture()
@@ -482,6 +525,64 @@ struct ModelCacheBreakerTests {
         #expect(await fixture.lister.callCount == 2)
     }
 
+    @Test("files missing after an SDK download that ran offline fail retriably without relisting or tripping the breaker")
+    func offlineSDKDownloadDoesNotTrip() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        // A partial install: repair deletes the segmenter folder, then the
+        // SDK's snapshot runs offline and accepts the files that are left.
+        try fixture.write(Array(files.dropFirst()), in: speaker)
+        await fixture.downloader.enqueue(.offline)
+
+        do {
+            try await fixture.makeCache().ensureDownloaded(speaker)
+            Issue.record("Expected downloadFailed")
+        } catch let TranscriptionError.downloadFailed(detail) {
+            #expect(detail.contains("check the network"))
+        }
+
+        #expect(!fixture.records.isBreakerTripped(for: .speakerID, sdkVersion: ArgmaxSDK.version))
+        #expect(await fixture.lister.callCount == 1)
+    }
+
+    @Test("a file only the second listing names (added upstream mid-download) fails retriably without tripping the breaker")
+    func fileAddedUpstreamDoesNotTrip() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        let removedUpstream = files[files.count - 1]
+        let addedUpstream = "\(speaker.folders[0])/Model.mlmodelc/added.bin"
+        await fixture.lister.enqueue(.success(files), .success(Array(files.dropLast()) + [addedUpstream]))
+        await fixture.downloader.enqueue(.writeAllExcept([removedUpstream]))
+
+        do {
+            try await fixture.makeCache().ensureDownloaded(speaker)
+            Issue.record("Expected downloadFailed")
+        } catch let TranscriptionError.downloadFailed(detail) {
+            #expect(detail.contains(addedUpstream))
+        }
+
+        #expect(!fixture.records.isBreakerTripped(for: .speakerID, sdkVersion: ArgmaxSDK.version))
+    }
+
+    @Test("a repair cancelled by the time the SDK download returns throws CancellationError and records nothing")
+    func cancelledRepairRecordsNothing() async throws {
+        let fixture = try ModelCacheFixture()
+        defer { fixture.cleanUp() }
+        let cache = fixture.makeCache()
+        let source = speaker
+        await fixture.downloader.enqueue(.writeAllExcept([files[0]]))
+
+        let repair = Task {
+            _ = withUnsafeCurrentTask { $0?.cancel() }
+            return try await cache.ensureDownloaded(source)
+        }
+
+        await #expect(throws: CancellationError.self) { try await repair.value }
+        #expect(!fixture.records.isBreakerTripped(for: .speakerID, sdkVersion: ArgmaxSDK.version))
+        #expect(fixture.records.manifest(for: speaker) == nil)
+        #expect(await fixture.downloader.downloadedSources.count == 1)
+    }
+
     @Test("a mismatch the second listing explains (upstream changed) is verified against it, not treated as drift")
     func relistingExplainsMismatch() async throws {
         let fixture = try ModelCacheFixture()
@@ -538,11 +639,18 @@ struct ModelCacheBreakerTests {
     func deleteResetsBreaker() async throws {
         let fixture = try ModelCacheFixture()
         defer { fixture.cleanUp() }
-        try await tripBreaker(fixture)
         let cache = fixture.makeCache()
+        try await cache.ensureDownloaded(speaker)
+        try fixture.records.tripBreaker(
+            RepairBreakerRecord(sdkVersion: ArgmaxSDK.version, missingFiles: [files[0]], trippedAt: Date()),
+            for: .speakerID
+        )
+        let manifestFile = fixture.records.manifestFile(for: .speakerID)
+        #expect(FileManager.default.fileExists(atPath: manifestFile.path))
 
         try await cache.delete(speaker)
 
+        #expect(!FileManager.default.fileExists(atPath: manifestFile.path))
         #expect(!fixture.records.isBreakerTripped(for: .speakerID, sdkVersion: ArgmaxSDK.version))
         #expect(!FileManager.default.fileExists(atPath: cache.componentDirectory(speaker).path))
         #expect(try await cache.ensureDownloaded(speaker) == .downloaded)

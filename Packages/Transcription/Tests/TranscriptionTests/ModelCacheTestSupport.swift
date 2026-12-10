@@ -49,8 +49,10 @@ struct ModelCacheFixture {
         )
     }
 
-    func makeEngine() -> InProcessTranscriptionEngine {
-        InProcessTranscriptionEngine(diskSpaceChecker: AmpleDiskSpace(), modelCache: makeCache())
+    func makeEngine(initialStatus: ModelStatus = .needsDownload) -> InProcessTranscriptionEngine {
+        InProcessTranscriptionEngine(
+            diskSpaceChecker: AmpleDiskSpace(), modelCache: makeCache(), initialStatus: initialStatus
+        )
     }
 
     func cleanUp() {
@@ -141,9 +143,11 @@ actor FakeFileLister: ModelFileListing {
 /// Stands in for the SDK download: writes a repo's files into the cache,
 /// following a queue of per-call behaviours (default: write every file).
 ///
-/// Like the SDK's snapshot, every download that does not throw ends with a
-/// progress report showing every file complete, whether or not anything
-/// transferred. Only the transfer behaviours report a transfer.
+/// Like the SDK's online snapshot, every download that does not throw ends
+/// with a progress report showing every file complete, whether or not
+/// anything transferred (except ``Behavior/offline``, which reports nothing,
+/// as the SDK's offline snapshot does). Only the transfer behaviours report
+/// a transfer.
 actor FakeSourceDownloader: ModelSourceDownloading {
     enum Behavior {
         /// Writes every file of the source's repo; reports no transfer.
@@ -157,6 +161,12 @@ actor FakeSourceDownloader: ModelSourceDownloading {
         case writeAllExcept([String])
         /// Throws without writing anything.
         case fail(FakeSeamError)
+        /// Deletes these files, then throws: an update whose file replacement
+        /// failed (the SDK removes the old file before moving the new one in).
+        case removeThenFail([String], FakeSeamError)
+        /// The SDK's offline snapshot (taken when the network is down): writes
+        /// nothing, reports no progress, and returns successfully.
+        case offline
         /// Writes these files, then waits for ``releaseBlockedDownload()``
         /// (cancellable), then writes the rest.
         case writeThenBlock([String])
@@ -206,6 +216,11 @@ actor FakeSourceDownloader: ModelSourceDownloading {
             try write(files.filter { !skipped.contains($0) }, in: source)
         case let .fail(error):
             throw error
+        case let .removeThenFail(removed, error):
+            try remove(removed, in: source)
+            throw error
+        case .offline:
+            return
         case let .writeThenBlock(first):
             try write(first, in: source)
             try await block()
@@ -222,12 +237,21 @@ actor FakeSourceDownloader: ModelSourceDownloading {
     }
 
     private func write(_ files: [String], in source: ModelSource) throws {
-        let repo = downloadBase
+        for file in files {
+            try writeFile(at: repoDirectory(source).appendingPathComponent(file))
+        }
+    }
+
+    private func remove(_ files: [String], in source: ModelSource) throws {
+        for file in files {
+            try FileManager.default.removeItem(at: repoDirectory(source).appendingPathComponent(file))
+        }
+    }
+
+    private func repoDirectory(_ source: ModelSource) -> URL {
+        downloadBase
             .appendingPathComponent("models", isDirectory: true)
             .appendingPathComponent(source.repo, isDirectory: true)
-        for file in files {
-            try writeFile(at: repo.appendingPathComponent(file))
-        }
     }
 }
 

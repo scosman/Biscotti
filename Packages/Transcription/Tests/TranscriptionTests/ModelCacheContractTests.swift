@@ -10,7 +10,8 @@ import WhisperKit
 /// argmax-oss-swift#491. Network + real downloads, so `make test-ai` only.
 ///
 /// Nested in ``AIModelTestSuite`` to share its `.serialized` trait: the
-/// Whisper check uses the shared cache the other AI tests download into.
+/// Whisper check starts from the shared cache the other AI tests download
+/// into (and copies it before changing anything).
 extension AIModelTestSuite {
     @Suite("Model cache contract (live SDK + Hub)")
     struct ModelCacheContractTests {
@@ -19,6 +20,24 @@ extension AIModelTestSuite {
                 .appendingPathComponent("ModelCacheContract-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
             return base
+        }
+
+        /// Copies the shared cache's Whisper model folder, and the Hub's
+        /// download metadata for it, into `base`, so destructive checks never
+        /// touch the app's models. On APFS the copy is a clone: no network and
+        /// next to no disk.
+        private func copyWhisperModel(_ source: ModelSource, from shared: ModelCache, into base: URL) throws -> ModelCache {
+            let copy = ModelCache.live(downloadBase: base)
+            let model = shared.componentDirectory(source).lastPathComponent
+            let metadata = ".cache/huggingface/download/\(model)"
+            for folder in [model, metadata] {
+                let original = shared.repoDirectory(source).appendingPathComponent(folder, isDirectory: true)
+                guard FileManager.default.fileExists(atPath: original.path) else { continue }
+                let target = copy.repoDirectory(source).appendingPathComponent(folder, isDirectory: true)
+                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: original, to: target)
+            }
+            return copy
         }
 
         /// A file inside a compiled model bundle, so its folder stays non-empty without it.
@@ -101,17 +120,23 @@ extension AIModelTestSuite {
         func whisperKitContract() async throws {
             // The shared cache: downloads the model here if missing (the other AI
             // tests download it too, via ensureModelsDownloaded).
-            let cache = ModelCache.live()
+            let shared = ModelCache.live()
             let settings = MethodResolver.resolve(.current)
             let source = ModelSource.forComponent(.whisper, settings: settings)
 
-            #expect(try await cache.ensureDownloaded(source) != .deferredToSDK)
-            let manifest = try #require(cache.records.manifest(for: source))
+            #expect(try await shared.ensureDownloaded(source) != .deferredToSDK)
+            let manifest = try #require(shared.records.manifest(for: source))
+            #expect(shared.missing(manifest.files, of: source).isEmpty)
+
+            // Everything below runs on a copy in a temp cache.
+            let base = try makeDownloadBase()
+            defer { try? FileManager.default.removeItem(at: base) }
+            let cache = try copyWhisperModel(source, from: shared, into: base)
             #expect(cache.missing(manifest.files, of: source).isEmpty)
 
             let whisperFolder = try await WhisperKit.download(
                 variant: settings.sttModel,
-                downloadBase: ModelStorage.downloadBase,
+                downloadBase: base,
                 from: source.repo
             )
             #expect(whisperFolder.standardizedFileURL.path == cache.componentDirectory(source).standardizedFileURL.path)
@@ -133,7 +158,8 @@ extension AIModelTestSuite {
             let whisperKit = try await WhisperKit(WhisperKitConfigFactory.forLoading(
                 model: settings.sttModel,
                 repo: settings.sttModelRepo,
-                modelFolder: cache.componentDirectory(source)
+                modelFolder: cache.componentDirectory(source),
+                downloadBase: base
             ))
             await whisperKit.unloadModels()
         }

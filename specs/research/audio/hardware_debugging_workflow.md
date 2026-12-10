@@ -56,6 +56,7 @@ This is a prefix match, so it covers `net.scosman.biscotti.audiocapture` and the
 … --predicate 'process == "Biscotti" AND messageType == error'
 ```
 
+- Default-device changes: Core Audio logs each one in our process at default level (`com.apple.coreaudio:ddagg`: `HAL notification: default input device changed`, then `fetched default input device, ID = …`). Use these lines to count and time route events when our own `.info` route-change lines were not persisted. Filter with `--predicate 'processID == <pid>'` and `grep ddagg`.
 - `com.apple.avfaudio:avae` lines show the AVAudioEngine lifecycle and are often the key evidence: `start, was running 0`, `iounit configuration changed > stopping the engine`, `… > posting notification`, `stop, was running 1|0`. A `stop, was running 0` at user stop means the engine was already dead.
 - To list unique errors in a window: `awk '$3=="E"||$3=="F"'`, then remove TIDs and hex addresses, then `sort | uniq -c`. **Compare with a clean recording** before you blame an error: most Core Audio errors are always there.
 
@@ -129,6 +130,9 @@ hooks-mcp runs `make` in the session's main checkout, not in a worktree. To buil
 - Assert durations with an AAC padding tolerance (about 0.15–0.2 s), and assert fill counts (zero for continuous audio).
 - **Duration is not content. Also decode the file and check the samples.** Send a phase-continuous tone, decode the AAC, and check that each 100 ms window has almost all of its energy in the tone bin (`MicCaptureContentFidelityTests`). Use a multi-channel tap format and **odd buffer sizes** (e.g. 441 frames). With an odd frame count at 48 → 24 kHz, the converter keeps part of the input buffer for its next call.
 - **Give `AVAudioConverter` a new input buffer on each call.** The converter keeps a reference to an input buffer that it did not fully consume, and it reads the remaining frames on the next `convert` call. If you reuse one buffer and write the next entry into it, the audio is garbled but still audible.
+- **Give `AVAudioConverter` an output buffer with spare room.** If a buffer's converted length is not a whole number of frames and the output buffer holds only the rounded-down length, the converter falls behind on each call and then skips a whole input buffer. Measured: 0.42 s lost in 184 s at 48 → 24 kHz with 441-frame buffers. `SystemFormatConverter` adds 1024 frames of room.
+- **Test the system engine's own lifecycle, not only a fake engine.** `LiveSystemCaptureEngine.TapHardware` replaces only the Core Audio tap calls; with `FakeTapHardware`, `start()`, `reconnect()` and `stop()` run with the real writer thread and file (`SystemReconnectTests`). A fake engine hid that one failed reconnect stopped the system track for good (#125).
+- **Set an `ExtAudioFile` client format once, before the first write.** A later `kExtAudioFileProperty_ClientDataFormat` set returns `-66565` (`kExtAudioFileError_InvalidOperationOrder`). Keep one client format for the whole recording and convert each buffer to it: the mic uses `processingFormat`, the system track `SystemFormatConverter.clientFormat`. Tests must change the tap format mid-recording (`SystemFormatChangeTests`).
 - **Both tracks use a writer thread.** `MicCaptureSession` and `LiveSystemCaptureEngine` each use a pre-allocated ring buffer + dedicated writer thread. The tap/IOProc callback enqueues data and returns immediately; conversion, gap fill and AAC encoding happen on the writer thread. This keeps the callback non-blocking (no long gap fills under a lock) and lets `close()`/`stop()` drain pending writes deterministically before disposing the file. Gap detection still uses the tap buffer's host time and input-buffer duration (ring entry metadata), not writer-thread timing.
 
 ## 6. Case study: `audio_change_handling` (PR #101)
@@ -175,6 +179,29 @@ Take the lines attributed to that step (from its `STEP … BEGIN` marker to the 
 - **Report the numbers** for every dropout: each `dropped` → `appeared` pair and its gap (`debounce cancelled` or `micUsersResumed` gap), which processes left and which came back (a new pid/obj ID after a tab reload is expected), and whether the returning process was ignored (self/system). A gap well over 5 s with a clean `appeared` line means the blip is genuinely long at the Core Audio level (a debounce-length question, not a detection bug).
 
 Give the human a one-paragraph verdict per step; on FAIL they paste it into that step's note.
+
+### Pass/fail rule (`md_coreaudiod_restart`)
+
+This step checks that detection survives a coreaudiod restart, which drops every Core Audio listener. `AudioActivityMonitor` registers its listeners again after a wait (15 s after a registration that worked; doubling up to 600 s while registrations fail). There is no polling. The human runs `sudo killall coreaudiod`, waits 30 s, checks that Meet's mic level moves (turning the mic off and on in Meet if not), leaves the meeting, waits 30 s, and rejoins.
+
+1. In the unified log (subsystem `net.scosman.biscotti.audiocapture`), in this order:
+   - `coreaudiod restarted — ending the stream so listeners are registered again` (category `ProcessActivity`)
+   - `Audio process notifications stopped; registering them again in 15 s` (category `AudioActivityMonitor`)
+   - about 15 s later, `Reconcile (initial): added=[…] removed=[] tracked=N` (`ProcessActivity`), then `Audio process notifications working again (registration 2)` (`AudioActivityMonitor`)
+2. In the session log, after the 30 s wait that follows the restart: leaving gives `mic users dropped (N->0)`, and rejoining gives `mic users appeared (0->N)` with an `EVENT micUsersResumed`.
+
+- **PASS** if both hold. The 30 s waits matter: leaving must come after the re-registration, and rejoining must come after the 20 s of active mic checks that a drop starts, so both lines come from notifications.
+- **INCONCLUSIVE, not FAIL,** if the last `mic users …` line before the leave has an empty `now=` set (that line may come before the re-registration, from the detector's active checks after the restart's drop): Meet did not get the mic back after the restart, so leaving had nothing to drop. Ask the human to rerun, toggling Meet's mic first.
+- **FAIL** if leaving or rejoining adds no session-log line (detection is dead), or the unified log lacks the restart line (`kAudioHardwarePropertyServiceRestarted` did not fire) or the `working again` line (registering again failed; look for `Failed to register process list listener` and the next `registering them again in` wait). If the restart line is there but no `registering them again in` line follows, the old stream never ended: suspect that removing listeners on their own dispatch queue blocked (the restart callback defers `finish()` onto that queue). `Removing … listener failed` lines (category `CoreAudioHelpers`) right after the restart line are expected, because the restart already dropped those listeners: record their status as a finding, not a FAIL.
+
+```
+/usr/bin/log show --style compact --info --start '<restart time - 1 min>' --predicate \
+  'subsystem BEGINSWITH "net.scosman.biscotti" AND (category == "ProcessActivity" OR category == "AudioActivityMonitor" OR category == "Detection" OR category == "CoreAudioHelpers")'
+```
+
+### Check: listener removal works (any md_* session)
+
+Every stream removes its listeners when it ends (consumer stops, or re-registration after a restart). The remove calls pass the same `AudioObjectPropertyListenerBlock` that was registered, because the HAL matches listeners by block identity; if removal silently failed, every Stop/Start and every re-registration would leak listeners. To check, with `.info` persisted (§1): in the Meeting Detection tab press Start Detector, Stop Detector, then Start Detector again, then turn the Meet mic off and on once. Each toggle must give **one** `Listener fired: obj=N IsRunningInput` line per process (category `ProcessActivity`); two or more for one toggle mean the first session's listeners were not removed. Also look for `Removing system listener failed` / `Removing process listener failed` (category `CoreAudioHelpers`, `.error`); `Removing process listener: obj=N already gone` (`.info`) is expected when a process exited. A `Removing process listener failed` line for an obj whose process had exited (or for any process after a coreaudiod restart) means the HAL reports a gone process with a different status: record the status as a finding, not a FAIL; duplicate `Listener fired` lines are the FAIL signal. Also, after any `Reconcile (…): … removed=[…]` line (e.g. the account-switch reload), `ProcessActivity` lines must keep appearing; if they stop, suspect that removing a departed process's listeners on the listener queue blocked (FAIL).
 
 ### Rule: auto-stop confirms actively that the mic stopped
 

@@ -7,14 +7,94 @@ private let logger = Logger(subsystem: "net.scosman.biscotti.audiocapture", cate
 
 /// Live process-activity source using Core Audio property listeners.
 ///
-/// Registers a system-level `kAudioHardwarePropertyProcessObjectList` listener
-/// and per-process `kAudioProcessPropertyIsRunning`, `IsRunningInput`, and
-/// `IsRunningOutput` listeners. All fires yield into a single
-/// `AsyncStream<Void>` so the monitor can re-snapshot.
+/// Each `processChanges()` call registers its own listeners on the system
+/// object (`kAudioHardwarePropertyProcessObjectList` and
+/// `kAudioHardwarePropertyServiceRestarted`) and per-process
+/// `kAudioProcessPropertyIsRunning`, `IsRunningInput`, and `IsRunningOutput`
+/// listeners. Fires yield into that call's `AsyncStream<Void>` so the monitor
+/// can re-snapshot.
 ///
 /// Per-process listeners are reconciled whenever the process list changes.
-/// All listeners are removed on stream termination.
+/// The stream ends when registering fails or coreaudiod restarts (which drops
+/// every listener); the monitor then calls `processChanges()` again. All of a
+/// stream's listeners are removed when it terminates.
 final class LiveProcessActivitySource: ProcessActivitySource, @unchecked Sendable {
+    /// Every listener one `processChanges()` stream registered.
+    ///
+    /// Only bookkeeping happens under its lock; every Core Audio add/remove
+    /// call is made outside it. The process-list listener's callback takes
+    /// the lock, so removing that listener while holding it could deadlock if
+    /// the HAL waits for in-flight callbacks, and these calls may do IPC with
+    /// coreaudiod.
+    private struct Registration {
+        private var isTerminated = false
+        private var processListeners: [AudioObjectID: [CoreAudioHelpers.ProcessPropertyListener]] = [:]
+        private var systemListeners: [CoreAudioHelpers.SystemPropertyListener] = []
+
+        /// Keeps `listener` for removal at termination. Returns false if the
+        /// stream has already terminated; the caller must then remove it.
+        mutating func keep(_ listener: CoreAudioHelpers.SystemPropertyListener) -> Bool {
+            guard !isTerminated else { return false }
+            systemListeners.append(listener)
+            return true
+        }
+
+        /// Keeps newly registered per-process listeners. Returns the number
+        /// of tracked processes, or nil if the stream has already terminated;
+        /// the caller must then remove them.
+        mutating func keep(_ listeners: [AudioObjectID: [CoreAudioHelpers.ProcessPropertyListener]]) -> Int? {
+            guard !isTerminated else { return nil }
+            processListeners.merge(listeners) { _, new in new }
+            return processListeners.count
+        }
+
+        /// Compares the tracked processes with `currentIDs` and stops tracking
+        /// departed ones, whose listeners the caller must remove. Nil if the
+        /// stream has already terminated.
+        mutating func diff(against currentIDs: Set<AudioObjectID>) -> ProcessDiff? {
+            guard !isTerminated else { return nil }
+            let trackedIDs = Set(processListeners.keys)
+            let removedIDs = trackedIDs.subtracting(currentIDs)
+            let departed = removedIDs.flatMap { processListeners.removeValue(forKey: $0) ?? [] }
+            return ProcessDiff(
+                added: currentIDs.subtracting(trackedIDs), removed: removedIDs, departedListeners: departed
+            )
+        }
+
+        /// Marks the stream terminated, so later reconciles do nothing (a
+        /// callback already queued must not register new listeners), and
+        /// returns every listener for the caller to remove.
+        mutating func terminate() -> Removal {
+            isTerminated = true
+            let removal = Removal(system: systemListeners, process: Array(processListeners.values.joined()))
+            systemListeners.removeAll()
+            processListeners.removeAll()
+            return removal
+        }
+    }
+
+    /// What a reconcile found under the `Registration` lock.
+    private struct ProcessDiff {
+        let added: Set<AudioObjectID>
+        let removed: Set<AudioObjectID>
+        let departedListeners: [CoreAudioHelpers.ProcessPropertyListener]
+    }
+
+    /// Listeners taken out of a `Registration`, to remove outside its lock.
+    private struct Removal {
+        let system: [CoreAudioHelpers.SystemPropertyListener]
+        let process: [CoreAudioHelpers.ProcessPropertyListener]
+
+        func perform() {
+            for listener in system {
+                CoreAudioHelpers.removeSystemPropertyListener(listener)
+            }
+            for listener in process {
+                CoreAudioHelpers.removeProcessPropertyListener(listener)
+            }
+        }
+    }
+
     func currentProcesses() -> [AudioProcess] {
         CoreAudioHelpers.allAudioProcesses()
     }
@@ -26,49 +106,71 @@ final class LiveProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
                 qos: .userInitiated
             )
 
-            // Mutable state for per-process listeners, protected by Mutex
-            // for Sendable closure capture. Each process has multiple
-            // listeners (IsRunning, IsRunningInput, IsRunningOutput).
-            let processListeners = Mutex<[AudioObjectID: [CoreAudioHelpers.ProcessPropertyListener]]>([:])
+            // Protected by a Mutex: listener callbacks run on `listenerQueue`,
+            // termination runs on whichever thread ends the stream.
+            let registration = Mutex(Registration())
+
+            // Set before anything is registered, so every listener is removed
+            // however early the stream ends.
+            continuation.onTermination = { @Sendable _ in
+                registration.withLock { $0.terminate() }.perform()
+            }
 
             // Reconcile per-process listeners against the current process list.
             let reconcile: @Sendable (_ trigger: String) -> Void = { trigger in
                 Self.reconcileListeners(
                     trigger: trigger,
-                    processListeners: processListeners,
+                    registration: registration,
                     queue: listenerQueue,
                     continuation: continuation
                 )
             }
 
-            // Register the system process list listener.
-            let systemListener = CoreAudioHelpers.addProcessListListener(queue: listenerQueue) {
-                reconcile("process-list listener")
-            }
-
-            guard let systemListener else {
-                logger.error("Failed to register process list listener — stream will be empty")
+            guard let processListListener = CoreAudioHelpers.addSystemPropertyListener(
+                property: kAudioHardwarePropertyProcessObjectList,
+                queue: listenerQueue,
+                handler: { reconcile("process-list listener") }
+            ) else {
+                logger.error("Failed to register process list listener — ending the stream; the monitor will retry")
                 continuation.finish()
                 return
+            }
+            Self.keepOrRemove(processListListener, in: registration)
+
+            // After a coreaudiod restart, listeners and process object IDs must be
+            // re-established; this notification ends the stream so the monitor registers again.
+            let restartListener = CoreAudioHelpers.addSystemPropertyListener(
+                property: kAudioHardwarePropertyServiceRestarted,
+                queue: listenerQueue,
+                handler: {
+                    logger.notice("coreaudiod restarted — ending the stream so listeners are registered again")
+                    // Finishing removes this listener; do it after its callback
+                    // returns rather than from inside it.
+                    listenerQueue.async { continuation.finish() }
+                }
+            )
+            if let restartListener {
+                Self.keepOrRemove(restartListener, in: registration)
+            } else {
+                logger.error("Failed to register coreaudiod restart listener — a coreaudiod restart will not be detected")
             }
 
             // Initial reconcile to register per-process listeners for existing processes.
             listenerQueue.async {
                 reconcile("initial")
             }
+        }
+    }
 
-            // Cleanup on termination.
-            continuation.onTermination = { @Sendable _ in
-                processListeners.withLock { listeners in
-                    for (_, perProcessListeners) in listeners {
-                        for listener in perProcessListeners {
-                            CoreAudioHelpers.removeProcessPropertyListener(listener)
-                        }
-                    }
-                    listeners.removeAll()
-                }
-                CoreAudioHelpers.removeProcessListListener(systemListener)
-            }
+    /// Keeps `listener` in `registration`, or removes it if the stream has
+    /// already terminated (outside the lock; see `Registration`).
+    private static func keepOrRemove(
+        _ listener: CoreAudioHelpers.SystemPropertyListener,
+        in registration: borrowing Mutex<Registration>
+    ) {
+        let kept = registration.withLock { $0.keep(listener) }
+        if !kept {
+            CoreAudioHelpers.removeSystemPropertyListener(listener)
         }
     }
 
@@ -139,10 +241,14 @@ final class LiveProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
     /// Reconciles per-process property listeners against the current
     /// system process list. Adds listeners for new processes, removes
     /// all listeners for departed ones, then yields into the
-    /// continuation so the monitor re-snapshots.
+    /// continuation so the monitor re-snapshots. Does nothing once the
+    /// stream has terminated.
+    ///
+    /// Reconciles run one at a time on the listener queue, so only
+    /// termination can change `registration` between the two locked steps.
     private static func reconcileListeners(
         trigger: String,
-        processListeners: borrowing Mutex<[AudioObjectID: [CoreAudioHelpers.ProcessPropertyListener]]>,
+        registration: borrowing Mutex<Registration>,
         queue: DispatchQueue,
         continuation: AsyncStream<Void>.Continuation
     ) {
@@ -158,30 +264,30 @@ final class LiveProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
             )
         )
 
-        processListeners.withLock { listeners in
-            let trackedIDs = Set(listeners.keys)
-            let removedIDs = trackedIDs.subtracting(currentIDs)
-            let addedIDs = currentIDs.subtracting(trackedIDs)
+        guard let diff = registration.withLock({ $0.diff(against: currentIDs) }) else { return }
 
-            // Remove departed — remove ALL listeners for each process
-            for removedID in removedIDs {
-                if let removed = listeners.removeValue(forKey: removedID) {
-                    for listener in removed {
-                        CoreAudioHelpers.removeProcessPropertyListener(listener)
-                    }
-                }
-            }
-
-            // Add new — register a listener for each monitored property
-            for newID in addedIDs {
-                let registered = registerListeners(processID: newID, queue: queue, continuation: continuation)
-                if !registered.isEmpty {
-                    listeners[newID] = registered
-                }
-            }
-
-            logReconcile(trigger: trigger, added: addedIDs, removed: removedIDs, tracked: listeners.count)
+        // Remove departed — remove ALL listeners for each process
+        for listener in diff.departedListeners {
+            CoreAudioHelpers.removeProcessPropertyListener(listener)
         }
+
+        // Add new — register a listener for each monitored property
+        var registered: [AudioObjectID: [CoreAudioHelpers.ProcessPropertyListener]] = [:]
+        for newID in diff.added {
+            let listeners = registerListeners(processID: newID, queue: queue, continuation: continuation)
+            if !listeners.isEmpty {
+                registered[newID] = listeners
+            }
+        }
+        guard let tracked = registration.withLock({ $0.keep(registered) }) else {
+            // The stream terminated while these were being registered.
+            for listener in registered.values.joined() {
+                CoreAudioHelpers.removeProcessPropertyListener(listener)
+            }
+            return
+        }
+
+        logReconcile(trigger: trigger, added: diff.added, removed: diff.removed, tracked: tracked)
 
         // Intentional trailing yield: triggers a re-snapshot in the monitor
         // after listener reconciliation. Per-process listeners above also yield

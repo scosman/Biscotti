@@ -2,73 +2,73 @@
   "ac_crash_safety_check" : {
     "status" : "pass",
     "stepID" : "ac_crash_safety_check",
-    "timestamp" : "2026-10-08T15:02:14Z"
+    "timestamp" : "2026-12-10T02:04:09Z"
   },
   "ac_device_sample_rate" : {
     "status" : "pass",
     "stepID" : "ac_device_sample_rate",
-    "timestamp" : "2026-10-08T13:44:37Z"
+    "timestamp" : "2026-12-10T02:19:49Z"
   },
   "ac_files_exist" : {
     "note" : "Both .aac files exist with sane sizes",
     "status" : "pass",
     "stepID" : "ac_files_exist",
-    "timestamp" : "2026-10-08T13:37:49Z"
+    "timestamp" : "2026-12-10T01:42:39Z"
   },
   "ac_meet_close_midcapture" : {
     "status" : "pass",
     "stepID" : "ac_meet_close_midcapture",
-    "timestamp" : "2026-10-08T13:45:34Z"
+    "timestamp" : "2026-12-10T01:45:37Z"
   },
   "ac_meet_open_midcapture" : {
     "status" : "pass",
     "stepID" : "ac_meet_open_midcapture",
-    "timestamp" : "2026-10-08T13:45:45Z"
+    "timestamp" : "2026-12-10T01:46:21Z"
   },
   "ac_mega_timing" : {
     "status" : "pass",
     "stepID" : "ac_mega_timing",
-    "timestamp" : "2026-10-08T13:54:46Z"
+    "timestamp" : "2026-12-10T01:51:09Z"
   },
   "ac_mega_voice" : {
     "status" : "pass",
     "stepID" : "ac_mega_voice",
-    "timestamp" : "2026-10-08T13:48:32Z"
+    "timestamp" : "2026-12-10T01:51:00Z"
   },
   "ac_playback_mic" : {
     "status" : "pass",
     "stepID" : "ac_playback_mic",
-    "timestamp" : "2026-10-08T13:38:10Z"
+    "timestamp" : "2026-12-10T01:43:16Z"
   },
   "ac_playback_system" : {
     "status" : "pass",
     "stepID" : "ac_playback_system",
-    "timestamp" : "2026-10-08T13:38:11Z"
+    "timestamp" : "2026-12-10T01:43:18Z"
   },
   "ac_request_permissions" : {
     "status" : "pass",
     "stepID" : "ac_request_permissions",
-    "timestamp" : "2026-10-08T13:37:38Z"
+    "timestamp" : "2026-12-10T01:41:39Z"
   },
   "ac_route_change" : {
     "status" : "pass",
     "stepID" : "ac_route_change",
-    "timestamp" : "2026-10-08T13:42:09Z"
+    "timestamp" : "2026-12-10T01:44:20Z"
   },
   "ac_start_recording" : {
     "status" : "pass",
     "stepID" : "ac_start_recording",
-    "timestamp" : "2026-10-08T13:56:19Z"
+    "timestamp" : "2026-12-10T02:03:19Z"
   },
   "ac_stop_recording" : {
     "status" : "pass",
     "stepID" : "ac_stop_recording",
-    "timestamp" : "2026-10-08T13:47:29Z"
+    "timestamp" : "2026-12-10T02:03:59Z"
   },
   "ac_two_dialogs" : {
     "status" : "pass",
     "stepID" : "ac_two_dialogs",
-    "timestamp" : "2026-10-08T13:37:39Z"
+    "timestamp" : "2026-12-10T01:41:41Z"
   },
   "au_background_check" : {
     "status" : "pass",
@@ -153,7 +153,7 @@
   "au_open_record" : {
     "status" : "pass",
     "stepID" : "au_open_record",
-    "timestamp" : "2026-09-01T00:03:33Z"
+    "timestamp" : "2026-12-10T02:20:03Z"
   },
   "au_open_search" : {
     "status" : "pass",
@@ -173,7 +173,7 @@
   "au_record_started" : {
     "status" : "pass",
     "stepID" : "au_record_started",
-    "timestamp" : "2026-08-31T23:39:17Z"
+    "timestamp" : "2026-12-10T02:20:08Z"
   },
   "au_search_filtered" : {
     "status" : "pass",
@@ -306,20 +306,25 @@
     "stepID" : "mcp_real_client",
     "timestamp" : "2026-09-01T00:30:00Z"
   },
+  "md_coreaudiod_restart" : {
+    "status" : "pass",
+    "stepID" : "md_coreaudiod_restart",
+    "timestamp" : "2026-12-10T02:15:48Z"
+  },
   "md_dac_route_change" : {
     "status" : "pass",
     "stepID" : "md_dac_route_change",
-    "timestamp" : "2026-12-09T03:38:29Z"
+    "timestamp" : "2026-12-10T02:10:17Z"
   },
   "md_meet_account_switch" : {
     "status" : "pass",
     "stepID" : "md_meet_account_switch",
-    "timestamp" : "2026-12-09T03:38:28Z"
+    "timestamp" : "2026-12-10T02:05:48Z"
   },
   "md_meet_mic_switch" : {
     "status" : "pass",
     "stepID" : "md_meet_mic_switch",
-    "timestamp" : "2026-12-09T03:38:29Z"
+    "timestamp" : "2026-12-10T02:10:15Z"
   },
   "tx_ai_test_passed" : {
     "status" : "pass",

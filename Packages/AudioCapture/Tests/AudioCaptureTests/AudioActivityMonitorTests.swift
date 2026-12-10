@@ -19,6 +19,14 @@ struct AudioActivityMonitorTests {
         )
     }
 
+    /// A monitor whose waits between registrations go to `sleeper`.
+    private func makeMonitor(
+        _ source: FakeProcessActivitySource,
+        sleeper: RecordingSleeper
+    ) -> AudioActivityMonitor {
+        AudioActivityMonitor(source: source, sleepBeforeRetry: { try await sleeper.sleep(for: $0) })
+    }
+
     /// Collects the next value from an AsyncStream, recording a test issue if
     /// it takes longer than `timeout`.
     ///
@@ -161,24 +169,89 @@ struct AudioActivityMonitorTests {
         #expect(upd2 == updated)
     }
 
-    @Test("fake finish causes stream to end")
-    func streamFinishes() async throws {
+    @Test("notifications that stop are registered again and keep the stream going")
+    func notificationsReRegister() async throws {
+        // Core Audio's notifications can stop for good (a coreaudiod
+        // restart, or a registration that failed). The stream must not end,
+        // or calls go undetected until relaunch.
         let fake = FakeProcessActivitySource()
         fake.setProcesses([makeProcess(id: 1)])
-
-        let monitor = AudioActivityMonitor(source: fake)
+        let monitor = makeMonitor(fake, sleeper: RecordingSleeper())
         let stream = await monitor.activityStream()
         var iterator = stream.makeAsyncIterator()
         try await fake.waitUntilReady()
-
-        // Consume initial snapshot.
         _ = try await nextValue(from: &iterator)
 
-        // Finish the fake.
         fake.finish()
+        try await waitUntil { fake.registrationCount == 2 }
+        let calling = [makeProcess(id: 1, isRunningInput: true)]
+        fake.setProcesses(calling)
+        fake.sendChange()
 
-        // Stream should end — next value is nil.
-        let finalValue = await iterator.next()
-        #expect(finalValue == nil)
+        let snapshot = try await nextValue(from: &iterator)
+        #expect(snapshot == calling)
+    }
+
+    @Test("retries back off while registrations fail and start over once one delivers")
+    func retryBackoff() async throws {
+        let fake = FakeProcessActivitySource()
+        let sleeper = RecordingSleeper()
+        let monitor = makeMonitor(fake, sleeper: sleeper)
+        let stream = await monitor.activityStream()
+        let consumer = Task { for await _ in stream {} }
+        defer { consumer.cancel() }
+        try await fake.waitUntilReady()
+
+        // The first registration stops without delivering anything, then six
+        // more fail; the eighth stays up.
+        fake.failNextRegistrations(6)
+        fake.finish()
+        try await waitUntil { fake.registrationCount == 8 }
+        let backedOff: [Duration] = [
+            .seconds(30), .seconds(60), .seconds(120), .seconds(240), .seconds(480), .seconds(600), .seconds(600)
+        ]
+        #expect(sleeper.requested == backedOff)
+
+        // The eighth delivers a change and then stops (e.g. coreaudiod
+        // restarted): it worked, so the wait starts over.
+        fake.sendChange()
+        fake.finish()
+        try await waitUntil { fake.registrationCount == 9 }
+        #expect(sleeper.requested.last == .seconds(15))
+    }
+
+    @Test("the last consumer leaving during a wait between registrations stops the retries")
+    func lastConsumerLeavingStopsRetries() async throws {
+        let fake = FakeProcessActivitySource()
+        let sleeper = RecordingSleeper(blocks: true)
+        let monitor = makeMonitor(fake, sleeper: sleeper)
+        let stream = await monitor.activityStream()
+        let consumer = Task { for await _ in stream {} }
+        try await fake.waitUntilReady()
+
+        fake.finish()
+        try await waitUntil { sleeper.requested.count == 1 }
+        consumer.cancel()
+        try await waitUntil { sleeper.cancelledCount == 1 }
+
+        // Give a wrongly-continuing loop time to register again.
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(fake.registrationCount == 1)
+    }
+
+    @Test("releasing the monitor ends the source's stream and the consumer's stream")
+    func releasingMonitorEndsStreams() async throws {
+        let fake = FakeProcessActivitySource()
+        var monitor: AudioActivityMonitor? = AudioActivityMonitor(source: fake)
+        let stream = await monitor?.activityStream()
+        var iterator = try #require(stream).makeAsyncIterator()
+        _ = try await nextValue(from: &iterator)
+        try await fake.waitUntilReady()
+
+        monitor = nil
+        try await waitUntil { fake.terminationCount == 1 }
+        let next = await iterator.next()
+        #expect(next == nil)
+        #expect(fake.registrationCount == 1)
     }
 }

@@ -9,12 +9,26 @@ final class FakeProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
     private struct State {
         var processes: [AudioProcess] = []
         var continuation: AsyncStream<Void>.Continuation?
+        var failingRegistrations = 0
     }
 
     private let state = Mutex<State>(State())
 
     /// Signals when the continuation is ready (stream has been consumed).
     private let readySignal = Atomic<Bool>(false)
+
+    private let registrations = Atomic<Int>(0)
+    private let terminations = Atomic<Int>(0)
+
+    /// How many times `processChanges()` has been called.
+    var registrationCount: Int {
+        registrations.load(ordering: .acquiring)
+    }
+
+    /// How many of the streams `processChanges()` returned have terminated.
+    var terminationCount: Int {
+        terminations.load(ordering: .acquiring)
+    }
 
     /// Sets the process list that `currentProcesses()` will return.
     func setProcesses(_ processes: [AudioProcess]) {
@@ -28,7 +42,8 @@ final class FakeProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
         cont?.yield()
     }
 
-    /// Finishes the change stream (e.g. in teardown).
+    /// Finishes the current change stream, as when Core Audio's notifications
+    /// stop (e.g. a coreaudiod restart).
     func finish() {
         let cont = state.withLock { state -> AsyncStream<Void>.Continuation? in
             let result = state.continuation
@@ -36,6 +51,13 @@ final class FakeProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
             return result
         }
         cont?.finish()
+    }
+
+    /// Makes the next `count` registrations fail: their streams end at once
+    /// without delivering anything, as the live source's do when registering
+    /// with Core Audio fails.
+    func failNextRegistrations(_ count: Int) {
+        state.withLock { $0.failingRegistrations = count }
     }
 
     /// Waits until the stream has been consumed and the continuation is ready.
@@ -57,8 +79,22 @@ final class FakeProcessActivitySource: ProcessActivitySource, @unchecked Sendabl
 
     func processChanges() -> AsyncStream<Void> {
         AsyncStream { continuation in
-            self.state.withLock { $0.continuation = continuation }
+            continuation.onTermination = { [weak self] _ in
+                self?.terminations.add(1, ordering: .releasing)
+            }
+            let fails = self.state.withLock { state -> Bool in
+                guard state.failingRegistrations == 0 else {
+                    state.failingRegistrations -= 1
+                    return true
+                }
+                state.continuation = continuation
+                return false
+            }
+            if fails {
+                continuation.finish()
+            }
             self.readySignal.store(true, ordering: .releasing)
+            self.registrations.add(1, ordering: .releasing)
         }
     }
 

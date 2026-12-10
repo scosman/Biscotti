@@ -354,16 +354,16 @@
   "tx_clear_cache" : {
     "status" : "pass",
     "stepID" : "tx_clear_cache",
-    "timestamp" : "2026-12-10T00:55:43Z"
+    "timestamp" : "2026-12-10T01:27:19Z"
   },
   "tx_model_disk" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "tx_model_disk",
-    "timestamp" : "2026-12-10T00:56:56Z"
+    "timestamp" : "2026-12-10T01:27:47Z"
   },
   "tx_model_download" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "tx_model_download",
-    "timestamp" : "2026-12-10T00:56:14Z"
+    "timestamp" : "2026-12-10T01:27:50Z"
   }
 }

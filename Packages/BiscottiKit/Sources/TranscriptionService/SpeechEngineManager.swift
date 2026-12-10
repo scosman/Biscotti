@@ -250,11 +250,16 @@ public extension SpeechEngineManager {
     /// Download an engine. Saves selection immediately before the download starts.
     func download(_ engine: SpeechEngine) async {
         guard !isAnyDownloadInFlight else { return }
+        // Marked in flight before the first `await`, so the check above and
+        // this mark are one main-actor step: a download started while the
+        // selection is being saved is refused.
         switch engine {
         case .whisper:
             guard hasEnoughDiskForWhisper else { return }
+            whisper = .downloading(fraction: nil)
         case .apple:
             guard case .available = appleAvailability else { return }
+            apple = .downloading(fraction: nil)
         }
         await writeSelection(engine)
         switch engine {
@@ -323,9 +328,9 @@ public extension SpeechEngineManager {
         await writeSelection(target)
     }
 
-    /// Downloads Whisper models. Extracted from `download(_:)` for lint.
-    internal func downloadWhisperModels() async {
-        whisper = .downloading(fraction: nil)
+    /// Downloads Whisper models. Extracted from `download(_:)` for lint;
+    /// `download(_:)` has already marked it in flight.
+    private func downloadWhisperModels() async {
         do {
             try await transcriber.ensureModelsDownloaded([.whisper], status: nil)
             whisper = .downloaded
@@ -337,9 +342,9 @@ public extension SpeechEngineManager {
         await transcriber.shutdown()
     }
 
-    /// Installs Apple assets. Extracted from `download(_:)` for lint.
-    internal func downloadAppleAssets() async {
-        apple = .downloading(fraction: nil)
+    /// Installs Apple assets. Extracted from `download(_:)` for lint;
+    /// `download(_:)` has already marked it in flight.
+    private func downloadAppleAssets() async {
         do {
             try await appleProvider.installAssets(
                 locale: appleLocale

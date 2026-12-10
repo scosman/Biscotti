@@ -240,6 +240,27 @@ struct SpeechEngineManagerDownloadTests {
         #expect(fix.apple.installCallCount == 0)
     }
 
+    @Test("a Speaker ID download started while a Whisper download saves its selection is refused")
+    func speakerIDRefusedWhileWhisperSavesSelection() async throws {
+        let fix = try makeManager()
+        await fix.manager.refresh()
+
+        // Both tasks queue on the main actor in this order. The Whisper
+        // download runs first and suspends saving its selection (a hop to the
+        // DataStore actor); the Speaker ID download runs in that gap, before
+        // the Whisper download resumes.
+        let whisperDownload = Task { await fix.manager.download(.whisper) }
+        let speakerIDDownload = Task { await fix.manager.downloadSpeakerID() }
+        await whisperDownload.value
+        await speakerIDDownload.value
+
+        #expect(fix.engine.backing.ensureModelsCallCount == 1)
+        #expect(fix.engine.backing.lastComponents == [.whisper])
+        #expect(fix.engine.backing.shutdownCallCount == 1)
+        #expect(fix.manager.whisper == .downloaded)
+        #expect(fix.manager.speakerID == .notDownloaded)
+    }
+
     @Test("download blocked when not enough disk space")
     func downloadBlockedWhenLowDisk() async throws {
         let fix = try makeManager(

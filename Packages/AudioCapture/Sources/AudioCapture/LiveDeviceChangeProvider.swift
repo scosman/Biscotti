@@ -33,7 +33,7 @@ final class LiveDeviceChangeProvider: DeviceChangeProvider, @unchecked Sendable 
                     continuation.yield(.inputChanged)
                 }
             )
-            let listeners = [outputListener, inputListener].compactMap { $0 }
+            let listeners = [outputListener, inputListener].compactMap(\.self)
             if outputListener == nil {
                 logger.error("Failed to register default output device listener — output device changes will be missed")
             }

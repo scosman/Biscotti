@@ -7,7 +7,7 @@ Phase 5 interim write-up. Run date: 2026-12-09. The model lock is Phase 6 (the u
 | Item | Value |
 |---|---|
 | Mac | Apple M4 Pro, 48 GB, macOS 15.6.1 (24G90) |
-| Meetings | 16 (m01--m16), 13.4 h total, 29--154 min each; m15 is French; all others English |
+| Meetings | 16 (m01--m16), 13.4 h total, 29--154 min each; all 16 are English (m15 is labelled `fr` in `selection.json`, but the audio is English) |
 | Whisper | WhisperKit `openai_whisper-large-v3-v20240930_626MB`, argmax-oss-swift 1.1.0 (production settings) |
 | Reference | MAI-Transcribe 2.5 (`home/reference`); the earlier MAI-Transcribe 2 is in `home/reference-mai2` |
 | Diarization | SpeakerKit (production settings), run once; all engines share the same diarization |
@@ -158,6 +158,7 @@ Whisper's WER rose the most (+1.02 pp). The ranking is unchanged: Cohere > Ultra
 
 ## Open items
 
+- **No non-English meeting in the test set.** All 16 meetings are English. Non-English quality is untested.
 - **Phase 6: re-pin to upstream FluidAudio.** The fork pin (`scosman/FluidAudio` at `f037511`) is temporary. When the strided-copy fix (or equivalent) ships in an upstream release, re-pin to `FluidInference/FluidAudio`.
 - **Backlog B1: Cohere verbatim vs clean.** Cohere ran in verbatim mode (the FluidAudio default). Clean mode removes fillers and stutters but was reported to drop real clauses. A comparison on these meetings is on the backlog. See `backlog.md`.
 - **Phase 6: model lock.** The user decides which model to lock, based on these numbers. Cohere leads on quality (WER, LLM-judged, timing). The Parakeet family leads on speed (253--268x vs about 80x) and supports vocabulary boosting (Phase 8). The lock is the user's call.

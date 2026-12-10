@@ -26,11 +26,11 @@ This doc covers the shape of the change: package setup, the shared types, the XP
 | A8 | **No "Preparing…" job stage exists** today (functional spec §4.6 was wrong). First-load compile time during a job shows as the existing "Transcribing…". The warm-up (A6) sends one new status string through the existing status channel: "Preparing speech-to-text model". | Amends §4.6. |
 | A9 | **Cancellation:** the app has no job cancel today. Fluid code honours Swift `Task` cancellation (CLI, STTLab, tests) and releases models on cancel. No new app behaviour. | Amends §4.6 wording. |
 | A10 | **Language label fallback is `"unknown"`** (the engine's existing sentinel), not empty, when detection isn't confident. | Amends §5. Matches Whisper/Apple fallbacks. |
-| A11 | **`Set<ModelComponent>.all` is removed** and replaced with `Set<ModelComponent>.required(for: SpeechEngine)`. | Adding `.fluid` to `allCases` would otherwise make every `.all` call site download the Fluid model (§3.3). |
+| A11 | **`Set<ModelComponent>.all` is removed** and replaced with `Set<ModelComponent>.required(for: SpeechEngine)`. | Adding `.cohere`/`.parakeet` to `allCases` would otherwise make every `.all` call site download both Fluid models (§3.3). |
 
 The functional spec amendments (A1, A8–A10) are applied to `functional_spec.md` when this doc is approved. The UI design (§4.1) gets one correction from A8: if the warm-up is dropped, the first job shows "Transcribing…", not "Preparing…". The **row** state "Preparing…" (sheet and onboarding, during the warm-up) stays, through a new `EngineDownloadState.preparing` (`components/app_integration.md` §2).
 
-**Two-model lock (2026-12-09).** Both Cohere Nano and Parakeet Ultra are locked (functional spec §8.6). D9 is updated below. **Open design question (Phase 6):** how two Fluid models fit the engine model — one `.fluid` engine with two selectable models, or two engine entries — and what that means for `fluidCurrent`, `SpeechEngineManager`, the existing-user pin and the Speech to Text Model sheet (now four rows). The coding agent proposes; the user decides. The resolution amends this architecture doc.
+**Two-model lock (2026-12-09).** Both Cohere Nano and Parakeet Ultra are locked (functional spec §8.6). D9 is updated below. **Two-model engine design (decided 2026-12-09, Option B: two engines).** `.fluid` is replaced by `.cohere` and `.parakeet` — four engines total. See §3.1 and §3.2 for the amended types. `ModelComponent.fluid` splits into `.cohere` and `.parakeet`. `TranscriptionConfig` gets per-engine factories (`.cohere()`, `.parakeet()`), replacing `.fluid()`/`fluidCurrent`. "Fluid" stays an internal detail of the Transcription package. No user-data migration needed (the app never shipped `.fluid`). Rationale: Option A (one `.fluid` engine with a model sub-selection) would force vocabulary capability, recommendation, download state, display and sheet rows to become per-model special cases everywhere.
 
 ## 2. Package Setup
 
@@ -56,7 +56,7 @@ targets: [
 - BiscottiKit, STTLab, ManualTestApp and App stay on their current tools versions. A 6.0 package can depend on a 6.2 package with the Xcode 26.3 toolchain that CI pins.
 
 ### 2.2 Model revision pins
-FluidAudio downloads from Hugging Face `main` by default. The engine sets `ModelRegistry.revisionOverrides` once, before any download or load, from a constant table in `FluidModelCatalog` (`components/fluid_engine.md` §2): `["FluidInference/parakeet-ultra-coreml": "<sha>", "FluidInference/parakeet-tdt-0.6b-v3-coreml": "<sha>", ...]`. The SHAs are recorded in stage 1 on the Mac (this VM can't reach Hugging Face), and later only by deliberate edit.
+FluidAudio downloads from Hugging Face `main` by default. The engine sets `ModelRegistry.revisionOverrides` once, before any download or load, from a constant table in `FluidModelCatalog` (`components/fluid_engine.md` §2): `["FluidInference/parakeet-ultra-coreml": "<sha>", ...]` (one entry per locked model). The SHAs are recorded in stage 1 on the Mac (this VM can't reach Hugging Face), and later only by deliberate edit.
 
 ### 2.3 Stage-1 verification (Mac)
 The first stage-1 task, before any adapter code:
@@ -71,47 +71,54 @@ Add Parakeet (CC-BY-4.0) attribution and FluidAudio (Apache-2.0) licence text ne
 ## 3. Shared Types (`Packages/Transcription`)
 
 ### 3.1 `SpeechEngine` and `ModelComponent`
+
+*Superseded 2026-12-09: the single `.fluid` engine/component is replaced by two engine cases and two component cases (Option B, functional spec §8.6 item 1).*
+
 ```swift
 public enum SpeechEngine: String, Codable, Sendable, CaseIterable {
-    case whisper, apple, fluid
+    case whisper, apple, cohere, parakeet
 }
 
 public enum ModelComponent: String, Codable, Sendable, CaseIterable {
-    case whisper, speakerID, fluid
+    case whisper, speakerID, cohere, parakeet
 }
 
 public extension Set<ModelComponent> {
     /// Components a job on `engine` needs on disk. Speaker ID is always required.
     static func required(for engine: SpeechEngine) -> Self {
         switch engine {
-        case .whisper: [.whisper, .speakerID]
-        case .apple: [.speakerID]
-        case .fluid: [.fluid, .speakerID]
+        case .whisper:   [.whisper, .speakerID]
+        case .apple:     [.speakerID]
+        case .cohere:    [.cohere, .speakerID]
+        case .parakeet:  [.parakeet, .speakerID]
         }
     }
 }
 ```
-`ModelComponent.fluid` always means **the model of `TranscriptionMethod.fluidCurrent`** (the locked model). Download, presence and delete for `.fluid` resolve through that method. Tools that run other Fluid models (CLI, STTLab, AI tests) download them through the method itself (§5.2), not through the component.
+Each Fluid model component maps to its own engine. Download, presence and delete for `.cohere` resolve through the Cohere model; `.parakeet` resolves through the Parakeet Ultra model. Tools that run other Fluid models (CLI, STTLab, AI tests) download them through the method itself (§5.2), not through the component. An `isFluid` convenience on `SpeechEngine` returns `true` for `.cohere` and `.parakeet`.
 
 ### 3.2 `TranscriptionMethod` and `TranscriptionConfig`
+
+*Superseded 2026-12-09: `fluidCurrent` and `.fluid()` are replaced by per-engine methods and factories (Option B).*
+
 ```swift
 public extension TranscriptionMethod {
-    static let parakeetUltraV1 = TranscriptionMethod(id: "parakeet-ultra-v1")
-    static let parakeetV3V1   = TranscriptionMethod(id: "parakeet-v3-v1")
-    static let cohereNanoV1   = TranscriptionMethod(id: "cohere-nano-v1")   // stage 3
-    /// The locked model. Set at the lock (stage 4); `parakeetUltraV1` until then.
-    static let fluidCurrent: TranscriptionMethod = .parakeetUltraV1
+    static let parakeetUltraV2 = TranscriptionMethod(id: "parakeet-ultra-v2")  // Ultra with melChunkContext on
+    static let cohereNanoV1    = TranscriptionMethod(id: "cohere-nano-v1")
 }
 
 public var engine: SpeechEngine {
-    if FluidModelCatalog.model(forMethodID: id) != nil { return .fluid }
+    if let model = FluidModelCatalog.model(forMethodID: id) {
+        return model.family == .cohere ? .cohere : .parakeet
+    }
     return id.hasPrefix("apple") ? .apple : .whisper
 }
 
-public static func fluid() -> TranscriptionConfig { TranscriptionConfig(method: .fluidCurrent, locale: nil) }
+public static func cohere() -> TranscriptionConfig { TranscriptionConfig(method: .cohereNanoV1, locale: nil) }
+public static func parakeet() -> TranscriptionConfig { TranscriptionConfig(method: .parakeetUltraV2, locale: nil) }
 ```
-- If the Ultra `melChunkContext` A/B (functional spec §8.2) picks the non-default setting, it ships as a new method id (`parakeet-ultra-v2`), so stored transcripts stay truthful. Ids that were only ever used in STTLab can be renamed freely before the lock.
-- Stage 4 deletes the ids and catalog entries of Parakeet v3 and Nemotron (D9, updated 2026-12-09: both families are locked). Stored transcripts never carry those ids, because the app never sent them.
+- Parakeet Ultra with `melChunkContext` on gets the method id `parakeet-ultra-v2`. Cohere keeps `cohere-nano-v1`.
+- Phase 6 deletes the old ids `parakeet-ultra-v1`, `parakeet-v3-v1` (and any Nemotron id) and their catalog entries. Stored transcripts never carry those ids, because the app never sent them.
 
 ### 3.3 Removing `.all`
 `Set<ModelComponent>.all` is deleted, so every call site fails to compile and has to choose. Current sites:
@@ -125,15 +132,15 @@ public static func fluid() -> TranscriptionConfig { TranscriptionConfig(method: 
 | `SpeechEngineManager.jobComponents()` | `.required(for: target)` |
 | `XPCServices/BiscottiTranscriber/main.swift` decode fallback | `.required(for: .whisper)` (unchanged behaviour) |
 
-Before stage 6 the app never targets `.fluid`, so stages 1–5 change no app behaviour.
+Before stage 6 the app never targets `.cohere` or `.parakeet`, so stages 1–5 change no app behaviour.
 
 ## 4. XPC-Visible Changes (complete list, approved)
 
 | Change | Where it travels | Compatibility |
 |---|---|---|
-| `SpeechEngine.fluid` (`"fluid"`) | Not sent directly; derived from `config.method` on both sides | — |
-| `ModelComponent.fluid` (`"fluid"`) | `XPCDownloadRequest.components` | App and XPC ship in one bundle; no skew |
-| Method ids `parakeet-ultra-v1`, `parakeet-v3-v1`, `cohere-nano-v1` (final set after the lock) | `XPCProcessRequest.config.method.id` | Same |
+| `SpeechEngine.cohere` / `.parakeet` | Not sent directly; derived from `config.method` on both sides | — |
+| `ModelComponent.cohere` / `.parakeet` | `XPCDownloadRequest.components` | App and XPC ship in one bundle; no skew |
+| Method ids `parakeet-ultra-v2`, `cohere-nano-v1` (final set after the lock) | `XPCProcessRequest.config.method.id` | Same |
 | New status string "Preparing speech-to-text model" | `TranscriberStatusReporting.reportDownloadStatus(String)` (existing) | Free-form string channel |
 
 No `@objc` protocol change, no new payload field, no new reverse-channel method.
@@ -146,7 +153,7 @@ No `@objc` protocol change, no new payload field, no new reverse-channel method.
 ```
 loadAndMerge(mic, system) ─► samples (16 kHz mono, shared)
         │
-        ├─ settings.engine == .fluid
+        ├─ settings.engine.isFluid   // .cohere or .parakeet
         │     FluidSTT.transcribe(samples, model) ─► FluidTranscript (words, language)
         │     if sequentialLoading: unload Fluid
         │     sttResults = FluidResultBridge.results(from: transcript)   // [TranscriptionResult]
@@ -154,14 +161,14 @@ loadAndMerge(mic, system) ─► samples (16 kHz mono, shared)
         ├─ runDiarization(samples)                                       // unchanged
         └─ assembleResult(sttResults, diarization, language: transcript.language, ...)  // unchanged
 ```
-- The Fluid branch sits beside the Whisper and Apple branches in the existing `switch settings.engine`. Everything after `sttResults` is shared and unchanged.
-- `customVocabulary` is ignored for Fluid until stage 5 (the app sends `[]` anyway, §6 of `components/app_integration.md`).
+- The Fluid branch sits beside the Whisper and Apple branches in the existing `switch settings.engine` (matching `.cohere` and `.parakeet`). Everything after `sttResults` is shared and unchanged.
+- `customVocabulary` is ignored for Fluid engines until stage 5 (the app sends `[]` anyway, §6 of `components/app_integration.md`).
 - `language` comes from `FluidLanguageLabeler` (BCP-47 language code such as `"en"`, or `"unknown"`).
 
 ### 5.2 Downloads
-- `ensureModelsDownloaded(components:)` gains a `.fluid` branch: `FluidModelStore.ensureDownloaded(.current, status:)`, then the warm-up (A6).
-- `checkDiskSpace` adds `FluidModel.estimatedDownloadBytes` when `.fluid` is requested and missing.
-- `componentPresent(.fluid)` checks `FluidModelStore.isPresent(.current)`. `deleteModels([.fluid])` removes the model folder (and the boosting model once stage 5 ships).
+- `ensureModelsDownloaded(components:)` gains `.cohere` and `.parakeet` branches, each calling `FluidModelStore.ensureDownloaded` for the corresponding model, then the warm-up (A6).
+- `checkDiskSpace` adds `FluidModel.estimatedDownloadBytes` when `.cohere` or `.parakeet` is requested and missing.
+- `componentPresent(.cohere)` / `componentPresent(.parakeet)` checks `FluidModelStore.isPresent` for the corresponding model. `deleteModels` removes the model folder (and the boosting model once stage 5 ships).
 - `FluidSTT` also calls `ensureDownloaded` for the job's model before loading, so the CLI, STTLab and AI tests can run any catalog model without a separate download call.
 
 ### 5.3 Files on disk
@@ -194,7 +201,7 @@ loadAndMerge(mic, system) ─► samples (16 kHz mono, shared)
 | First-load Neural Engine compile (~27 s) | Warm-up after download; measured cold/warm in STTLab | `fluid_engine.md` §9, `sttlab_fluid.md` §3 |
 | Cohere: token cap, loops, no overlap | Pause-aligned 20 s chunks, loop guard, capped-window halves | `fluid_engine.md` §10 (stage 3) |
 | Analysis hard-wired to Apple vs Whisper | Generic challenger slot | `sttlab_fluid.md` §4 |
-| Three engines in app logic written for two | `SpeechEngineManager` generalized by engine capability | `app_integration.md` §2 |
+| Four engines in app logic written for two | `SpeechEngineManager` generalized by engine capability | `app_integration.md` §2 |
 
 **Core ML cache across XPC launches (A6).** Core ML keeps compiled Neural Engine programs in a per-app cache keyed by the model and the calling bundle. The XPC service has a stable bundle id (`net.scosman.biscotti.BiscottiTranscriber`), so a compile in one XPC launch should be reused by the next. This isn't documented by Apple. STTLab records cold load (first ever), warm load (new process, cached), and the XPC case is checked once in the manual test `tx_fluid_first_load`. If the cache does not survive, the warm-up is removed (it would only cost time) and the first job absorbs the compile under "Transcribing…".
 
@@ -203,7 +210,7 @@ loadAndMerge(mic, system) ─► samples (16 kHz mono, shared)
 | Level | What | Where |
 |---|---|---|
 | Unit (CI, `make test`, no models) | Catalog and method mapping; `engine` derivation; `required(for:)`; payload round-trips with the new cases; word builder (boundaries, punctuation end rule, leading space, probability); segmenter; bridge; language labeller (with injected recogniser output); presence/delete on a temp folder; Cohere loop guard and capped windows on synthetic streams (stage 3) | `Packages/Transcription/Tests/TranscriptionTests/Fluid*Tests.swift` |
-| Unit (CI) | App three-engine logic: target, readiness, recommendation, vocabulary rules, delete fallback, migration pin, row builder, language help text, Re-transcribe items | `Packages/BiscottiKit/Tests/...` (stage 6) |
+| Unit (CI) | App four-engine logic: target, readiness, recommendation, vocabulary rules, delete fallback, migration pin, row builder, language help text, Re-transcribe items | `Packages/BiscottiKit/Tests/...` (stage 6) |
 | Unit (CI, STTLab) | Fluid output schema, challenger loading, legacy verdict decoding, Nemotron JSON parsing | `experiments/STTLab/Tests` (hooks-mcp `test_sttlab`) |
 | AI (`make test-ai`, human-run) | Each catalog model end to end on the 3-speaker fixture through `InProcessTranscriptionEngine` (non-empty words with timings, speakers assigned, language `"en"`). Missing model → suite fails with download instructions, like the LLM suites | `Packages/Transcription/Tests/TranscriptionTests/FluidAIModelTests.swift`, gated by `BISCOTTI_RUN_AI_TESTS` like `AIModelTests.swift`, reusing `GroundTruth` |
 | STTLab (hardware) | The model test (functional spec §8) | `components/sttlab_fluid.md` |
@@ -214,5 +221,5 @@ Swift Testing (`@Test`, `#expect`) as in the rest of the package. Pure logic (wo
 ## 9. What Doesn't Change
 - `TranscriptResult`, `TranscriptSegment`, `TranscriptWord`, storage, search, export, MCP tools.
 - SpeakerKit diarization, `addSpeakerInfo(.subsegment)`, `SegmentBuilder`, `TranscriptSanitizer`, embeddings and voiceprints.
-- Whisper and Apple branches, except the `.all` replacement.
+- Whisper and Apple branches, except the `.all` replacement and the four-engine generalization.
 - The XPC process model (one temporary process per job).

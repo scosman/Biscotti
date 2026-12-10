@@ -6,7 +6,7 @@ status: complete
 
 ## 1. Goal
 
-Add a third local speech-to-text engine, built on the FluidAudio library (https://github.com/FluidInference/FluidAudio), next to Whisper and Apple Speech. To the user it is **one more model option**, named after its model ("Parakeet" or "Cohere Nano"), with no mention of FluidAudio. It works like Apple Speech did: everything new lives behind the XPC boundary, and the app only learns about a new engine choice.
+Add two new local speech-to-text engines, built on the FluidAudio library (https://github.com/FluidInference/FluidAudio), next to Whisper and Apple Speech — four engines total. To the user each is **a model option**, named after its model ("Parakeet Ultra" or "Cohere Nano"), with no mention of FluidAudio. They work like Apple Speech did: everything new lives behind the XPC boundary, and the app only learns about new engine choices.
 
 **Which model ships is decided by a hardware test (§8).** The test runs the shortlisted models on our real meetings and locks one. The project aims to make that model the **new default** for new users, but only if it passes the test.
 
@@ -25,7 +25,7 @@ Add a third local speech-to-text engine, built on the FluidAudio library (https:
 | **Vocabulary boosting** | FluidAudio's custom-vocabulary pass for Parakeet (`VocabularyBoostingSession`). It needs a second small model (Parakeet CTC 110M, about 98 MB). |
 | **Fluid ready** | The locked model (and the boosting model, once boosting is built, §6) is on disk. |
 
-Apple terms (engine, Speaker ID, selection, recommended, target engine, effective custom vocabulary) keep their meaning from `../apple_speech_engine/functional_spec.md` §2. This spec generalizes them from two engines to three.
+Apple terms (engine, Speaker ID, selection, recommended, target engine, effective custom vocabulary) keep their meaning from `../apple_speech_engine/functional_spec.md` §2. This spec generalizes them from two engines to four.
 
 ## 3. Scope
 
@@ -36,16 +36,16 @@ Apple terms (engine, Speaker ID, selection, recommended, target engine, effectiv
 4. Automatic language handling (no picker) and a detected-language label on each transcript (§5).
 5. **Optional, after the lock:** custom vocabulary through vocabulary boosting, built only if the locked model supports it (§6). Until then the Fluid engine has no custom vocabulary.
 6. The test phase: a `sttlab fluid` step and a Nemotron probe, reusing the Apple validation's workspace, reference and report (§8).
-7. Integration after the lock: a third row in the Speech to Text Model sheet, onboarding, the Settings row, the Re-transcribe submenu and the custom vocabulary rules (§7).
+7. Integration after the lock: two new rows (four total) in the Speech to Text Model sheet, onboarding, the Settings row, the Re-transcribe submenu and the custom vocabulary rules (§7).
 8. A default-engine decision based on the test result (§7.5).
 9. Unit, AI and manual tests (§10).
 
 ### Out of scope
 - FluidAudio's own diarizers. SpeakerKit stays the diarizer.
-- More than one Fluid model in the app. The sheet shows exactly one Fluid row.
+- ~~More than one Fluid model in the app. The sheet shows exactly one Fluid row.~~ *Superseded 2026-12-09:* two Fluid models ship as two engines (§8.6 item 1). The sheet shows four rows.
 - A language picker for the Fluid engine.
 - Streaming or live transcription.
-- Changes to Whisper or Apple Speech behaviour, except the three-engine generalizations listed in §7.
+- Changes to Whisper or Apple Speech behaviour, except the four-engine generalizations listed in §7.
 - Re-transcribing old meetings when the default changes. New transcripts only, as today.
 - A production adapter for the Unified family (Nemotron). It is built only if the probe shows a clear win (§8.3), which would be a spec amendment.
 - Cohere 2.0 full (2B). It is on the watch list, not the shortlist (about 4 GB download, small English gains).
@@ -55,7 +55,7 @@ Apple terms (engine, Speaker ID, selection, recommended, target engine, effectiv
 ### 4.1 Behaviour
 - **Input:** the same merged 16 kHz mono audio the other engines get, shared with SpeakerKit, so the word and speaker timelines line up exactly.
 - **Output:** the same `TranscriptResult` as today. No downstream type changes.
-- **Speaker attribution:** Fluid word timings are bridged into the same path Whisper and Apple use (words → SpeakerKit alignment → `SegmentBuilder` → `TranscriptSanitizer`). Speaker embeddings and voiceprints work the same for all three engines.
+- **Speaker attribution:** Fluid word timings are bridged into the same path Whisper and Apple use (words → SpeakerKit alignment → `SegmentBuilder` → `TranscriptSanitizer`). Speaker embeddings and voiceprints work the same for all four engines.
 - **Model per job:** each job names a specific Fluid model through its method id (§4.3). Before the lock, the CLI and STTLab can run any production candidate. After the lock, the app only ever requests the locked model.
 
 ### 4.2 Word rules (all families)
@@ -66,8 +66,8 @@ Each word reaching SpeakerKit must have:
 - **Punctuation and casing** kept from the model, since the UI and the LLM use the text verbatim.
 
 ### 4.3 Method ids
-- Every Fluid model has its own `TranscriptionMethod` id, for example `parakeet-ultra-v1`, `parakeet-v3-v1` and `cohere-nano-v1` (final strings in the architecture doc). The engine maps an id to its model, family and settings.
-- `TranscriptionMethod.engine` returns `fluid` for these ids. Each transcript stores the id, as today, so the version picker's "(methodId)" label shows which model made it.
+- Every Fluid model has its own `TranscriptionMethod` id. The final ids are `parakeet-ultra-v2` (Ultra with `melChunkContext` on) and `cohere-nano-v1` (see architecture §3.2). The engine maps an id to its model, family and settings. (The ids `parakeet-ultra-v1` and `parakeet-v3-v1` existed during testing and are deleted in Phase 6.)
+- `TranscriptionMethod.engine` returns `.parakeet` or `.cohere` by family for these ids. Each transcript stores the id, as today, so the version picker's "(methodId)" label shows which model made it.
 
 ### 4.4 Long audio
 - A 1-hour meeting runs as one job. Chunking happens inside the library. Parakeet uses 15 s windows with seam repair. Cohere uses **pause-aligned** chunking of about 20 s, never FluidAudio's overlapping sliding windows (research: every good published Cohere result used quiet-point cuts, and 20 s windows stay below the 256-token cap).
@@ -91,7 +91,7 @@ Each word reaching SpeakerKit must have:
 
 ## 5. Language
 
-- **No picker.** The Fluid engine detects the language itself. Parakeet Ultra and v3 cover 25 European languages automatically. Cohere Nano covers 14 languages, including Arabic, Chinese, Japanese and Korean, with `language: nil` (automatic).
+- **No picker.** The Fluid engine detects the language itself. Parakeet Ultra covers 25 European languages automatically (v3 not kept). Cohere Nano covers 14 languages, including Arabic, Chinese, Japanese and Korean, with `language: nil` (automatic).
 - **Detected-language label:** no candidate reports which language it heard, so after transcription the engine detects the language of the text with `NLLanguageRecognizer` and stores it in the transcript's existing `language` field. If detection is not confident, `language` is `"unknown"`, the engine's existing fallback (architecture A10).
 - **Cohere and spaceless scripts:** when the detected language is Chinese or Japanese, chunk texts are joined with no separator.
 - **Unsupported languages:** the model transcribes as best it can, and the output may be poor. This is the same as Whisper on rare languages. The UI states coverage ("25 languages" or "14 languages") as a trait (§7.1), so users can choose Whisper for broader coverage.
@@ -113,7 +113,7 @@ The Fluid engine has **no custom vocabulary**. It follows Apple's rules: the job
 ## 7. Integration (after the lock)
 
 ### 7.1 Speech to Text Model sheet
-- A **third row** for the locked model. Row order: the recommended engine first, then the others in a fixed order (Fluid, Apple, Whisper). The exact order is set in the UI design step.
+- ~~A **third row** for the locked model. Row order: the recommended engine first, then the others in a fixed order (Fluid, Apple, Whisper).~~ *Superseded 2026-12-09:* two rows for the two locked models — four rows total (Cohere, Parakeet Ultra, Apple Speech, Whisper). Order set in the UI design step (see `ui_design.md` §2.5).
 - Same row anatomy as the other two: Recommended badge, name, selection control (✓ Default / Choose Model), a 2×2 trait grid, a technical line and a primary action (Download / progress / Delete).
 - **Name:** the model name only, for example "Parakeet" or "Cohere Nano". The technical line can carry the specific model and size (for example "Parakeet TDT 0.6B · 630 MB"), but never "FluidAudio".
 - **Traits:** written from the test results after the lock (for example speed relative to Whisper, "25 languages", "Custom vocabulary" or "No custom vocabulary", depending on §6). Copy is set in the UI design step, with placeholders until the lock.
@@ -126,9 +126,9 @@ The Fluid engine has **no custom vocabulary**. It follows Apple's rules: the job
 
 ### 7.3 Settings row and Re-transcribe submenu
 - **Settings → AI Enhancements → Speech to Text Model:** unchanged behaviour. It shows the target's label.
-- **Re-transcribe submenu:** a third item for the Fluid model, with the same rules as the others (enabled when ready, "(current transcription)" marker, disabled reasons "(not downloaded)", "(downloading…)", "(download failed)"). The current-transcription marker reads the method id's engine (§4.3).
+- **Re-transcribe submenu:** an item for each Fluid model (four items total), with the same rules as the others (enabled when ready, "(current transcription)" marker, disabled reasons "(not downloaded)", "(downloading…)", "(download failed)"). The current-transcription marker reads the method id's engine (§4.3).
 
-### 7.4 Custom vocabulary rules for three engines
+### 7.4 Custom vocabulary rules for four engines
 The Apple rules (`../apple_speech_engine/functional_spec.md` §7) generalize from "Whisper vs Apple" to **"vocabulary-capable engines vs not"**:
 - Effective custom vocabulary = the stored preference is on **and** the target engine is vocabulary-capable.
 - **Turning the toggle on while the target can't use vocabulary:** the alert offers to switch to the **recommended vocabulary-capable engine** (the Fluid model if it is capable and recommended, else Whisper). Copy names that engine and its download size. Final copy is set in UI design.
@@ -178,7 +178,9 @@ Speed and memory are reported with no hard bar.
 
 Phase 5 results are in `results/parakeet.md`. All candidates passed the §8.4 criteria. The user locked **both** leading models:
 
-1. **Two-model lock.** Cohere Transcribe 2.0 Nano (`cohere-nano-v1`) and Parakeet TDT Ultra with `melChunkContext` on (needs a new method id; the Phase 5 run used `parakeet-ultra-v1+mcc-on`, but the mcc-on setting is different from the original `parakeet-ultra-v1`). Both are user-selectable. This changes the "one locked model" rule in §2, §3 (scope), §7.1 (one row), and D1. Parakeet v3 and Nemotron are not locked; their leftovers are deleted (D9 updated). **Open design question (Phase 6):** how two Fluid models fit the engine model — one `.fluid` engine with two selectable models, or two engine entries — and what that means for `fluidCurrent`, `SpeechEngineManager`, the existing-user pin and the Speech to Text Model sheet (now four rows: Cohere, Parakeet Ultra, Apple Speech, Whisper). The coding agent proposes; the user decides.
+1. **Two-model lock.** Cohere Transcribe 2.0 Nano (`cohere-nano-v1`) and Parakeet TDT Ultra with `melChunkContext` on (`parakeet-ultra-v2`). Both are user-selectable. This changes the "one locked model" rule in §2, §3 (scope), §7.1 (one row), and D1. Parakeet v3 and Nemotron are not locked; their leftovers are deleted (D9 updated). The old method ids `parakeet-ultra-v1` and `parakeet-v3-v1` (and any Nemotron id) are removed in Phase 6.
+
+   **Two-model engine design (decided 2026-12-09, Option B: two engines).** `.fluid` is replaced by two engine cases, `.cohere` and `.parakeet`, giving four engines total: `.whisper`, `.apple`, `.cohere`, `.parakeet`. One `TranscriptionMethod` each. Everything engine-keyed (download state, vocabulary capability, recommendation, sheet rows, Re-transcribe menu, chosen-by-user flag) stays per engine. `ModelComponent.fluid` splits into `.cohere` and `.parakeet` (one per model, matching the two download folders). "Fluid" stays an internal detail of the Transcription package (shared pipeline code; e.g. an `isFluid` helper on the engine/method). `TranscriptionConfig` gets per-engine factories (`.cohere()`, `.parakeet()`), replacing `.fluid()`/`fluidCurrent`. No user-data migration is needed: the app layer never shipped `.fluid` (`SpeechEngineManager` has no Fluid support yet; Phase 9 adds the four-engine logic). Rationale: Option A (one `.fluid` engine with a model sub-selection) would force vocabulary capability, recommendation, download state, display and sheet rows to become per-model special cases everywhere.
 
 2. **Recommendation policy (replaces §7.5 and the "test decides" rule).**
    - **Cohere Nano:** recommended for Macs with 16 GB RAM or more.
@@ -189,7 +191,9 @@ Phase 5 results are in `results/parakeet.md`. All candidates passed the §8.4 cr
 
 3. **Vocabulary boosting is planned work.** Because Ultra is locked, the Phase 8 boosting stage is no longer optional. The STTLab A/B gate stays: if boosting makes transcripts worse, it is not enabled and Ultra runs without vocabulary. See §6.
 
-4. **Upgrade UX for existing Whisper users (Phase 7 decision).** The sidebar shows an upgrade prompt to every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (UI design reviewed with the user in Phase 10). The prompt opens Settings and the model-choice sheet. **Implementation need:** the app must distinguish "user explicitly chose Whisper" from "Whisper was set by the existing-user pin or is the boot default." A persisted "engine chosen by user" flag is needed; existing users without it count as "by default." A Whisper user with custom vocabulary can still upgrade to Ultra, which supports vocabulary.
+4. **Upgrade UX for existing Whisper users (Phase 7 decision).** The sidebar shows an upgrade prompt to every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (the final copy is designed in Phase 10). The prompt opens Settings and the model-choice sheet. **No dismiss action** on the prompt. A Whisper user with custom vocabulary can still upgrade to Ultra, which supports vocabulary.
+
+   **`sttEngineChosenByUser` flag (decided 2026-12-09).** A new persisted `Bool` setting, default `false`. Set `true` when the user picks an engine in the model-choice sheet or in onboarding (an explicit choice). Also set `true` as soon as the user clicks the sidebar upgrade prompt and the selection screen opens — seeing the choices and not changing is their choice. App-made writes (`persistTargetIfUnset()` default, the existing-user pin) do **not** set it. Existing users: onboarding saved the recommended engine (`"whisper"`) for everyone, so intent is unknowable; every existing Whisper user with the flag `false` sees the prompt. The prompt shows when: selected engine is Whisper **and** `sttEngineChosenByUser == false`. Apple users see no prompt. New users get Cohere (16 GB+ RAM) or Parakeet Ultra (< 16 GB) by default, so they see no prompt either.
 
 ## 9. Delivery Stages (for the implementation plan)
 
@@ -198,14 +202,14 @@ Phase 5 results are in `results/parakeet.md`. All candidates passed the §8.4 cr
 3. **Cohere adapter and run:** *blocked until FluidAudio exports Cohere word timings (#1237; open PR #1240 started 2026-12-08).* Cohere adapter, loop guard, pause-aligned chunking; then run it in STTLab.
 4. **Lock:** results write-up and model decision. ~~Non-locked adapters from another family are deleted; same-family variants stay.~~ **Superseded (2026-12-09):** both families locked; delete v3 and Nemotron only (§8.6).
 5. ~~**Optional: vocabulary boosting** (§6.2). Only if the locked model is in the Parakeet family.~~ **Superseded (2026-12-09):** vocabulary boosting for Parakeet Ultra is planned work, not optional (§8.6). Includes its STTLab A/B gate.
-6. **UI integration:** sheet row, onboarding, Settings, Re-transcribe, three-engine vocabulary rules, default decision and the existing-user pin.
+6. **UI integration:** sheet rows, onboarding, Settings, Re-transcribe, four-engine vocabulary rules, default decision and the existing-user pin.
 7. **Docs and final manual-test pass.**
 
 Stages 1–2 don't depend on Cohere. Stage 3 waits for an external release, so the plan has a pause there.
 
 ## 10. Testing
 
-- **Unit tests (CI, macOS 15, no models):** method id → model/family/engine mapping; config and payload encoding; token → word folding; punctuation end-time rule; leading space and probability defaults; Cohere loop guard and capped-window handling on synthetic token streams; language labelling; vocabulary splice on synthetic rescoring results (stage 5 only); component presence and delete; app-side three-engine selection, recommendation, vocabulary rules, delete fallback, migration, sheet/onboarding/Re-transcribe row states.
+- **Unit tests (CI, macOS 15, no models):** method id → model/family/engine mapping; config and payload encoding; token → word folding; punctuation end-time rule; leading space and probability defaults; Cohere loop guard and capped-window handling on synthetic token streams; language labelling; vocabulary splice on synthetic rescoring results (stage 5 only); component presence and delete; app-side four-engine selection, recommendation, vocabulary rules, delete fallback, migration, sheet/onboarding/Re-transcribe row states.
 - **AI tests (`make test-ai`, human-run):** each production candidate end to end on the existing 3-speaker fixture (non-empty words with timings, speakers assigned, language label set). Stage 5 adds vocabulary boosting on a fixture with a known term.
 - **Manual tests:** new `tx_fluid_*` steps (download, transcribe a recording, delete, re-transcribe, first-load compile). Mark the Transcription script `not-run` per the staleness rule.
 
@@ -213,7 +217,7 @@ Stages 1–2 don't depend on Cohere. Stage 3 waits for an external release, so t
 
 | # | Question | Decision |
 |---|---|---|
-| D1 | Number of Fluid rows | ~~One. The test picks the best model.~~ **Updated (2026-12-09):** two models locked (§8.6); how they fit the engine model is open (Phase 6). |
+| D1 | Number of Fluid rows | ~~One. The test picks the best model.~~ **Updated (2026-12-09):** two models locked as two engines (Option B, §8.6 item 1), four rows total. |
 | D2 | Row name | The model name. No mention of FluidAudio. |
 | D3 | Default | Aim for the new default; the test decides (§7.5). Decided: recommendation by RAM (§8.6). |
 | D4 | Custom vocabulary | Planned for Parakeet Ultra after the lock (§6, §8.6). Gated by the STTLab A/B. Not part of the model test. |

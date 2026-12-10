@@ -30,7 +30,7 @@ All new files go in `Sources/Transcription/Fluid/`. Pure types are `public` for 
 public enum FluidModelFamily: String, Sendable { case parakeetTDT, cohere }
 
 public struct FluidModel: Sendable, Equatable, Identifiable {
-    public let id: String                 // == method id, e.g. "parakeet-ultra-v1"
+    public let id: String                 // == method id, e.g. "parakeet-ultra-v2"
     public let family: FluidModelFamily
     public let repo: String               // "FluidInference/parakeet-ultra-coreml"
     public let folderName: String         // FluidAudio's folder: "parakeet-ultra"
@@ -44,22 +44,25 @@ public struct FluidModel: Sendable, Equatable, Identifiable {
 }
 
 public enum FluidModelCatalog {
-    public static let all: [FluidModel]       // parakeetUltraV1, parakeetV3V1 (+ cohereNanoV1 in stage 3)
+    public static let all: [FluidModel]       // parakeetUltraV2, cohereNanoV1 (after Phase 6; v1 and v3 deleted)
     public static func model(forMethodID id: String) -> FluidModel?
-    public static var current: FluidModel { model(forMethodID: TranscriptionMethod.fluidCurrent.id)! }
+    // fluidCurrent removed (Option B: two engines). Use model(forMethodID:) with the per-engine method.
+    public static var parakeetUltra: FluidModel { model(forMethodID: TranscriptionMethod.parakeetUltraV2.id)! }
+    public static var cohereNano: FluidModel { model(forMethodID: TranscriptionMethod.cohereNanoV1.id)! }
     static let revisionOverrides: [String: String]   // repo → revision, from `all`
 }
 ```
 
-| id | repo | folder | version | precision | est. bytes | languages |
-|---|---|---|---|---|---|---|
-| `parakeet-ultra-v1` | `FluidInference/parakeet-ultra-coreml` | `parakeet-ultra` | `.ultra` | `.int8` | 750 MB | 25 (bg, hr, cs, da, nl, en, et, fi, fr, de, el, hu, it, lv, lt, mt, pl, pt, ro, sk, sl, es, sv, ru, uk) |
-| `parakeet-v3-v1` | `FluidInference/parakeet-tdt-0.6b-v3-coreml` | `parakeet-tdt-0.6b-v3` | `.v3` | `.int8V2` | 750 MB | same 25 |
-| `cohere-nano-v1` (stage 3) | per FluidAudio release | per release | — | — | 600 MB | 14 (en, fr, de, es, it, pt, nl, pl, el, ar, ja, zh, vi, ko) |
+| id | repo | folder | version | precision | est. bytes | languages | status |
+|---|---|---|---|---|---|---|---|
+| `parakeet-ultra-v2` | `FluidInference/parakeet-ultra-coreml` | `parakeet-ultra` | `.ultra` | `.int8` | 750 MB | 25 (bg, hr, cs, da, nl, en, et, fi, fr, de, el, hu, it, lv, lt, mt, pl, pt, ro, sk, sl, es, sv, ru, uk) | **locked** (melChunkContext on) |
+| `parakeet-ultra-v1` | same | same | `.ultra` | `.int8` | 750 MB | same 25 | deleted in Phase 6 (testing only) |
+| `parakeet-v3-v1` | `FluidInference/parakeet-tdt-0.6b-v3-coreml` | `parakeet-tdt-0.6b-v3` | `.v3` | `.int8V2` | 750 MB | same 25 | deleted in Phase 6 (not locked) |
+| `cohere-nano-v1` (stage 3) | per FluidAudio release | per release | — | — | 600 MB | 14 (en, fr, de, es, it, pt, nl, pl, el, ar, ja, zh, vi, ko) | **locked** |
 
 - Language lists are checked against each model card in stage 1 (Parakeet) and stage 3 (Cohere). They feed the language labeller (§8) and, after the lock, the UI help tag.
 - `estimatedDownloadBytes` is the disk-check estimate (download plus headroom). The UI size string is set at the lock from the measured download.
-- A `MethodResolutionTests`-style test asserts every catalog id resolves to `.fluid`, ids are unique, and `fluidCurrent` is in the catalog.
+- A `MethodResolutionTests`-style test asserts every catalog id resolves to `.cohere` or `.parakeet` (per family), ids are unique, and both locked models are in the catalog.
 
 ## 3. `FluidModelStore`
 
@@ -209,12 +212,17 @@ public enum FluidLanguageLabeler {
 
 ## 9. Warm-up (A6)
 
-In `InProcessTranscriptionEngine.ensureModelsDownloaded`, `.fluid` branch:
+In `InProcessTranscriptionEngine.ensureModelsDownloaded`, `.cohere` / `.parakeet` branches:
+
+*Superseded 2026-12-09: `.fluid` branch replaced by per-engine branches (Option B). Each branch downloads and warms up its own model.*
+
 ```
-let downloaded = try await FluidModelStore.ensureDownloaded(.current, status:)
+// engine == .cohere → FluidModelCatalog.cohereNano; .parakeet → .parakeetUltra
+let model = engine == .cohere ? FluidModelCatalog.cohereNano : FluidModelCatalog.parakeetUltra
+let downloaded = try await FluidModelStore.ensureDownloaded(model, status:)
 if downloaded {
     status("Preparing speech-to-text model")
-    try? await FluidSTT.warmUp(.current)      // load, then unload; failure is logged, not thrown
+    try? await FluidSTT.warmUp(model)      // load, then unload; failure is logged, not thrown
 }
 ```
 - Only after a fresh download, never on the per-job presence check (so jobs don't pay a second load).
@@ -284,13 +292,13 @@ Returns `CoherePipeline.LoadedModels` whose `.alignment` is non-nil when the v3 
 
 ## 13. CLI (`transcribe-cli`)
 
-`--engine fluid` with optional `--method <id>` (default `fluidCurrent`; unknown id → error listing the catalog). Components: `[.speakerID]`, plus `.fluid` when the method is `fluidCurrent`; other models download inside `FluidSTT` (`../architecture.md` §5.2). `CLITests` covers parsing.
+`--engine fluid` with optional `--method <id>` (default `parakeet-ultra-v2`; unknown id → error listing the catalog). *Superseded 2026-12-09:* `fluidCurrent` replaced by the per-engine defaults. Components: `[.speakerID]`, plus the method's component (`.cohere` or `.parakeet`) when the method is a locked model; other models download inside `FluidSTT` (`../architecture.md` §5.2). `CLITests` covers parsing.
 
 ## 14. Tests (this component)
 
 | File | Covers |
 |---|---|
-| `FluidModelCatalogTests` | ids, engine derivation, `fluidCurrent` in catalog, revision table, language lists non-empty |
+| `FluidModelCatalogTests` | ids, engine derivation (`.cohere`/`.parakeet` per family), both locked models in catalog, revision table, language lists non-empty |
 | `FluidWordBuilderTests` | §5 cases |
 | `FluidSegmenterTests` | each rule; best-boundary choice; single long word; empty |
 | `FluidResultBridgeTests` | leading spaces, probabilities, segment bounds, language passthrough, spaceless scripts |

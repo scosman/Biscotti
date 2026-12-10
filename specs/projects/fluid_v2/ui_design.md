@@ -4,7 +4,7 @@ status: complete
 
 # UI Design: Fluid v2
 
-Behaviour: `functional_spec.md` §7. Base design: `../apple_speech_engine/ui_design.md`. Everything there stays unless this doc changes it. **No new components, tokens or layouts.** The Fluid model is a third instance of each existing pattern. Code values win over this doc where they already exist (`SpeechEngineRowBuilder`, `SpeechModelSheet`, `SettingsVocabularySection`, onboarding `ModelDownloadRow`).
+Behaviour: `functional_spec.md` §7. Base design: `../apple_speech_engine/ui_design.md`. Everything there stays unless this doc changes it. **No new components, tokens or layouts.** Each Fluid model (Cohere Nano and Parakeet Ultra) is a new instance of each existing pattern — four engines total. Code values win over this doc where they already exist (`SpeechEngineRowBuilder`, `SpeechModelSheet`, `SettingsVocabularySection`, onboarding `ModelDownloadRow`).
 
 UI integration happens only after the model lock (functional spec §9, stage 6). Model-specific values are written as `{placeholders}` and filled in from the lock results. Parakeet and Cohere examples are given for each.
 
@@ -26,14 +26,14 @@ UI integration happens only after the model lock (functional spec §9, stage 6).
 | Item | Today | New |
 |---|---|---|
 | Description | "Choose the model used to transcribe your meetings. Both run entirely on your Mac." | "Choose the model used to transcribe your meetings. All run entirely on your Mac." |
-| Rows | Apple Speech, Whisper | **{Name}, Whisper, Apple Speech** (fixed order, §2.5) |
+| Rows | Apple Speech, Whisper | **Cohere Nano, Parakeet Ultra, Apple Speech, Whisper** (fixed order, §2.5) |
 | Width | 520 | 520 (unchanged) |
 
-The sheet grows by one row (about 130 pt). It still fits on a 13" laptop without scrolling. If it doesn't fit (small display, large text), the rows scroll inside the sheet while the header and Done stay fixed. That scroll behaviour is the only layout addition.
+The sheet grows by two rows (about 260 pt). It still fits on a 13" laptop without scrolling. If it doesn't fit (small display, large text), the rows scroll inside the sheet while the header and Done stay fixed. That scroll behaviour is the only layout addition.
 
-### 2.2 {Name} row
+### 2.2 Cohere Nano and Parakeet Ultra rows
 
-Same row anatomy as the other two (Apple UI design §2.1): badge, name line + selection control, 2×2 trait grid, progress/failure, footer line.
+Each Fluid model gets its own row. Same row anatomy as the other two (Apple UI design §2.1): badge, name line + selection control, 2×2 trait grid, progress/failure, footer line. The table below uses `{Name}` as a placeholder for either model's display name.
 
 | Element | Content |
 |---|---|
@@ -49,9 +49,9 @@ Same row anatomy as the other two (Apple UI design §2.1): badge, name line + se
 
 \* "Most accurate" appears only if the test shows the locked model beats Whisper on both WER and mistakes that matter. Otherwise this trait slot uses the model's best measured strength, chosen at the lock (for example "Strong with background voices").
 
-### 2.3 Trait copy across three engines
+### 2.3 Trait copy across four engines
 
-With three engines, relative claims must stay true. Speed is always stated relative to Whisper, the slowest engine:
+With four engines, relative claims must stay true. Speed is always stated relative to Whisper, the slowest engine:
 
 | Engine | Today | New |
 |---|---|---|
@@ -73,9 +73,9 @@ The `confirmationDialog` and `.alert` mechanics are unchanged.
 
 ### 2.5 Row order
 
-Fixed: **{Name}, Whisper, Apple Speech**, on every macOS version.
-- {Name} is first because it is the new engine and the intended default.
-- Apple Speech is last because it is macOS 26+ only (disabled on macOS 15) and has the narrowest language and vocabulary support.
+Fixed: **Cohere Nano, Parakeet Ultra, Apple Speech, Whisper**, on every macOS version.
+- The two Fluid models are first because they are the new engines and the intended defaults.
+- Whisper is last: it is accurate but slow, kept as the "long-tail language" choice.
 - The Recommended badge marks the default wherever it sits. The order never moves with the selection, so rows don't jump when the user changes models.
 
 ### 2.6 Delete fallback and its sentence
@@ -84,9 +84,9 @@ When the target is deleted, the target moves (functional spec §7.4): to the rec
 
 > "Custom vocabulary turns off until you switch to a model that supports it."
 
-This replaces today's "…until you switch back to Whisper." (which is wrong once there are three engines).
+This replaces today's "…until you switch back to Whisper." (which is wrong once there are four engines).
 
-### 2.7 Language trait and help tag (all three engines)
+### 2.7 Language trait and help tag (all four engines)
 
 Every row's language trait follows one pattern, so users can compare coverage at a glance:
 
@@ -155,20 +155,21 @@ The Neural Engine compiles the model the first time it loads (tens of seconds; a
 
 ## 5. Meeting Detail → Re-transcribe Submenu
 
-Three items, in sheet order:
+Four items, in sheet order:
 
 ```
-Re-transcribe ▸ │ Parakeet (current transcription)
-                │ Whisper
+Re-transcribe ▸ │ Cohere Nano (current transcription)
+                │ Parakeet Ultra
                 │ Apple Speech (requires macOS 26)     ← disabled on macOS 15
+                │ Whisper
 ```
 
-- {Name} item text follows the existing rules: "{Name}", "{Name} (current transcription)", "{Name} (not downloaded)", "{Name} (downloading…)", "{Name} (download failed)".
+- Each Fluid model's item text follows the existing rules: "{Name}", "{Name} (current transcription)", "{Name} (not downloaded)", "{Name} (downloading…)", "{Name} (download failed)".
 - **This reorders Apple and Whisper** (today: Apple, then Whisper) to match the sheet.
 
 ## 7. Rough Notes (2026-12-09) — Not a Design
 
-These notes record the user's rough pitch after the Phase 5 results. **The existing UI design (§§1–6) wins over these notes wherever they conflict.** Run the final UI design by the user before building (Phase 10).
+These notes record the user's rough pitch after the Phase 5 results. **The existing UI design (§§1–6) wins over these notes wherever they conflict.** The UI is built without a pre-build review (user decision 2026-12-09, autonomous run); the current code is the main guide; every UI decision is logged for the user's review at the Phase 11 stop.
 
 ### 7.1 Model-choice sheet pitches (four rows)
 
@@ -181,16 +182,16 @@ Measured context (for reference only, not for display): Cohere about 70--75x wit
 
 ### 7.2 Sidebar upgrade prompt
 
-For every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (the final copy is designed with the user in Phase 10). The prompt opens Settings and the model-choice sheet. The app needs a persisted "engine chosen by user" flag to distinguish intentional Whisper selection from the default or the existing-user pin. A Whisper user with custom vocabulary can still upgrade to Parakeet Ultra (which supports vocabulary). See `functional_spec.md` §8.6 item 4.
+For every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (the final copy is designed in Phase 10). **No dismiss action** on the prompt. Clicking the prompt sets `sttEngineChosenByUser = true` and opens Settings → the model-choice sheet. The prompt shows when: selected engine is Whisper **and** `sttEngineChosenByUser == false`. Apple users see no prompt. New users get the RAM-appropriate Fluid engine by default, so no prompt. A Whisper user with custom vocabulary can still upgrade to Parakeet Ultra (which supports vocabulary). See `functional_spec.md` §8.6 item 4 for the full flag rules.
 
 ---
 
 ## 8. States Checklist (for tests)
 
-- **Sheet {Name} row:** {not downloaded, downloading(fraction/nil), preparing, failed, ready} × {target, not target} × {recommended, not} × {boosting shipped, not}, plus insufficient disk.
+- **Sheet Cohere Nano and Parakeet Ultra rows (each):** {not downloaded, downloading(fraction/nil), preparing, failed, ready} × {target, not target} × {recommended, not} × {boosting shipped, not (Parakeet only)}, plus insufficient disk.
 - **Whisper row:** new traits ("Slowest", `{Whisper strength}`).
 - **Language trait + help tag:** each engine; popularity order (priority list, then speaker count, then alphabetical); `{common}` = top 10, "and" join; Apple's current language moved first with "(default)"; `{all}` alphabetical (> 16 only); short list (≤ 16) single paragraph in popularity order; Apple unavailable (no count); Apple locale pop-up on its own line only when available.
 - **Delete fallback:** delete {Name} or Whisper while target, with each combination of other engines ready, recommended and vocabulary-capable, and with vocabulary on or off (sentence shown or not).
 - **Vocabulary alerts:** "Turn Off Custom Vocabulary?" for Apple and for {Name} (before boosting); "Requires {VocabEngine}" before and after boosting, downloaded or not.
 - **Onboarding:** each {Name} target state in §4.
-- **Re-transcribe:** three items × {ready, not downloaded, downloading, failed} plus Apple's OS states; current marker on each engine; empty method id → Whisper.
+- **Re-transcribe:** four items × {ready, not downloaded, downloading, failed} plus Apple's OS states; current marker on each engine; empty method id → Whisper.

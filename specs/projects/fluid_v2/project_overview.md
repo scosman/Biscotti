@@ -4,8 +4,9 @@ status: complete
 
 # Fluid v2: FluidAudio Transcription Backend
 
-Add a FluidAudio backend (https://github.com/FluidInference/FluidAudio) as a
-third local speech-to-text engine.
+Add a FluidAudio backend (https://github.com/FluidInference/FluidAudio) as two
+new local speech-to-text engines (Cohere Nano and Parakeet Ultra), bringing the
+total to four.
 
 ## Goals
 

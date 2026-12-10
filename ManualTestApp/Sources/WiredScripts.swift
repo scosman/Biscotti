@@ -580,8 +580,8 @@ enum WiredScripts {
     // MARK: - Transcription wiring
 
     /// Maps over the canonical transcription script, replacing action closures
-    /// for the model download/cache steps. The remaining steps (humanQuestions)
-    /// need no wiring.
+    /// for the model download/cache steps and the Fluid engine steps. The
+    /// remaining steps (humanQuestions) need no wiring.
     private static func wireTranscription(_ script: TestScript) -> TestScript {
         let wiredSteps = script.steps.map { step -> TestStep in
             switch step {
@@ -660,6 +660,58 @@ enum WiredScripts {
                             status("  ... and \(result.segments.count - 5) more segments")
                         }
                     }
+
+                // MARK: Cohere Nano
+                case "tx_fluid_cohere_download":
+                    return .action(id: id, label: label) { status in
+                        status("Downloading Cohere Nano model via XPC...")
+                        try await transcriber.ensureModelsDownloaded(
+                            .required(for: .cohere), status: status
+                        )
+                        status("Cohere Nano download complete")
+                    }
+                case "tx_fluid_cohere_transcribe":
+                    return .action(id: id, label: label) { status in
+                        let (mic, sys) = try audioFixtures()
+                        status("Transcribing with Cohere Nano via XPC...")
+                        let result = try await transcriber.processAudio(
+                            mic: mic, system: sys,
+                            config: .cohere()
+                        )
+                        reportTranscriptResult(result, engine: "Cohere Nano", status: status)
+                    }
+                case "tx_fluid_cohere_delete":
+                    return .action(id: id, label: label) { status in
+                        status("Deleting Cohere Nano model files...")
+                        try await transcriber.deleteModels([.cohere])
+                        status("Cohere Nano model files deleted")
+                    }
+
+                // MARK: Parakeet Ultra
+                case "tx_fluid_parakeet_download":
+                    return .action(id: id, label: label) { status in
+                        status("Downloading Parakeet Ultra model via XPC...")
+                        try await transcriber.ensureModelsDownloaded(
+                            .required(for: .parakeet), status: status
+                        )
+                        status("Parakeet Ultra download complete")
+                    }
+                case "tx_fluid_parakeet_transcribe":
+                    return .action(id: id, label: label) { status in
+                        let (mic, sys) = try audioFixtures()
+                        status("Transcribing with Parakeet Ultra via XPC...")
+                        let result = try await transcriber.processAudio(
+                            mic: mic, system: sys,
+                            config: .parakeet()
+                        )
+                        reportTranscriptResult(result, engine: "Parakeet Ultra", status: status)
+                    }
+                case "tx_fluid_parakeet_delete":
+                    return .action(id: id, label: label) { status in
+                        status("Deleting Parakeet Ultra model files...")
+                        try await transcriber.deleteModels([.parakeet])
+                        status("Parakeet Ultra model files deleted")
+                    }
                 default:
                     return step
                 }
@@ -670,6 +722,51 @@ enum WiredScripts {
         }
 
         return TestScript(id: script.id, title: script.title, steps: wiredSteps)
+    }
+
+    /// Returns the mic and system audio fixture URLs from the app bundle.
+    private static func audioFixtures() throws -> (mic: URL, system: URL) {
+        guard let mic = Bundle.main.url(
+            forResource: "mic_fixture", withExtension: "wav"
+        ) else {
+            throw FixtureNotFoundError(name: "mic_fixture.wav")
+        }
+        guard let sys = Bundle.main.url(
+            forResource: "system_fixture", withExtension: "wav"
+        ) else {
+            throw FixtureNotFoundError(name: "system_fixture.wav")
+        }
+        return (mic, sys)
+    }
+
+    /// Reports a transcript result to the status callback in the standard
+    /// format used by all engine transcription steps.
+    private static func reportTranscriptResult(
+        _ result: TranscriptResult,
+        engine: String,
+        status: @escaping @Sendable (String) -> Void
+    ) {
+        status("\(engine) transcription complete")
+        status("Method: \(result.transcriptionMethodId)")
+        status("Language: \(result.language)")
+        status("Segments: \(result.segments.count)")
+        let speakers = Set(result.segments.map(\.speakerID))
+        status("Speakers: \(speakers.count)")
+        for (idx, seg) in result.segments.prefix(5).enumerated() {
+            let preview = String(seg.text.prefix(80))
+            status("  [\(idx)] speaker \(seg.speakerID.map(String.init) ?? "none"): \(preview)")
+        }
+        if result.segments.count > 5 {
+            status("  ... and \(result.segments.count - 5) more segments")
+        }
+    }
+
+    /// Surfaced when the audio fixture files are not found in the app bundle.
+    private struct FixtureNotFoundError: LocalizedError {
+        let name: String
+        var errorDescription: String? {
+            "\(name) not found in the app bundle."
+        }
     }
 
     // MARK: - App URLs wiring

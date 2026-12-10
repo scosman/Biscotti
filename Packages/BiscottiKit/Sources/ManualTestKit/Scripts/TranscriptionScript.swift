@@ -1,10 +1,12 @@
 /// The Transcription manual test script.
 ///
-/// Covers Whisper model download/cache steps, AI-test tracker, and the Apple
-/// Speech engine hardware spike steps.
+/// Covers Whisper model download/cache steps, AI-test tracker, Apple Speech
+/// engine hardware spike steps, and Fluid engine (Cohere Nano + Parakeet Ultra)
+/// download/transcribe/delete validation.
 public extension TestScript {
     /// Transcription test script — covers model download and cache verification,
-    /// the automated AI test outcome, and Apple Speech engine validation.
+    /// the automated AI test outcome, Apple Speech engine validation, and Fluid
+    /// engine (Cohere Nano, Parakeet Ultra) end-to-end checks.
     static let transcription = TestScript(
         id: "transcription",
         title: "Transcription",
@@ -60,6 +62,82 @@ public extension TestScript {
                 id: "tx_apple_output_ok",
                 prompt: "In the Biscotti app, with Apple Speech as the model, transcribe "
                     + "a recording. Is the transcript readable with plausible speaker turns?"
+            ),
+
+            // MARK: - Cohere Nano engine steps
+
+            .action(
+                id: "tx_fluid_cohere_download",
+                label: "Cohere Nano: download model via XPC (shows status)",
+                run: { _ in /* wired by the app target */ }
+            ),
+            .humanQuestion(
+                id: "tx_fluid_cohere_first_load",
+                prompt: "After the Cohere Nano download completed, the XPC service should "
+                    + "have warmed up the model (Neural Engine compile). Did the status show "
+                    + "\"Preparing speech-to-text model\" and complete without error? "
+                    + "(If the model was already cached, the warm-up is skipped — mark Pass.)"
+            ),
+            .action(
+                id: "tx_fluid_cohere_transcribe",
+                label: "Cohere Nano: transcribe 3-speaker fixture via XPC",
+                run: { _ in /* wired by the app target */ }
+            ),
+            .humanQuestion(
+                id: "tx_fluid_cohere_output_ok",
+                prompt: "Is the Cohere Nano transcript readable with plausible speaker turns "
+                    + "and word timings? Check the segment count, speaker count and a few "
+                    + "segment previews shown above."
+            ),
+
+            // MARK: - Parakeet Ultra engine steps
+
+            .action(
+                id: "tx_fluid_parakeet_download",
+                label: "Parakeet Ultra: download model via XPC (shows status)",
+                run: { _ in /* wired by the app target */ }
+            ),
+            .humanQuestion(
+                id: "tx_fluid_parakeet_first_load",
+                prompt: "After the Parakeet Ultra download completed, the XPC service should "
+                    + "have warmed up the model (Neural Engine compile). Did the status show "
+                    + "\"Preparing speech-to-text model\" and complete without error? "
+                    + "(If the model was already cached, the warm-up is skipped — mark Pass.)"
+            ),
+            .action(
+                id: "tx_fluid_parakeet_transcribe",
+                label: "Parakeet Ultra: transcribe 3-speaker fixture via XPC",
+                run: { _ in /* wired by the app target */ }
+            ),
+            .humanQuestion(
+                id: "tx_fluid_parakeet_output_ok",
+                prompt: "Is the Parakeet Ultra transcript readable with plausible speaker "
+                    + "turns and word timings? Check the segment count, speaker count and "
+                    + "a few segment previews shown above."
+            ),
+
+            // MARK: - Fluid engine re-transcribe
+
+            .humanQuestion(
+                id: "tx_fluid_retranscribe",
+                prompt: "In the Biscotti app, open an existing meeting that was transcribed "
+                    + "with Whisper. Use the Re-transcribe submenu to re-transcribe it with "
+                    + "Cohere Nano, then again with Parakeet Ultra. For each: does a new "
+                    + "transcript appear with the correct engine shown in the version picker "
+                    + "(\"cohere-nano-v1\" / \"parakeet-ultra-v2\")? Is the text readable?"
+            ),
+
+            // MARK: - Fluid engine delete steps
+
+            .action(
+                id: "tx_fluid_cohere_delete",
+                label: "Cohere Nano: delete model files",
+                run: { _ in /* wired by the app target */ }
+            ),
+            .action(
+                id: "tx_fluid_parakeet_delete",
+                label: "Parakeet Ultra: delete model files",
+                run: { _ in /* wired by the app target */ }
             )
         ]
     )

@@ -334,6 +334,50 @@
     "status": "not-run",
     "stepID": "tx_clear_cache"
   },
+  "tx_fluid_cohere_delete": {
+    "status": "not-run",
+    "stepID": "tx_fluid_cohere_delete"
+  },
+  "tx_fluid_cohere_download": {
+    "status": "not-run",
+    "stepID": "tx_fluid_cohere_download"
+  },
+  "tx_fluid_cohere_first_load": {
+    "status": "not-run",
+    "stepID": "tx_fluid_cohere_first_load"
+  },
+  "tx_fluid_cohere_output_ok": {
+    "status": "not-run",
+    "stepID": "tx_fluid_cohere_output_ok"
+  },
+  "tx_fluid_cohere_transcribe": {
+    "status": "not-run",
+    "stepID": "tx_fluid_cohere_transcribe"
+  },
+  "tx_fluid_parakeet_delete": {
+    "status": "not-run",
+    "stepID": "tx_fluid_parakeet_delete"
+  },
+  "tx_fluid_parakeet_download": {
+    "status": "not-run",
+    "stepID": "tx_fluid_parakeet_download"
+  },
+  "tx_fluid_parakeet_first_load": {
+    "status": "not-run",
+    "stepID": "tx_fluid_parakeet_first_load"
+  },
+  "tx_fluid_parakeet_output_ok": {
+    "status": "not-run",
+    "stepID": "tx_fluid_parakeet_output_ok"
+  },
+  "tx_fluid_parakeet_transcribe": {
+    "status": "not-run",
+    "stepID": "tx_fluid_parakeet_transcribe"
+  },
+  "tx_fluid_retranscribe": {
+    "status": "not-run",
+    "stepID": "tx_fluid_retranscribe"
+  },
   "tx_model_disk": {
     "status": "not-run",
     "stepID": "tx_model_disk"

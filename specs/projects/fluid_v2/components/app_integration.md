@@ -160,7 +160,7 @@ Unit tests: both list forms, the boundary at 16/17, Apple default ordering and m
 |---|---|
 | `SpeechEngineManagerTests` (extended) | fluid readiness; target fallback when Apple unavailable → recommended; `jobConfig`/`jobComponents` for fluid; `effectiveCustomVocabulary` by capability; download success/fail/cancel/preparing transitions (fake `Transcribing` emitting the preparing status); delete with each fallback branch; pin: each of the four conditions false → no write, all true → `.whisper`, second call no-op |
 | `SpeechEnginePolicyTests` | `vocabularyEngine`, `fallbackAfterDelete` table |
-| `SpeechEngineRowBuilderTests` (extended) | UI design §6 checklist: Fluid row × state × target × recommended × boosting × disk; row order; help text attached |
+| `SpeechEngineRowBuilderTests` (extended) | UI design §8 checklist: Fluid row × state × target × recommended × boosting × disk; row order; help text attached |
 | `LanguageListFormatterTests` | §5.2 |
 | `ModelRowStateTests` (extended) | fluid target captions, disk, preparing |
 | `SettingsViewModel` vocabulary tests (extended) | alert shown for apple and non-capable fluid; vocabulary engine substitution; switch action |

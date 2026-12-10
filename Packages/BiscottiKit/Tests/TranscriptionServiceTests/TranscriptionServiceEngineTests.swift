@@ -46,6 +46,7 @@ struct TranscriptionServiceEngineTests {
         defer { fix.cleanup() }
 
         await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.whisper)
         #expect(fix.speechEngines.target == .whisper)
 
         // Enable custom vocabulary with terms
@@ -75,6 +76,7 @@ struct TranscriptionServiceEngineTests {
         defer { fix.cleanup() }
 
         await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.whisper)
         let countBefore = fix.managerEngine.backing.modelsPresentCallCount
 
         let meetingID = try await fix.createMeetingWithAudio()

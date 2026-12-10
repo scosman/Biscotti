@@ -547,6 +547,9 @@ public func makeCoreFixture(
     appleInstalled: Set<String> = [],
     whisperPresent: Bool = false,
     speakerIDPresent: Bool = false,
+    coherePresent: Bool = false,
+    parakeetPresent: Bool = false,
+    ramGB: Int = 16,
     sendEnvironment: SendEnvironment? = nil,
     testName: String = "Test"
 ) throws -> CoreFixture {
@@ -586,6 +589,8 @@ public func makeCoreFixture(
     let managerEngine = FakeTranscriber()
     managerEngine.backing.componentPresent[.whisper] = whisperPresent
     managerEngine.backing.componentPresent[.speakerID] = speakerIDPresent
+    managerEngine.backing.componentPresent[.cohere] = coherePresent
+    managerEngine.backing.componentPresent[.parakeet] = parakeetPresent
     let fakeAppleSpeech = FakeAppleSpeech(
         availability: appleAvailability,
         locales: appleLocales,
@@ -598,7 +603,8 @@ public func makeCoreFixture(
         transcriber: managerEngine,
         apple: fakeAppleSpeech,
         diskProbe: { hardwareDiskBytes },
-        isJobInFlight: { transcriptionRef?.isJobInFlight ?? false }
+        isJobInFlight: { transcriptionRef?.isJobInFlight ?? false },
+        ramGB: ramGB
     )
     let transcription = TranscriptionService(
         store: store, engine: fakeEngine,

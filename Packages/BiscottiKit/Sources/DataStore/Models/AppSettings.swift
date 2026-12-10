@@ -80,6 +80,12 @@ import SwiftData
     /// Empty means unresolved (default locale applies).
     public var appleSpeechLocale: String = ""
 
+    /// Whether the user has explicitly chosen an STT engine. Default false.
+    /// Set true when the user picks an engine in the model-choice sheet,
+    /// onboarding, or clicks the sidebar upgrade prompt. App-made writes
+    /// (persistTargetIfUnset, existing-user pin) do NOT set it.
+    public var sttEngineChosenByUser: Bool = false
+
     /// JSON-encoded backing store for `enabledCalendarIDs`. Uses the same
     /// Data-backed pattern as `customVocabularyData` to avoid SwiftData's
     /// `[String]` materialization issues in SPM modules.
@@ -122,7 +128,8 @@ import SwiftData
         calendarVocabularyEnabled: Bool = true,
         mcpServerEnabled: Bool = false,
         sttEngineSelection: String = "",
-        appleSpeechLocale: String = ""
+        appleSpeechLocale: String = "",
+        sttEngineChosenByUser: Bool = false
     ) {
         customVocabularyData = (try? JSONEncoder().encode(customVocabulary)) ?? Data()
         self.launchAtLogin = launchAtLogin
@@ -144,5 +151,6 @@ import SwiftData
         self.mcpServerEnabled = mcpServerEnabled
         self.sttEngineSelection = sttEngineSelection
         self.appleSpeechLocale = appleSpeechLocale
+        self.sttEngineChosenByUser = sttEngineChosenByUser
     }
 }

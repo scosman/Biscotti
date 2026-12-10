@@ -42,11 +42,13 @@ struct SettingsVocabularyEngineTests {
     func displayedTrueWhenWhisper() async throws {
         let fix = try makeCoreFixture(
             whisperPresent: true,
+            ramGB: 8,
             testName: "SettingsVocabEngine"
         )
         defer { fix.cleanup() }
 
         await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.whisper)
 
         // Enable the stored preference
         try await fix.store.updateSettings {
@@ -60,10 +62,31 @@ struct SettingsVocabularyEngineTests {
         #expect(viewModel.customVocabularyDisplayed == true)
     }
 
+    @Test("customVocabularyDisplayed is false for Cohere target")
+    func displayedFalseWhenCohere() async throws {
+        let fix = try makeCoreFixture(
+            coherePresent: true,
+            testName: "SettingsVocabEngine"
+        )
+        defer { fix.cleanup() }
+
+        await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.cohere)
+
+        try await fix.store.updateSettings {
+            $0.customVocabularyEnabled = true
+        }
+
+        let viewModel = SettingsViewModel(core: fix.core)
+        await viewModel.load()
+
+        #expect(viewModel.customVocabularyDisplayed == false)
+    }
+
     // MARK: - Alert gating
 
-    @Test("requestCustomVocabularyEnabled shows alert when target is Apple")
-    func alertShownWhenApple() async throws {
+    @Test("requestCustomVocabularyEnabled shows alert when target is not vocab-capable")
+    func alertShownWhenNotCapable() async throws {
         let fix = try makeCoreFixture(
             appleAvailability: .available,
             appleLocales: ["en_US"],
@@ -90,11 +113,13 @@ struct SettingsVocabularyEngineTests {
     func noAlertWhenWhisper() async throws {
         let fix = try makeCoreFixture(
             whisperPresent: true,
+            ramGB: 8,
             testName: "SettingsVocabEngine"
         )
         defer { fix.cleanup() }
 
         await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.whisper)
 
         let viewModel = SettingsViewModel(core: fix.core)
         await viewModel.load()
@@ -105,9 +130,29 @@ struct SettingsVocabularyEngineTests {
         #expect(viewModel.customVocabularyEnabled == true)
     }
 
-    // MARK: - Switch to Whisper
+    @Test("requestCustomVocabularyEnabled shows alert for Cohere target")
+    func alertShownWhenCohere() async throws {
+        let fix = try makeCoreFixture(
+            coherePresent: true,
+            testName: "SettingsVocabEngine"
+        )
+        defer { fix.cleanup() }
 
-    @Test("switchToWhisperForVocabulary downloads Whisper and enables vocab")
+        await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.cohere)
+
+        let viewModel = SettingsViewModel(core: fix.core)
+        await viewModel.load()
+
+        await viewModel.requestCustomVocabularyEnabled(true)
+
+        #expect(viewModel.showRequiresWhisperAlert == true)
+        #expect(viewModel.customVocabularyEnabled == false)
+    }
+
+    // MARK: - Switch to vocabulary engine
+
+    @Test("switchToVocabularyEngine downloads vocab engine and enables vocab")
     func switchDownloadsAndEnables() async throws {
         let fix = try makeCoreFixture(
             appleAvailability: .available,
@@ -125,14 +170,15 @@ struct SettingsVocabularyEngineTests {
         await viewModel.load()
         viewModel.showRequiresWhisperAlert = true
 
-        await viewModel.switchToWhisperForVocabulary()
+        await viewModel.switchToVocabularyEngine()
 
         #expect(viewModel.showRequiresWhisperAlert == false)
         #expect(viewModel.customVocabularyEnabled == true)
+        // Vocabulary engine is Whisper (the only vocab-capable engine)
         #expect(fix.speechEngines.selection == .whisper)
     }
 
-    @Test("switchToWhisperForVocabulary chooses when already downloaded")
+    @Test("switchToVocabularyEngine chooses when already downloaded")
     func switchChoosesWhenDownloaded() async throws {
         let fix = try makeCoreFixture(
             appleAvailability: .available,
@@ -150,7 +196,7 @@ struct SettingsVocabularyEngineTests {
         let viewModel = SettingsViewModel(core: fix.core)
         await viewModel.load()
 
-        await viewModel.switchToWhisperForVocabulary()
+        await viewModel.switchToVocabularyEngine()
 
         #expect(fix.speechEngines.selection == .whisper)
         #expect(viewModel.customVocabularyEnabled == true)
@@ -158,8 +204,8 @@ struct SettingsVocabularyEngineTests {
 
     // MARK: - Alert message variants
 
-    @Test("requiresWhisperAlertMessage when Whisper is ready")
-    func alertMessageWhenWhisperReady() async throws {
+    @Test("requiresVocabularyEngineAlertMessage when vocab engine is ready")
+    func alertMessageWhenVocabEngineReady() async throws {
         let fix = try makeCoreFixture(
             appleAvailability: .available,
             appleLocales: ["en_US"],
@@ -176,11 +222,11 @@ struct SettingsVocabularyEngineTests {
         let viewModel = SettingsViewModel(core: fix.core)
         await viewModel.load()
 
-        #expect(viewModel.requiresWhisperAlertMessage.contains("Switching uses Whisper"))
+        #expect(viewModel.requiresVocabularyEngineAlertMessage.contains("Switching uses Whisper"))
     }
 
-    @Test("requiresWhisperAlertMessage when Whisper is not ready")
-    func alertMessageWhenWhisperNotReady() async throws {
+    @Test("requiresVocabularyEngineAlertMessage when vocab engine is not ready")
+    func alertMessageWhenVocabEngineNotReady() async throws {
         let fix = try makeCoreFixture(
             appleAvailability: .available,
             appleLocales: ["en_US"],
@@ -196,6 +242,6 @@ struct SettingsVocabularyEngineTests {
         let viewModel = SettingsViewModel(core: fix.core)
         await viewModel.load()
 
-        #expect(viewModel.requiresWhisperAlertMessage.contains("downloads Whisper"))
+        #expect(viewModel.requiresVocabularyEngineAlertMessage.contains("downloads Whisper"))
     }
 }

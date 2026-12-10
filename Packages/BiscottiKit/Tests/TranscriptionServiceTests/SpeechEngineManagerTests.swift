@@ -23,13 +23,18 @@ private func makeManager(
     installed: Set<String> = ["en_US"],
     whisperPresent: Bool = false,
     speakerIDPresent: Bool = false,
+    coherePresent: Bool = false,
+    parakeetPresent: Bool = false,
     diskBytes: Int64? = 100_000_000_000,
+    ramGB: Int = 16,
     isJobInFlight: @escaping @MainActor () -> Bool = { false }
 ) throws -> ManagerFixture {
     let store = try DataStore(storage: .inMemory)
     let engine = FakeTranscriber()
     engine.backing.componentPresent[.whisper] = whisperPresent
     engine.backing.componentPresent[.speakerID] = speakerIDPresent
+    engine.backing.componentPresent[.cohere] = coherePresent
+    engine.backing.componentPresent[.parakeet] = parakeetPresent
     let apple = FakeAppleSpeech(
         availability: appleAvailability,
         locales: locales,
@@ -41,7 +46,8 @@ private func makeManager(
         transcriber: engine,
         apple: apple,
         diskProbe: { diskBytes },
-        isJobInFlight: isJobInFlight
+        isJobInFlight: isJobInFlight,
+        ramGB: ramGB
     )
     return ManagerFixture(manager: manager, engine: engine, apple: apple, store: store)
 }
@@ -67,10 +73,11 @@ struct SpeechEngineManagerRefreshTests {
         #expect(fix.manager.apple == .downloaded)
         #expect(fix.manager.whisper == .downloaded)
         #expect(fix.manager.speakerID == .downloaded)
-        #expect(fix.manager.recommended == .whisper)
-        // No explicit selection -> follows recommended, even with Apple ready
+        // RAM = 16 -> recommended is Cohere
+        #expect(fix.manager.recommended == .cohere)
+        // No explicit selection -> follows recommended
         #expect(fix.manager.selection == nil)
-        #expect(fix.manager.target == .whisper)
+        #expect(fix.manager.target == .cohere)
         #expect(!fix.manager.appleLocales.isEmpty)
     }
 
@@ -84,8 +91,8 @@ struct SpeechEngineManagerRefreshTests {
         await fix.manager.refresh()
 
         #expect(fix.manager.appleLocales.isEmpty)
-        #expect(fix.manager.recommended == .whisper)
-        #expect(fix.manager.target == .whisper)
+        #expect(fix.manager.recommended == .cohere)
+        #expect(fix.manager.target == .cohere)
         #expect(fix.manager.apple == .notDownloaded)
     }
 
@@ -113,29 +120,41 @@ struct SpeechEngineManagerRefreshTests {
         #expect(fix.manager.apple == .downloaded)
     }
 
-    @Test("new user with Apple available and installed defaults to whisper")
-    func newUserDefaultsToWhisperWithAppleReady() async throws {
+    @Test("new user with no selection targets recommended engine")
+    func newUserTargetsRecommended() async throws {
         let fix = try makeManager(installed: ["en_US"])
 
         await fix.manager.refresh()
 
         #expect(fix.manager.isReady(.apple))
         #expect(fix.manager.selection == nil)
-        #expect(fix.manager.target == .whisper)
-        #expect(fix.manager.summaryLabel == "Whisper")
-        #expect(fix.manager.jobConfig().engine == .whisper)
+        #expect(fix.manager.target == .cohere)
+        #expect(fix.manager.summaryLabel == "Cohere Nano")
+        #expect(fix.manager.jobConfig().engine == .cohere)
     }
 
-    @Test("persistTargetIfUnset persists whisper for a new user")
-    func persistTargetIfUnsetWritesWhisper() async throws {
+    @Test("persistTargetIfUnset persists recommended engine for a new user")
+    func persistTargetIfUnsetWritesRecommended() async throws {
         let fix = try makeManager()
 
         await fix.manager.refresh()
         await fix.manager.persistTargetIfUnset()
 
-        #expect(fix.manager.selection == .whisper)
+        #expect(fix.manager.selection == .cohere)
         let settings = try await fix.store.settings()
-        #expect(settings.sttEngineSelection == "whisper")
+        #expect(settings.sttEngineSelection == "cohere")
+    }
+
+    @Test("persistTargetIfUnset does NOT set sttEngineChosenByUser")
+    func persistTargetIfUnsetDoesNotSetChosenFlag() async throws {
+        let fix = try makeManager()
+
+        await fix.manager.refresh()
+        await fix.manager.persistTargetIfUnset()
+
+        #expect(fix.manager.sttEngineChosenByUser == false)
+        let settings = try await fix.store.settings()
+        #expect(settings.sttEngineChosenByUser == false)
     }
 
     @Test("refresh leaves an onboarded user's empty selection unset")
@@ -146,9 +165,42 @@ struct SpeechEngineManagerRefreshTests {
         await fix.manager.refresh()
 
         #expect(fix.manager.selection == nil)
-        #expect(fix.manager.target == .whisper)
+        #expect(fix.manager.target == .cohere)
         let settings = try await fix.store.settings()
         #expect(settings.sttEngineSelection == "")
+    }
+
+    @Test("refresh reads sttEngineChosenByUser from store")
+    func refreshReadsChosenByUser() async throws {
+        let fix = try makeManager()
+
+        try await fix.store.updateSettings { $0.sttEngineChosenByUser = true }
+        await fix.manager.refresh()
+
+        #expect(fix.manager.sttEngineChosenByUser == true)
+    }
+
+    @Test("refresh populates Cohere and Parakeet download states")
+    func refreshPopulatesFluidStates() async throws {
+        let fix = try makeManager(
+            coherePresent: true,
+            parakeetPresent: true
+        )
+
+        await fix.manager.refresh()
+
+        #expect(fix.manager.cohere == .downloaded)
+        #expect(fix.manager.parakeet == .downloaded)
+    }
+
+    @Test("refresh keeps in-flight Cohere download untouched")
+    func refreshKeepsFluidInFlight() async throws {
+        let fix = try makeManager(coherePresent: true)
+
+        fix.manager.cohere = .downloading(fraction: 0.3)
+        await fix.manager.refresh()
+
+        #expect(fix.manager.cohere == .downloading(fraction: 0.3))
     }
 }
 
@@ -162,10 +214,9 @@ struct SpeechEngineManagerSelectionTests {
         let fix = try makeManager()
 
         await fix.manager.refresh()
-        // Apple is downloaded but whisper is not
+        // Whisper not downloaded, choose should be refused
         await fix.manager.choose(.whisper)
 
-        // Selection should not have changed to whisper (not ready)
         #expect(fix.manager.selection != .whisper)
     }
 
@@ -183,7 +234,19 @@ struct SpeechEngineManagerSelectionTests {
         #expect(settings.sttEngineSelection == "apple")
     }
 
-    @Test("target falls back from unavailable apple to whisper")
+    @Test("choose sets sttEngineChosenByUser")
+    func chooseSetsChosenByUser() async throws {
+        let fix = try makeManager()
+
+        await fix.manager.refresh()
+        await fix.manager.choose(.apple)
+
+        #expect(fix.manager.sttEngineChosenByUser == true)
+        let settings = try await fix.store.settings()
+        #expect(settings.sttEngineChosenByUser == true)
+    }
+
+    @Test("target falls back from unavailable apple to recommended")
     func targetFallsBackFromUnavailableApple() async throws {
         let fix = try makeManager(
             appleAvailability: .requiresOSUpdate(currentMajor: 15),
@@ -196,8 +259,32 @@ struct SpeechEngineManagerSelectionTests {
         await fix.manager.refresh()
 
         #expect(fix.manager.selection == .apple)
-        // But target falls back because Apple is unavailable
-        #expect(fix.manager.target == .whisper)
+        // Target falls back because Apple is unavailable -> recommended (cohere)
+        #expect(fix.manager.target == .cohere)
+    }
+
+    @Test("choose Cohere sets selection when ready")
+    func chooseCohereWhenReady() async throws {
+        let fix = try makeManager(coherePresent: true)
+
+        await fix.manager.refresh()
+        #expect(fix.manager.isReady(.cohere))
+        await fix.manager.choose(.cohere)
+
+        #expect(fix.manager.selection == .cohere)
+        #expect(fix.manager.target == .cohere)
+    }
+
+    @Test("choose Parakeet sets selection when ready")
+    func chooseParakeetWhenReady() async throws {
+        let fix = try makeManager(parakeetPresent: true)
+
+        await fix.manager.refresh()
+        #expect(fix.manager.isReady(.parakeet))
+        await fix.manager.choose(.parakeet)
+
+        #expect(fix.manager.selection == .parakeet)
+        #expect(fix.manager.target == .parakeet)
     }
 }
 
@@ -220,6 +307,18 @@ struct SpeechEngineManagerDownloadTests {
 
         let settings = try await fix.store.settings()
         #expect(settings.sttEngineSelection == "whisper")
+    }
+
+    @Test("download sets sttEngineChosenByUser")
+    func downloadSetsChosenByUser() async throws {
+        let fix = try makeManager()
+
+        await fix.manager.refresh()
+        await fix.manager.download(.whisper)
+
+        #expect(fix.manager.sttEngineChosenByUser == true)
+        let settings = try await fix.store.settings()
+        #expect(settings.sttEngineChosenByUser == true)
     }
 
     @Test("download blocked when already in flight")
@@ -247,7 +346,7 @@ struct SpeechEngineManagerDownloadTests {
         )
 
         await fix.manager.refresh()
-        #expect(fix.manager.hasEnoughDiskForWhisper == false)
+        #expect(fix.manager.hasEnoughDisk(for: .whisper) == false)
         await fix.manager.download(.whisper)
 
         #expect(fix.manager.whisper == .notDownloaded)
@@ -284,6 +383,52 @@ struct SpeechEngineManagerDownloadTests {
         #expect(fix.manager.apple == .downloaded)
         #expect(fix.manager.selection == .apple)
     }
+
+    @Test("download Cohere succeeds")
+    func downloadCohereSucceeds() async throws {
+        let fix = try makeManager()
+
+        await fix.manager.refresh()
+        await fix.manager.download(.cohere)
+
+        #expect(fix.manager.cohere == .downloaded)
+        #expect(fix.manager.selection == .cohere)
+        #expect(fix.engine.backing.shutdownCalled == true)
+    }
+
+    @Test("download Cohere blocked when not enough disk")
+    func downloadCohereBlockedLowDisk() async throws {
+        let fix = try makeManager(diskBytes: 100 * 1_048_576)
+
+        await fix.manager.refresh()
+        #expect(fix.manager.hasEnoughDisk(for: .cohere) == false)
+        await fix.manager.download(.cohere)
+
+        #expect(fix.manager.cohere == .notDownloaded)
+    }
+
+    @Test("download Parakeet succeeds")
+    func downloadParakeetSucceeds() async throws {
+        let fix = try makeManager()
+
+        await fix.manager.refresh()
+        await fix.manager.download(.parakeet)
+
+        #expect(fix.manager.parakeet == .downloaded)
+        #expect(fix.manager.selection == .parakeet)
+    }
+
+    @Test("download Fluid engine sets preparing on status match")
+    func downloadFluidPreparing() async throws {
+        let fix = try makeManager()
+        fix.engine.backing.statusMessages = ["Preparing speech-to-text model"]
+
+        await fix.manager.refresh()
+        await fix.manager.download(.cohere)
+
+        // After download completes, state is downloaded (preparing was transient)
+        #expect(fix.manager.cohere == .downloaded)
+    }
 }
 
 // MARK: - Delete
@@ -298,7 +443,7 @@ struct SpeechEngineManagerDeleteTests {
         await fix.manager.refresh()
         #expect(fix.manager.whisper == .downloaded)
 
-        await fix.manager.deleteWhisper()
+        await fix.manager.delete(.whisper)
         #expect(fix.manager.whisper == .notDownloaded)
     }
 
@@ -313,58 +458,83 @@ struct SpeechEngineManagerDeleteTests {
         await fix.manager.refresh()
         #expect(fix.manager.whisper == .downloaded)
 
-        await fix.manager.deleteWhisper()
+        await fix.manager.delete(.whisper)
         #expect(fix.manager.whisper == .downloaded)
 
         // Now allow delete
         jobInFlight = false
-        await fix.manager.deleteWhisper()
+        await fix.manager.delete(.whisper)
         #expect(fix.manager.whisper == .notDownloaded)
     }
 
-    @Test("after deleting whisper with apple available, selection changes to apple")
-    func deleteWhisperFallsBackToApple() async throws {
+    @Test("after deleting whisper, selection falls back")
+    func deleteWhisperFallsBack() async throws {
         let fix = try makeManager(
-            whisperPresent: true
+            whisperPresent: true,
+            coherePresent: true
         )
 
         await fix.manager.refresh()
-        // First select whisper explicitly
+        // Select whisper explicitly
         await fix.manager.choose(.whisper)
         #expect(fix.manager.selection == .whisper)
 
-        await fix.manager.deleteWhisper()
+        await fix.manager.delete(.whisper)
 
         #expect(fix.manager.whisper == .notDownloaded)
-        #expect(fix.manager.selection == .apple)
-        let settings = try await fix.store.settings()
-        #expect(settings.sttEngineSelection == "apple")
+        // Should fall back to recommended (cohere) since it's ready
+        #expect(fix.manager.selection == .cohere)
     }
 
-    @Test("deleting whisper with no explicit selection falls back to apple")
-    func deleteWhisperWithoutSelectionFallsBackToApple() async throws {
-        let fix = try makeManager(whisperPresent: true)
+    @Test("delete Cohere sets notDownloaded")
+    func deleteCohereWorks() async throws {
+        let fix = try makeManager(coherePresent: true)
 
         await fix.manager.refresh()
-        #expect(fix.manager.selection == nil)
+        #expect(fix.manager.cohere == .downloaded)
 
-        await fix.manager.deleteWhisper()
-
-        #expect(fix.manager.selection == .apple)
-        #expect(fix.manager.target == .apple)
+        await fix.manager.delete(.cohere)
+        #expect(fix.manager.cohere == .notDownloaded)
     }
 
-    @Test("deleting whisper keeps an explicit apple selection")
-    func deleteWhisperKeepsAppleSelection() async throws {
-        let fix = try makeManager(whisperPresent: true)
+    @Test("delete Parakeet sets notDownloaded")
+    func deleteParakeetWorks() async throws {
+        let fix = try makeManager(parakeetPresent: true)
 
         await fix.manager.refresh()
-        await fix.manager.choose(.apple)
+        #expect(fix.manager.parakeet == .downloaded)
 
-        await fix.manager.deleteWhisper()
+        await fix.manager.delete(.parakeet)
+        #expect(fix.manager.parakeet == .notDownloaded)
+    }
 
-        #expect(fix.manager.selection == .apple)
-        #expect(fix.manager.target == .apple)
+    @Test("delete Apple is refused")
+    func deleteAppleRefused() async throws {
+        let fix = try makeManager()
+
+        await fix.manager.refresh()
+        #expect(fix.manager.apple == .downloaded)
+
+        await fix.manager.delete(.apple)
+        #expect(fix.manager.apple == .downloaded)
+    }
+
+    @Test("delete Cohere falls back to recommended")
+    func deleteCohereWithFallback() async throws {
+        let fix = try makeManager(
+            coherePresent: true,
+            parakeetPresent: true
+        )
+
+        await fix.manager.refresh()
+        await fix.manager.choose(.cohere)
+        #expect(fix.manager.target == .cohere)
+
+        await fix.manager.delete(.cohere)
+
+        // Recommended is cohere (16 GB) but cohere is deleted; falls back to
+        // first ready in sheet order that isn't cohere -> parakeet
+        #expect(fix.manager.selection == .parakeet)
     }
 }
 
@@ -409,7 +579,7 @@ struct SpeechEngineManagerLocaleTests {
 @Suite("SpeechEngineManager -- derived")
 @MainActor
 struct SpeechEngineManagerDerivedTests {
-    @Test("effectiveCustomVocabulary true only when whisper target AND preference on")
+    @Test("effectiveCustomVocabulary true only when target is vocabulary-capable AND preference on")
     func effectiveCustomVocabulary() async throws {
         let fix = try makeManager(whisperPresent: true)
 
@@ -423,33 +593,62 @@ struct SpeechEngineManagerDerivedTests {
 
         // Switch to Apple target
         await fix.manager.choose(.apple)
-        // Apple target + preference on -> false
+        // Apple target + preference on -> false (Apple not vocab capable)
+        #expect(fix.manager.effectiveCustomVocabulary(storedPreference: true) == false)
+    }
+
+    @Test("effectiveCustomVocabulary false for Cohere target")
+    func effectiveVocabFalseForCohere() async throws {
+        let fix = try makeManager(coherePresent: true)
+
+        await fix.manager.refresh()
+        await fix.manager.choose(.cohere)
+
         #expect(fix.manager.effectiveCustomVocabulary(storedPreference: true) == false)
     }
 
     @Test("jobConfig returns correct config per engine")
     func jobConfigPerEngine() async throws {
-        let fix = try makeManager(whisperPresent: true)
+        let fix = try makeManager(
+            whisperPresent: true,
+            coherePresent: true,
+            parakeetPresent: true
+        )
 
         await fix.manager.refresh()
 
-        // Default target is whisper
-        #expect(fix.manager.target == .whisper)
+        // Cohere target (default for 16 GB)
+        await fix.manager.choose(.cohere)
+        #expect(fix.manager.jobConfig().engine == .cohere)
+
+        // Whisper
+        await fix.manager.choose(.whisper)
         #expect(fix.manager.jobConfig().engine == .whisper)
 
-        // Switch to apple
+        // Apple
         await fix.manager.choose(.apple)
         #expect(fix.manager.jobConfig().engine == .apple)
+
+        // Parakeet
+        await fix.manager.choose(.parakeet)
+        #expect(fix.manager.jobConfig().engine == .parakeet)
     }
 
-    @Test("jobComponents returns speakerID for apple, all for whisper")
+    @Test("jobComponents returns required set per engine")
     func jobComponentsPerEngine() async throws {
-        let fix = try makeManager(whisperPresent: true)
+        let fix = try makeManager(
+            whisperPresent: true,
+            coherePresent: true
+        )
 
         await fix.manager.refresh()
 
-        // Whisper target (default)
-        #expect(fix.manager.target == .whisper)
+        // Cohere target
+        await fix.manager.choose(.cohere)
+        #expect(fix.manager.jobComponents() == .required(for: .cohere))
+
+        // Whisper target
+        await fix.manager.choose(.whisper)
         #expect(fix.manager.jobComponents() == .required(for: .whisper))
 
         // Apple target
@@ -461,7 +660,8 @@ struct SpeechEngineManagerDerivedTests {
     func isReadyChecks() async throws {
         let fix = try makeManager(
             installed: ["en_US"],
-            whisperPresent: false
+            whisperPresent: false,
+            coherePresent: true
         )
 
         await fix.manager.refresh()
@@ -470,6 +670,10 @@ struct SpeechEngineManagerDerivedTests {
         #expect(fix.manager.isReady(.apple) == true)
         // Whisper: not downloaded -> not ready
         #expect(fix.manager.isReady(.whisper) == false)
+        // Cohere: downloaded -> ready
+        #expect(fix.manager.isReady(.cohere) == true)
+        // Parakeet: not downloaded -> not ready
+        #expect(fix.manager.isReady(.parakeet) == false)
     }
 
     @Test("isAnyDownloadInFlight detects downloading state")
@@ -481,5 +685,215 @@ struct SpeechEngineManagerDerivedTests {
 
         fix.manager.speakerID = .downloading(fraction: 0.3)
         #expect(fix.manager.isAnyDownloadInFlight == true)
+    }
+
+    @Test("isAnyDownloadInFlight detects preparing state")
+    func isAnyDownloadInFlightPreparing() async throws {
+        let fix = try makeManager()
+
+        await fix.manager.refresh()
+        fix.manager.cohere = .preparing
+        #expect(fix.manager.isAnyDownloadInFlight == true)
+    }
+
+    @Test("isVocabularyCapable returns true only for Whisper")
+    func vocabularyCapability() throws {
+        let fix = try makeManager()
+
+        #expect(fix.manager.isVocabularyCapable(.whisper) == true)
+        #expect(fix.manager.isVocabularyCapable(.apple) == false)
+        #expect(fix.manager.isVocabularyCapable(.cohere) == false)
+        #expect(fix.manager.isVocabularyCapable(.parakeet) == false)
+    }
+
+    @Test("vocabularyEngine returns whisper (the only vocab-capable engine)")
+    func vocabularyEngineIsWhisper() throws {
+        let fix = try makeManager()
+
+        // Recommended is cohere (16 GB), which is not vocab-capable -> whisper
+        #expect(fix.manager.vocabularyEngine == .whisper)
+    }
+
+    @Test("summaryLabel for each engine")
+    func summaryLabels() async throws {
+        let fix = try makeManager(
+            whisperPresent: true,
+            coherePresent: true,
+            parakeetPresent: true
+        )
+
+        await fix.manager.refresh()
+
+        // Default target is cohere (16 GB recommended)
+        #expect(fix.manager.summaryLabel == "Cohere Nano")
+
+        await fix.manager.choose(.whisper)
+        #expect(fix.manager.summaryLabel == "Whisper")
+
+        await fix.manager.choose(.parakeet)
+        #expect(fix.manager.summaryLabel == "Parakeet")
+
+        await fix.manager.choose(.apple)
+        #expect(fix.manager.summaryLabel.contains("Apple Speech"))
+    }
+
+    @Test("hasEnoughDisk per engine")
+    func hasEnoughDiskPerEngine() async throws {
+        let fix = try makeManager(diskBytes: 500 * 1_048_576) // 500 MB
+
+        await fix.manager.refresh()
+
+        // Apple is always true
+        #expect(fix.manager.hasEnoughDisk(for: .apple) == true)
+        // Whisper needs 750 MB -> not enough
+        #expect(fix.manager.hasEnoughDisk(for: .whisper) == false)
+        // Cohere needs ~600 MB -> not enough
+        #expect(fix.manager.hasEnoughDisk(for: .cohere) == false)
+        // Parakeet needs ~650 MB -> not enough
+        #expect(fix.manager.hasEnoughDisk(for: .parakeet) == false)
+    }
+}
+
+// MARK: - Pin and upgrade prompt
+
+@Suite("SpeechEngineManager -- pin and upgrade")
+@MainActor
+struct SpeechEngineManagerPinTests {
+    @Test("pinExistingUserIfNeeded pins when conditions met")
+    func pinWhenConditionsMet() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        await fix.manager.refresh()
+        // recommended != .whisper (it's .cohere), selection == nil, whisper ready
+        #expect(fix.manager.selection == nil)
+        #expect(fix.manager.recommended != .whisper)
+        #expect(fix.manager.isReady(.whisper))
+
+        await fix.manager.pinExistingUserIfNeeded(onboardingComplete: true)
+
+        #expect(fix.manager.selection == .whisper)
+        #expect(fix.manager.target == .whisper)
+    }
+
+    @Test("pinExistingUserIfNeeded does NOT set sttEngineChosenByUser")
+    func pinDoesNotSetChosenByUser() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        await fix.manager.refresh()
+        await fix.manager.pinExistingUserIfNeeded(onboardingComplete: true)
+
+        #expect(fix.manager.sttEngineChosenByUser == false)
+        let settings = try await fix.store.settings()
+        #expect(settings.sttEngineChosenByUser == false)
+    }
+
+    @Test("pinExistingUserIfNeeded is a no-op when onboarding not complete")
+    func pinSkippedWhenNotOnboarded() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        await fix.manager.refresh()
+        await fix.manager.pinExistingUserIfNeeded(onboardingComplete: false)
+
+        #expect(fix.manager.selection == nil)
+    }
+
+    @Test("pinExistingUserIfNeeded is a no-op when whisper not ready")
+    func pinSkippedWhenWhisperNotReady() async throws {
+        let fix = try makeManager(whisperPresent: false)
+
+        await fix.manager.refresh()
+        await fix.manager.pinExistingUserIfNeeded(onboardingComplete: true)
+
+        #expect(fix.manager.selection == nil)
+    }
+
+    @Test("pinExistingUserIfNeeded is a no-op when selection already exists")
+    func pinSkippedWhenSelectionExists() async throws {
+        let fix = try makeManager(
+            whisperPresent: true,
+            coherePresent: true
+        )
+
+        await fix.manager.refresh()
+        await fix.manager.choose(.cohere)
+        await fix.manager.pinExistingUserIfNeeded(onboardingComplete: true)
+
+        // Selection stays cohere (the explicit choice), not whisper
+        #expect(fix.manager.selection == .cohere)
+    }
+
+    @Test("pinExistingUserIfNeeded is idempotent")
+    func pinIdempotent() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        await fix.manager.refresh()
+        await fix.manager.pinExistingUserIfNeeded(onboardingComplete: true)
+        #expect(fix.manager.selection == .whisper)
+
+        // Second call is a no-op (selection already exists)
+        await fix.manager.pinExistingUserIfNeeded(onboardingComplete: true)
+        #expect(fix.manager.selection == .whisper)
+    }
+
+    @Test("showUpgradePrompt true when target is whisper and not chosen by user")
+    func showUpgradePromptTrue() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        await fix.manager.refresh()
+        await fix.manager.pinExistingUserIfNeeded(onboardingComplete: true)
+
+        // Pinned to whisper, not chosen by user
+        #expect(fix.manager.target == .whisper)
+        #expect(fix.manager.sttEngineChosenByUser == false)
+        #expect(fix.manager.showUpgradePrompt == true)
+    }
+
+    @Test("showUpgradePrompt false when user has chosen")
+    func showUpgradePromptFalseWhenChosen() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        await fix.manager.refresh()
+        await fix.manager.choose(.whisper)
+
+        // Target is whisper but user chose intentionally
+        #expect(fix.manager.target == .whisper)
+        #expect(fix.manager.sttEngineChosenByUser == true)
+        #expect(fix.manager.showUpgradePrompt == false)
+    }
+
+    @Test("showUpgradePrompt false when target is not whisper")
+    func showUpgradePromptFalseWhenNotWhisper() async throws {
+        let fix = try makeManager(coherePresent: true)
+
+        await fix.manager.refresh()
+
+        #expect(fix.manager.target == .cohere)
+        #expect(fix.manager.showUpgradePrompt == false)
+    }
+
+    @Test("handleUpgradePromptTapped sets sttEngineChosenByUser")
+    func handleUpgradePromptSetsFlag() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        await fix.manager.refresh()
+        await fix.manager.pinExistingUserIfNeeded(onboardingComplete: true)
+        #expect(fix.manager.showUpgradePrompt == true)
+
+        await fix.manager.handleUpgradePromptTapped()
+
+        #expect(fix.manager.sttEngineChosenByUser == true)
+        #expect(fix.manager.showUpgradePrompt == false)
+        let settings = try await fix.store.settings()
+        #expect(settings.sttEngineChosenByUser == true)
+    }
+
+    @Test("low RAM recommends Parakeet")
+    func lowRAMRecommendsParakeet() async throws {
+        let fix = try makeManager(ramGB: 8)
+
+        await fix.manager.refresh()
+
+        #expect(fix.manager.recommended == .parakeet)
+        #expect(fix.manager.target == .parakeet)
     }
 }

@@ -1021,16 +1021,21 @@ public extension MeetingDetailViewModel {
     /// Returns nil when no versions exist.
     var currentTranscriptEngine: SpeechEngine? {
         guard let newest = versions.first else { return nil }
-        // Mirrors TranscriptionMethod.engine: apple-prefixed IDs are Apple
-        return newest.methodId.hasPrefix("apple") ? .apple : .whisper
+        return TranscriptionMethod(id: newest.methodId).engine
     }
 
     /// Menu items for the Re-transcribe engine submenu.
     var reTranscribeMenuItems: [ReTranscribeMenuItem] {
-        ReTranscribeMenuBuilder.items(
-            appleAvailability: core.speechEngines.appleAvailability,
-            apple: core.speechEngines.apple,
-            whisper: core.speechEngines.whisper,
+        let engines = core.speechEngines
+        let states: [SpeechEngine: EngineDownloadState] = [
+            .cohere: engines.cohere,
+            .parakeet: engines.parakeet,
+            .apple: engines.apple,
+            .whisper: engines.whisper
+        ]
+        return ReTranscribeMenuBuilder.items(
+            engineStates: states,
+            appleAvailability: engines.appleAvailability,
             currentEngine: currentTranscriptEngine
         )
     }
@@ -1046,9 +1051,9 @@ public extension MeetingDetailViewModel {
         case .whisper:
             .whisper()
         case .cohere:
-            .cohere() // TODO: Phase 9 — Fluid re-transcribe config
+            .cohere()
         case .parakeet:
-            .parakeet() // TODO: Phase 9 — Fluid re-transcribe config
+            .parakeet()
         }
         core.enqueueReTranscription(meetingID: meetingID, config: config)
     }
@@ -1190,8 +1195,8 @@ extension MeetingDetailViewModel {
     func shouldOfferReTranscribe() async -> Bool {
         guard let newest = versions.first else { return false }
         guard detail?.hasAudio == true else { return false }
-        // Re-transcribe with keywords only applies to Whisper (Apple has no custom vocab)
-        guard core.speechEngines.target == .whisper else { return false }
+        // Re-transcribe with keywords only applies to vocabulary-capable engines
+        guard core.speechEngines.isVocabularyCapable(core.speechEngines.target) else { return false }
         guard let settings = try? await core.store.settings(),
               settings.customVocabularyResolved,
               settings.calendarVocabularyEnabled

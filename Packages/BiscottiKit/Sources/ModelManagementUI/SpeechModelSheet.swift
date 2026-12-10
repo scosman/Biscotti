@@ -5,7 +5,7 @@ import TranscriptionService
 
 // MARK: - SpeechModelSheet
 
-/// Sheet listing Apple Speech and Whisper with per-state actions.
+/// Sheet listing speech engines with per-state actions.
 /// Presented from Settings "Speech to Text Model" row and onboarding.
 public struct SpeechModelSheet: View {
     @Bindable var viewModel: SpeechModelSheetViewModel
@@ -23,8 +23,9 @@ public struct SpeechModelSheet: View {
             Text("Speech to Text Model")
                 .font(.headline)
 
+            // TODO(Phase 10): update copy for four engines
             Text(
-                "Choose the model used to transcribe your meetings. Both run entirely on your Mac."
+                "Choose the model used to transcribe your meetings. All run entirely on your Mac."
             )
             .font(Tokens.metadataFont)
             .foregroundStyle(Tokens.secondaryText)
@@ -39,7 +40,7 @@ public struct SpeechModelSheet: View {
                         onDownload: { viewModel.tapDownload(row.engine) },
                         onRetry: { viewModel.tapRetry(row.engine) },
                         onChoose: { viewModel.tapChoose(row.engine) },
-                        onDelete: { viewModel.tapDelete() },
+                        onDelete: { viewModel.tapDelete(row.engine) },
                         onLearnMore: { viewModel.showLearnMore = true },
                         onLocale: { viewModel.setLocale($0) }
                     )
@@ -87,22 +88,39 @@ public struct SpeechModelSheet: View {
                 viewModel.confirmTurnOffVocabulary()
             }
         } message: {
+            // TODO(Phase 10): generalize engine name in alert text
             Text(
-                "Apple Speech doesn\u{2019}t support custom vocabulary. You need to disable it to switch models."
+                "This model doesn\u{2019}t support custom vocabulary. You need to disable it to switch."
             )
         }
-        // Delete Whisper confirmation
+        // Delete engine confirmation
         .confirmationDialog(
-            "Delete Whisper?",
-            isPresented: $viewModel.showDeleteWhisper,
+            deleteDialogTitle,
+            isPresented: showDeleteBinding,
             titleVisibility: .visible
         ) {
             Button("Delete", role: .destructive) {
                 viewModel.confirmDelete()
             }
         } message: {
-            Text(viewModel.deleteMessage)
+            if let engine = viewModel.deleteCandidate {
+                Text(viewModel.deleteMessage(for: engine))
+            }
         }
+    }
+
+    private var deleteDialogTitle: String {
+        if let engine = viewModel.deleteCandidate {
+            return "Delete \(SpeechEngineDisplay.name(engine))?"
+        }
+        return "Delete Model?"
+    }
+
+    private var showDeleteBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.deleteCandidate != nil },
+            set: { if !$0 { viewModel.deleteCandidate = nil } }
+        )
     }
 }
 
@@ -251,6 +269,15 @@ struct SpeechEngineRowView: View {
                 ProgressView()
                     .controlSize(.small)
                 Text("Downloading\u{2026}")
+                    .font(Tokens.metadataFont)
+                    .foregroundStyle(Tokens.secondaryText)
+            }
+
+        case .preparing:
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Preparing\u{2026}")
                     .font(Tokens.metadataFont)
                     .foregroundStyle(Tokens.secondaryText)
             }

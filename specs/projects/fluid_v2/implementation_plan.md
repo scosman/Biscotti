@@ -73,7 +73,7 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
   - Tests (`fluid_engine.md` §11).
 
 ### Stage 6: UI integration
-- [ ] **Phase 9: App logic for four engines.**
+- [x] **Phase 9: App logic for four engines.**
   - `SpeechEngineManager`, policies, `SpeechEngineDisplay`, `EngineDownloadState.preparing` — generalized from three engines to four (`.whisper`, `.apple`, `.cohere`, `.parakeet`).
   - `TranscriptionService` components and vocabulary. **Vocabulary capability:** only Whisper supports custom vocabulary (Parakeet, Cohere and Apple do not — gate failed 2026-12-10, `results/vocabulary.md`).
   - Existing-user pin in `AppCore`. The pin must **not** set `sttEngineChosenByUser`.

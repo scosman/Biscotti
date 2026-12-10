@@ -10,7 +10,9 @@ public struct SpeechEngineSnapshot: Equatable, Sendable {
     public var target: SpeechEngine
     public var apple: EngineDownloadState
     public var whisper: EngineDownloadState
-    public var hasEnoughDiskForWhisper: Bool
+    public var cohere: EngineDownloadState
+    public var parakeet: EngineDownloadState
+    public var hasEnoughDisk: [SpeechEngine: Bool]
     public var isAnyDownloadInFlight: Bool
     public var isJobInFlight: Bool
     public var osMajor: Int
@@ -21,7 +23,9 @@ public struct SpeechEngineSnapshot: Equatable, Sendable {
         target: SpeechEngine,
         apple: EngineDownloadState,
         whisper: EngineDownloadState,
-        hasEnoughDiskForWhisper: Bool,
+        cohere: EngineDownloadState,
+        parakeet: EngineDownloadState,
+        hasEnoughDisk: [SpeechEngine: Bool],
         isAnyDownloadInFlight: Bool,
         isJobInFlight: Bool,
         osMajor: Int
@@ -31,7 +35,9 @@ public struct SpeechEngineSnapshot: Equatable, Sendable {
         self.target = target
         self.apple = apple
         self.whisper = whisper
-        self.hasEnoughDiskForWhisper = hasEnoughDiskForWhisper
+        self.cohere = cohere
+        self.parakeet = parakeet
+        self.hasEnoughDisk = hasEnoughDisk
         self.isAnyDownloadInFlight = isAnyDownloadInFlight
         self.isJobInFlight = isJobInFlight
         self.osMajor = osMajor
@@ -47,7 +53,7 @@ public struct SpeechEngineRow: Equatable, Identifiable, Sendable {
     }
 
     public enum Progress: Equatable, Sendable {
-        case none, determinate(Double), indeterminate, failed(String), insufficientDisk
+        case none, determinate(Double), indeterminate, preparing, failed(String), insufficientDisk
     }
 
     public enum Action: Equatable, Sendable {
@@ -62,11 +68,13 @@ public struct SpeechEngineRow: Equatable, Identifiable, Sendable {
         public let text: String
         public let isPro: Bool
         public let hasLocalePicker: Bool
+        public let help: String?
 
-        public init(text: String, isPro: Bool, hasLocalePicker: Bool = false) {
+        public init(text: String, isPro: Bool, hasLocalePicker: Bool = false, help: String? = nil) {
             self.text = text
             self.isPro = isPro
             self.hasLocalePicker = hasLocalePicker
+            self.help = help
         }
     }
 
@@ -107,11 +115,18 @@ public struct SpeechEngineRow: Equatable, Identifiable, Sendable {
 
 // MARK: - Builder
 
-/// Pure function that builds the two sheet rows from a snapshot.
+/// Pure function that builds sheet rows from a snapshot.
 public enum SpeechEngineRowBuilder {
-    /// Returns `[apple, whisper]` rows for the sheet.
+    /// Returns rows in sheet order (cohere, parakeet, apple, whisper).
     public static func rows(_ snap: SpeechEngineSnapshot) -> [SpeechEngineRow] {
-        [appleRow(snap), whisperRow(snap)]
+        SpeechEnginePolicy.sheetOrder.map { engine in
+            switch engine {
+            case .cohere: fluidRow(.cohere, snap)
+            case .parakeet: fluidRow(.parakeet, snap)
+            case .apple: appleRow(snap)
+            case .whisper: whisperRow(snap)
+            }
+        }
     }
 
     // MARK: - Apple
@@ -170,7 +185,7 @@ public enum SpeechEngineRowBuilder {
         return [
             .init(text: "5\u{00D7} faster", isPro: true),
             .init(text: builtInText, isPro: true),
-            .init(text: "1 language", isPro: false, hasLocalePicker: hasLocalePicker),
+            .init(text: "Manual selection", isPro: false, hasLocalePicker: hasLocalePicker),
             .init(text: "No custom vocabulary", isPro: false)
         ]
     }
@@ -222,12 +237,12 @@ public enum SpeechEngineRowBuilder {
 
         return SpeechEngineRow(
             engine: .whisper,
-            name: "Whisper",
+            name: SpeechEngineDisplay.name(.whisper),
             isRecommended: snap.recommended == .whisper,
             unavailable: nil,
             selection: selection,
             traits: traits,
-            technicalLine: "Whisper V3 Turbo \u{00B7} 626 MB",
+            technicalLine: SpeechEngineDisplay.technicalLine(.whisper),
             progress: progress,
             action: action
         )
@@ -244,10 +259,10 @@ public enum SpeechEngineRowBuilder {
 
     private static func whisperTraits() -> [SpeechEngineRow.Trait] {
         [
-            .init(text: "Better with jargon & rare words", isPro: true),
-            .init(text: "Any of 99 languages", isPro: true),
+            .init(text: "99 languages, auto-detection", isPro: true),
             .init(text: "Custom vocabulary", isPro: true),
-            .init(text: "5\u{00D7} slower", isPro: false)
+            .init(text: "Better with jargon & rare words", isPro: true),
+            .init(text: "Slowest", isPro: false)
         ]
     }
 
@@ -263,7 +278,8 @@ public enum SpeechEngineRowBuilder {
         default:
             break
         }
-        if !isReady, !snap.hasEnoughDiskForWhisper {
+        let hasDisk = snap.hasEnoughDisk[.whisper] ?? true
+        if !isReady, !hasDisk {
             return .insufficientDisk
         }
         return .none
@@ -273,9 +289,85 @@ public enum SpeechEngineRowBuilder {
         isReady: Bool,
         snap: SpeechEngineSnapshot
     ) -> SpeechEngineRow.Action {
+        let hasDisk = snap.hasEnoughDisk[.whisper] ?? true
         if case .downloading = snap.whisper { return .none }
         if case .failed = snap.whisper { return .retry }
         if isReady { return .delete(enabled: !snap.isJobInFlight) }
-        return .download(enabled: !snap.isAnyDownloadInFlight && snap.hasEnoughDiskForWhisper)
+        return .download(enabled: !snap.isAnyDownloadInFlight && hasDisk)
+    }
+
+    // MARK: - Fluid (Cohere / Parakeet)
+
+    private static func fluidRow(_ engine: SpeechEngine, _ snap: SpeechEngineSnapshot) -> SpeechEngineRow {
+        let state = engine == .cohere ? snap.cohere : snap.parakeet
+        let isReady = state == .downloaded
+        let selection = fluidSelection(isReady: isReady, engine: engine, snap: snap)
+        let traits = fluidTraits(engine)
+        let hasDisk = snap.hasEnoughDisk[engine] ?? true
+        let progress = fluidProgress(state: state, hasDisk: hasDisk)
+        let action = fluidAction(state: state, isReady: isReady, hasDisk: hasDisk, snap: snap)
+
+        return SpeechEngineRow(
+            engine: engine,
+            name: SpeechEngineDisplay.name(engine),
+            isRecommended: snap.recommended == engine,
+            unavailable: nil,
+            selection: selection,
+            traits: traits,
+            technicalLine: SpeechEngineDisplay.technicalLine(engine),
+            progress: progress,
+            action: action
+        )
+    }
+
+    private static func fluidSelection(
+        isReady: Bool, engine: SpeechEngine, snap: SpeechEngineSnapshot
+    ) -> SpeechEngineRow.Selection {
+        if isReady, snap.target == engine { return .isDefault }
+        if isReady { return .choose }
+        return .none
+    }
+
+    private static func fluidTraits(_ engine: SpeechEngine) -> [SpeechEngineRow.Trait] {
+        // TODO: Phase 10 fills real trait text from test results
+        let speedText = engine == .cohere ? "60\u{00D7} faster" : "250\u{00D7} faster"
+        let langCount = engine == .cohere ? "14" : "25"
+        return [
+            .init(text: "Most accurate", isPro: true),
+            .init(text: speedText, isPro: true),
+            .init(text: "\(langCount) languages, auto-detection", isPro: true),
+            .init(text: "No custom vocabulary", isPro: false)
+        ]
+    }
+
+    private static func fluidProgress(
+        state: EngineDownloadState, hasDisk: Bool
+    ) -> SpeechEngineRow.Progress {
+        switch state {
+        case let .downloading(fraction):
+            if let fraction { return .determinate(fraction) }
+            return .indeterminate
+        case .preparing:
+            return .preparing
+        case let .failed(message):
+            return .failed(message)
+        default:
+            break
+        }
+        if state == .notDownloaded, !hasDisk {
+            return .insufficientDisk
+        }
+        return .none
+    }
+
+    private static func fluidAction(
+        state: EngineDownloadState, isReady: Bool, hasDisk: Bool,
+        snap: SpeechEngineSnapshot
+    ) -> SpeechEngineRow.Action {
+        if case .downloading = state { return .none }
+        if case .preparing = state { return .none }
+        if case .failed = state { return .retry }
+        if isReady { return .delete(enabled: !snap.isJobInFlight) }
+        return .download(enabled: !snap.isAnyDownloadInFlight && hasDisk)
     }
 }

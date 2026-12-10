@@ -7,9 +7,87 @@ import TranscriptionService
 
 @Suite("SpeechEnginePolicy")
 struct SpeechEnginePolicyTests {
-    @Test("recommends whisper for new users")
-    func recommendsWhisper() {
-        #expect(SpeechEnginePolicy.recommended == .whisper)
+    @Test("recommends Cohere for 16+ GB RAM")
+    func recommendsCohere16GB() {
+        #expect(SpeechEnginePolicy.recommended(ramGB: 16) == .cohere)
+        #expect(SpeechEnginePolicy.recommended(ramGB: 32) == .cohere)
+        #expect(SpeechEnginePolicy.recommended(ramGB: 64) == .cohere)
+    }
+
+    @Test("recommends Parakeet for less than 16 GB RAM")
+    func recommendsParakeetLowRAM() {
+        #expect(SpeechEnginePolicy.recommended(ramGB: 8) == .parakeet)
+        #expect(SpeechEnginePolicy.recommended(ramGB: 15) == .parakeet)
+    }
+
+    @Test("sheetOrder is Cohere, Parakeet, Apple, Whisper")
+    func sheetOrderCorrect() {
+        #expect(SpeechEnginePolicy.sheetOrder == [.cohere, .parakeet, .apple, .whisper])
+    }
+
+    @Test("vocabularyEngine returns recommended when it is capable")
+    func vocabularyEngineRecommendedCapable() {
+        // If recommended engine supports vocabulary, return it
+        let result = SpeechEnginePolicy.vocabularyEngine(
+            recommended: .whisper,
+            capable: { $0 == .whisper }
+        )
+        #expect(result == .whisper)
+    }
+
+    @Test("vocabularyEngine falls back to Whisper when recommended is not capable")
+    func vocabularyEngineFallsBackToWhisper() {
+        let result = SpeechEnginePolicy.vocabularyEngine(
+            recommended: .cohere,
+            capable: { $0 == .whisper }
+        )
+        #expect(result == .whisper)
+    }
+
+    @Test("fallbackAfterDelete prefers recommended when ready and not deleted")
+    func fallbackPrefersRecommended() {
+        let result = SpeechEnginePolicy.fallbackAfterDelete(
+            deleted: .whisper,
+            recommended: .cohere,
+            isReady: { $0 == .cohere }
+        )
+        #expect(result == .cohere)
+    }
+
+    @Test("fallbackAfterDelete skips recommended when it is the deleted engine")
+    func fallbackSkipsDeletedRecommended() {
+        let result = SpeechEnginePolicy.fallbackAfterDelete(
+            deleted: .cohere,
+            recommended: .cohere,
+            isReady: { $0 == .whisper || $0 == .parakeet }
+        )
+        // First ready in sheetOrder that isn't cohere: parakeet
+        #expect(result == .parakeet)
+    }
+
+    @Test("fallbackAfterDelete returns nil when no engine is ready")
+    func fallbackNilWhenNoneReady() {
+        let result = SpeechEnginePolicy.fallbackAfterDelete(
+            deleted: .whisper,
+            recommended: .cohere,
+            isReady: { _ in false }
+        )
+        #expect(result == nil)
+    }
+
+    @Test("fallbackAfterDelete returns first ready in sheetOrder when recommended not ready")
+    func fallbackFirstReadyInOrder() {
+        let result = SpeechEnginePolicy.fallbackAfterDelete(
+            deleted: .whisper,
+            recommended: .cohere,
+            isReady: { $0 == .apple } // cohere not ready, apple is
+        )
+        #expect(result == .apple)
+    }
+
+    @Test("systemRAMGB returns a positive value")
+    func systemRAMPositive() {
+        #expect(SpeechEnginePolicy.systemRAMGB > 0)
     }
 }
 

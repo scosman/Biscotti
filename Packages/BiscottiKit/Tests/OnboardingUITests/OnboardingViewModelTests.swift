@@ -459,8 +459,8 @@ struct OnboardingModelLineLabelTests {
         #expect(model.transcriptionLineText.hasPrefix("Model: "))
     }
 
-    @Test("new user with Apple ready still targets Whisper")
-    func newUserWithAppleReadyTargetsWhisper() async throws {
+    @Test("new user with Apple ready still targets recommended engine")
+    func newUserWithAppleReadyTargetsRecommended() async throws {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
             appleAvailability: .available,
@@ -475,12 +475,13 @@ struct OnboardingModelLineLabelTests {
         await model.skip()
 
         #expect(fixture.speechEngines.selection == nil)
-        #expect(model.transcriptionLineText == "Model: Whisper")
-        #expect(model.transcriptionRowState() == .idle(sizeCaption: "626 MB"))
+        // Default target is now the recommended engine (Cohere for 16 GB)
+        #expect(model.transcriptionLineText == "Model: Cohere Nano")
+        #expect(model.transcriptionRowState() == .idle(sizeCaption: "510 MB"))
     }
 
-    @Test("transcriptionLineText for Whisper shows Model: Whisper")
-    func transcriptionLineTextWhisper() async throws {
+    @Test("transcriptionLineText shows recommended engine name")
+    func transcriptionLineTextDefault() async throws {
         let fixture = try makeCoreFixture(calendarAuthStatus: .denied)
         defer { fixture.cleanup() }
 
@@ -488,8 +489,7 @@ struct OnboardingModelLineLabelTests {
         await model.advance()
         await model.skip()
 
-        // Default on macOS 15: target is Whisper
-        #expect(model.transcriptionLineText == "Model: Whisper")
+        #expect(model.transcriptionLineText == "Model: Cohere Nano")
     }
 
     @Test("languageLineText prepends Model: to display name")

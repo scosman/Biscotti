@@ -820,8 +820,15 @@ struct MeetingDetailReTranscribeAlertTests {
     @Test("alert offered when vocabulary differs")
     @MainActor
     func reTranscribeOfferedWhenVocabularyDiffers() async throws {
-        let fix = try makeCoreFixture(testName: "MeetingDetailUITests")
+        let fix = try makeCoreFixture(
+            whisperPresent: true,
+            testName: "MeetingDetailUITests"
+        )
         defer { fix.cleanup() }
+
+        // Whisper is vocabulary-capable; select it explicitly
+        await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.whisper)
 
         let meetingID = try await fix.createMeetingWithAudio()
 

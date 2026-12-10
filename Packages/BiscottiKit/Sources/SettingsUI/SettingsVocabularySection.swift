@@ -54,11 +54,12 @@ extension SettingsView {
             isPresented: $viewModel.showRequiresWhisperAlert
         ) {
             Button("Cancel", role: .cancel) {}
+            // TODO(Phase 10): update button text to reference vocabularyEngine name
             Button("Switch to Whisper") {
-                Task { await viewModel.switchToWhisperForVocabulary() }
+                Task { await viewModel.switchToVocabularyEngine() }
             }
         } message: {
-            Text(viewModel.requiresWhisperAlertMessage)
+            Text(viewModel.requiresVocabularyEngineAlertMessage)
         }
     }
 

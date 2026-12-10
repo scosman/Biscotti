@@ -194,9 +194,9 @@ public final class TranscriptionService {
 
         guard await downloadModels(meetingID: meetingID, components: components) else { return }
 
-        // Compute vocabulary: Whisper uses custom vocabulary, others do not (yet).
-        // Fluid gains vocabulary boosting in stage 5 if the locked model supports it.
-        let vocab: [String] = if config.engine == .whisper {
+        // Vocabulary: only sent when the engine supports it (Whisper today).
+        let vocabCapable = engines?.isVocabularyCapable(config.engine) ?? (config.engine == .whisper)
+        let vocab: [String] = if vocabCapable {
             await vocabulary.effectiveVocabulary(meetingID: meetingID)
         } else {
             []

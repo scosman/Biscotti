@@ -3,8 +3,8 @@ import DataStore
 import Foundation
 import TranscriptionService
 
-/// Presentation state for a pending Apple action blocked by the vocabulary alert.
-enum PendingAppleAction {
+/// Which action is blocked by the vocabulary alert.
+enum PendingActionKind {
     case choose
     case download
 }
@@ -49,11 +49,11 @@ public final class SpeechModelSheetViewModel {
     /// "Turn Off Custom Vocabulary?" alert.
     public var showTurnOffVocabulary = false
 
-    /// "Delete Whisper?" confirmation dialog.
-    public var showDeleteWhisper = false
+    /// Engine pending delete confirmation.
+    public var deleteCandidate: SpeechEngine?
 
-    /// Stashed Apple action awaiting the vocabulary alert decision.
-    private var pendingAppleAction: PendingAppleAction?
+    /// Stashed action awaiting the vocabulary alert decision.
+    private var pendingAction: (engine: SpeechEngine, kind: PendingActionKind)?
 
     // MARK: - Init
 
@@ -74,8 +74,8 @@ public final class SpeechModelSheetViewModel {
 
     /// Tap the Download button for an engine.
     public func tapDownload(_ engine: SpeechEngine) {
-        if engine == .apple, shouldGuardVocabulary {
-            pendingAppleAction = .download
+        if shouldGuardVocabulary(for: engine) {
+            pendingAction = (engine, .download)
             showTurnOffVocabulary = true
             return
         }
@@ -89,42 +89,45 @@ public final class SpeechModelSheetViewModel {
 
     /// Tap the Choose Model button for an engine.
     public func tapChoose(_ engine: SpeechEngine) {
-        if engine == .apple, shouldGuardVocabulary {
-            pendingAppleAction = .choose
+        if shouldGuardVocabulary(for: engine) {
+            pendingAction = (engine, .choose)
             showTurnOffVocabulary = true
             return
         }
-        Task { await engines.choose(engine) }
+        Task { await engines.writeSelectionChosen(engine) }
     }
 
-    /// Stage the Whisper delete confirmation.
-    public func tapDelete() {
-        showDeleteWhisper = true
+    /// Stage a delete confirmation for the given engine.
+    public func tapDelete(_ engine: SpeechEngine) {
+        deleteCandidate = engine
     }
 
-    /// Execute the Whisper deletion.
+    /// Execute the pending engine deletion.
     public func confirmDelete() {
-        showDeleteWhisper = false
-        Task { await engines.deleteWhisper() }
+        guard let engine = deleteCandidate else { return }
+        deleteCandidate = nil
+        Task { await engines.delete(engine) }
     }
 
-    /// Execute the stashed Apple action after the user confirms vocabulary off.
+    /// Execute the stashed action after the user confirms vocabulary off.
     public func confirmTurnOffVocabulary() {
         showTurnOffVocabulary = false
-        guard let action = pendingAppleAction else { return }
-        pendingAppleAction = nil
-        switch action {
-        case .download:
-            Task { await engines.download(.apple) }
-        case .choose:
-            Task { await engines.choose(.apple) }
+        guard let action = pendingAction else { return }
+        pendingAction = nil
+        Task {
+            switch action.kind {
+            case .download:
+                await engines.download(action.engine)
+            case .choose:
+                await engines.writeSelectionChosen(action.engine)
+            }
         }
     }
 
     /// Cancel the vocabulary alert without executing the action.
     public func cancelTurnOffVocabulary() {
         showTurnOffVocabulary = false
-        pendingAppleAction = nil
+        pendingAction = nil
     }
 
     /// Change the Apple locale.
@@ -134,11 +137,20 @@ public final class SpeechModelSheetViewModel {
 
     // MARK: - Alert messages
 
-    /// Message for the Whisper delete confirmation dialog.
-    public var deleteMessage: String {
-        var base = "This frees about 626 MB. You can download it again anytime."
-        if vocabularyStoredOn, engines.appleAvailability == .available, engines.target == .whisper {
-            base += " Custom vocabulary turns off until you switch back to Whisper."
+    /// Message for the delete confirmation dialog.
+    public func deleteMessage(for engine: SpeechEngine) -> String {
+        var base = SpeechEngineDisplay.deleteFreesLabel(engine)
+            ?? "You can download it again anytime."
+        if vocabularyStoredOn, engines.target == engine {
+            let fallback = SpeechEnginePolicy.fallbackAfterDelete(
+                deleted: engine,
+                recommended: engines.recommended,
+                isReady: { engines.isReady($0) }
+            )
+            let resultingEngine = fallback ?? engine
+            if !resultingEngine.supportsCustomVocabulary {
+                base += " Custom vocabulary turns off until you switch to a model that supports it."
+            }
         }
         return base
     }
@@ -150,10 +162,10 @@ public final class SpeechModelSheetViewModel {
 
     // MARK: - Private
 
-    /// Whether effective custom vocabulary is on and switching to Apple should show the alert.
-    /// No alert when Apple is already the target (the toggle is already off).
-    private var shouldGuardVocabulary: Bool {
-        engines.effectiveCustomVocabulary(storedPreference: vocabularyStoredOn)
+    /// Whether switching to or downloading the given engine should guard vocabulary.
+    private func shouldGuardVocabulary(for engine: SpeechEngine) -> Bool {
+        guard !engine.supportsCustomVocabulary else { return false }
+        return engines.effectiveCustomVocabulary(storedPreference: vocabularyStoredOn)
     }
 
     /// Builds a snapshot from the current engine manager state.
@@ -164,7 +176,13 @@ public final class SpeechModelSheetViewModel {
             target: engines.target,
             apple: engines.apple,
             whisper: engines.whisper,
-            hasEnoughDiskForWhisper: engines.hasEnoughDiskForWhisper,
+            cohere: engines.cohere,
+            parakeet: engines.parakeet,
+            hasEnoughDisk: [
+                .whisper: engines.hasEnoughDisk(for: .whisper),
+                .cohere: engines.hasEnoughDisk(for: .cohere),
+                .parakeet: engines.hasEnoughDisk(for: .parakeet)
+            ],
             isAnyDownloadInFlight: engines.isAnyDownloadInFlight,
             isJobInFlight: core.transcription.isJobInFlight,
             osMajor: engines.osMajorVersion

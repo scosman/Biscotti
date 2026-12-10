@@ -91,6 +91,7 @@ struct TranscriptionServiceOverrideTests {
         defer { fix.cleanup() }
 
         await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.whisper)
         #expect(fix.speechEngines.target == .whisper)
 
         let meetingID = try await fix.createMeetingWithAudio()

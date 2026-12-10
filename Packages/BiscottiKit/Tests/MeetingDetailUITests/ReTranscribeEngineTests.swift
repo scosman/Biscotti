@@ -59,6 +59,7 @@ struct ReTranscribeEngineTests {
         defer { fix.cleanup() }
 
         await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.whisper)
         #expect(fix.speechEngines.target == .whisper)
 
         let meetingID = try await fix.createMeetingWithAudio()
@@ -246,14 +247,17 @@ struct MeetingDetailReTranscribeEngineTests {
         await viewModel.load()
 
         let items = viewModel.reTranscribeMenuItems
-        #expect(items.count == 2)
+        #expect(items.count == 4)
+        // Sheet order: Cohere, Parakeet, Apple, Whisper
+        #expect(items[0].engine == .cohere)
+        #expect(items[1].engine == .parakeet)
         // Apple disabled on macOS 15
-        #expect(items[0].engine == .apple)
-        #expect(items[0].isEnabled == false)
-        #expect(items[0].title.contains("requires macOS 26"))
+        #expect(items[2].engine == .apple)
+        #expect(items[2].isEnabled == false)
+        #expect(items[2].title.contains("requires macOS 26"))
         // Whisper enabled
-        #expect(items[1].engine == .whisper)
-        #expect(items[1].isEnabled == true)
+        #expect(items[3].engine == .whisper)
+        #expect(items[3].isEnabled == true)
     }
 
     @Test("Transcribe now path passes no override")
@@ -265,6 +269,7 @@ struct MeetingDetailReTranscribeEngineTests {
         defer { fix.cleanup() }
 
         await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.whisper)
 
         let meetingID = try await fix.createMeetingWithAudio()
         let viewModel = MeetingDetailViewModel(

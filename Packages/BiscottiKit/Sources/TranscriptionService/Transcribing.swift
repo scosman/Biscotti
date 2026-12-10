@@ -42,6 +42,7 @@ public protocol Transcribing: Sendable {
 @_exported import enum Transcription.ModelComponent
 @_exported import enum Transcription.SpeechEngine
 @_exported import struct Transcription.TranscriptionConfig
+@_exported import struct Transcription.TranscriptionMethod
 
 // Re-export Transcription types so downstream modules (AppCore, UI) can use
 // them without importing Transcription directly.

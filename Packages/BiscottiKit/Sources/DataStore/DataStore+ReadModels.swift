@@ -220,6 +220,9 @@ public struct AppSettingsData: Sendable, Equatable {
     /// Apple Speech locale identifier (e.g. "en_US"). Empty = unresolved.
     public var appleSpeechLocale: String
 
+    /// Whether the user has explicitly chosen an STT engine. Default false.
+    public var sttEngineChosenByUser: Bool
+
     /// The shipped default for `customVocabularyEnabled` when the user has made
     /// no choice. Custom vocabulary is in beta, so it starts off. Flipping this
     /// to `true` turns the feature on for everyone who never touched the
@@ -251,7 +254,8 @@ public struct AppSettingsData: Sendable, Equatable {
         calendarVocabularyEnabled: Bool = true,
         mcpServerEnabled: Bool = false,
         sttEngineSelection: String = "",
-        appleSpeechLocale: String = ""
+        appleSpeechLocale: String = "",
+        sttEngineChosenByUser: Bool = false
     ) {
         self.customVocabulary = customVocabulary
         self.launchAtLogin = launchAtLogin
@@ -271,6 +275,7 @@ public struct AppSettingsData: Sendable, Equatable {
         self.mcpServerEnabled = mcpServerEnabled
         self.sttEngineSelection = sttEngineSelection
         self.appleSpeechLocale = appleSpeechLocale
+        self.sttEngineChosenByUser = sttEngineChosenByUser
     }
 }
 
@@ -643,7 +648,8 @@ public extension DataStore {
                 calendarVocabularyEnabled: existing.calendarVocabularyEnabled,
                 mcpServerEnabled: existing.mcpServerEnabled,
                 sttEngineSelection: existing.sttEngineSelection,
-                appleSpeechLocale: existing.appleSpeechLocale
+                appleSpeechLocale: existing.appleSpeechLocale,
+                sttEngineChosenByUser: existing.sttEngineChosenByUser
             )
         }
         // Create the singleton with defaults
@@ -655,15 +661,11 @@ public extension DataStore {
 
     /// Reads the settings, applies a mutation, and persists the result.
     func updateSettings(_ mutate: @Sendable (inout AppSettingsData) -> Void) throws {
-        let descriptor = FetchDescriptor<AppSettings>()
-        let model: AppSettings
-        if let existing = try context.fetch(descriptor).first {
-            model = existing
-        } else {
-            let fresh = AppSettings()
-            context.insert(fresh)
-            model = fresh
-        }
+        let model: AppSettings = try context.fetch(FetchDescriptor<AppSettings>()).first ?? {
+            let created = AppSettings()
+            context.insert(created)
+            return created
+        }()
 
         var dto = AppSettingsData(
             customVocabulary: model.customVocabulary,
@@ -683,7 +685,8 @@ public extension DataStore {
             calendarVocabularyEnabled: model.calendarVocabularyEnabled,
             mcpServerEnabled: model.mcpServerEnabled,
             sttEngineSelection: model.sttEngineSelection,
-            appleSpeechLocale: model.appleSpeechLocale
+            appleSpeechLocale: model.appleSpeechLocale,
+            sttEngineChosenByUser: model.sttEngineChosenByUser
         )
         mutate(&dto)
 
@@ -705,6 +708,7 @@ public extension DataStore {
         model.mcpServerEnabled = dto.mcpServerEnabled
         model.sttEngineSelection = dto.sttEngineSelection
         model.appleSpeechLocale = dto.appleSpeechLocale
+        model.sttEngineChosenByUser = dto.sttEngineChosenByUser
         try save()
     }
 

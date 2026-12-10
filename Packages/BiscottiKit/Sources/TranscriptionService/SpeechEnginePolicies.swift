@@ -3,11 +3,55 @@ import Transcription
 
 // MARK: - SpeechEnginePolicy
 
-/// Which speech engine the app recommends and uses when the user hasn't chosen one.
+/// Engine recommendation, ordering, vocabulary, and delete-fallback policies.
+/// Pure functions — no state, no I/O, fully testable.
 public enum SpeechEnginePolicy {
-    /// Whisper on every macOS version. Apple Speech stays opt-in on macOS 26+
-    /// (Speech to Text Model sheet), but is never the implicit default.
-    public static let recommended: SpeechEngine = .whisper
+    /// RAM-based recommendation (functional spec §8.6):
+    /// Cohere for 16 GB+, Parakeet Ultra for < 16 GB.
+    /// Apple and Whisper are never recommended.
+    public static func recommended(ramGB: Int) -> SpeechEngine {
+        ramGB >= 16 ? .cohere : .parakeet
+    }
+
+    /// Fixed row order for the Speech to Text Model sheet (UI design §2.5).
+    public static let sheetOrder: [SpeechEngine] = [.cohere, .parakeet, .apple, .whisper]
+
+    /// The vocabulary-capable engine the app should offer when vocabulary
+    /// needs to be enabled but the target can't use it.
+    /// Returns the recommended engine if it's vocabulary-capable, else Whisper.
+    public static func vocabularyEngine(
+        recommended: SpeechEngine,
+        capable: (SpeechEngine) -> Bool
+    ) -> SpeechEngine {
+        if capable(recommended) { return recommended }
+        return .whisper
+    }
+
+    /// Target engine after the user deletes `deleted`. Returns nil when no
+    /// ready engine exists (the row shows Download).
+    public static func fallbackAfterDelete(
+        deleted: SpeechEngine,
+        recommended: SpeechEngine,
+        isReady: (SpeechEngine) -> Bool
+    ) -> SpeechEngine? {
+        // Prefer the recommended engine if it's not the one being deleted
+        if recommended != deleted, isReady(recommended) {
+            return recommended
+        }
+        // Else first ready engine in sheet order that isn't the deleted one
+        for engine in sheetOrder where engine != deleted {
+            if isReady(engine) {
+                return engine
+            }
+        }
+        return nil
+    }
+
+    /// Physical RAM in GB, read from `ProcessInfo`.
+    /// Injectable override for tests via the manager's `ramGB` parameter.
+    public static var systemRAMGB: Int {
+        Int(ProcessInfo.processInfo.physicalMemory / (1024 * 1024 * 1024))
+    }
 }
 
 // MARK: - AppleLocalePolicy

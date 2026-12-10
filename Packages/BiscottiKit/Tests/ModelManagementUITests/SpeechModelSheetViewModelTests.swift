@@ -16,14 +16,20 @@ struct SpeechModelSheetViewModelTests {
     private func makeFixture(
         appleAvailability: AppleSpeechAvailability = .available,
         appleInstalled: Set<String> = ["en_US"],
-        whisperPresent: Bool = true
+        whisperPresent: Bool = true,
+        coherePresent: Bool = false,
+        parakeetPresent: Bool = false,
+        ramGB: Int = 16
     ) throws -> (CoreFixture, SpeechModelSheetViewModel) {
         let fix = try makeCoreFixture(
             appleAvailability: appleAvailability,
             appleLocales: ["en_US", "en_GB"],
             appleEquivalent: "en_US",
             appleInstalled: appleInstalled,
-            whisperPresent: whisperPresent
+            whisperPresent: whisperPresent,
+            coherePresent: coherePresent,
+            parakeetPresent: parakeetPresent,
+            ramGB: ramGB
         )
         let viewModel = SpeechModelSheetViewModel(core: fix.core)
         return (fix, viewModel)
@@ -31,27 +37,27 @@ struct SpeechModelSheetViewModelTests {
 
     // MARK: - Basic reads
 
-    @Test("rows returns two rows")
-    func rowsReturnsTwoRows() throws {
+    @Test("rows returns four rows")
+    func rowsReturnsFourRows() throws {
         let (fix, viewModel) = try makeFixture()
         defer { fix.cleanup() }
-        #expect(viewModel.rows.count == 2)
-        #expect(viewModel.rows[0].engine == .apple)
-        #expect(viewModel.rows[1].engine == .whisper)
+        #expect(viewModel.rows.count == 4)
+        #expect(viewModel.rows[0].engine == .cohere)
+        #expect(viewModel.rows[1].engine == .parakeet)
+        #expect(viewModel.rows[2].engine == .apple)
+        #expect(viewModel.rows[3].engine == .whisper)
     }
 
-    @Test("new user: Whisper is recommended and default even with Apple ready")
-    func whisperRecommendedAndDefaultWithAppleReady() async throws {
+    @Test("new user: recommended is Cohere (16 GB)")
+    func cohereRecommendedNewUser() async throws {
         let (fix, viewModel) = try makeFixture()
         defer { fix.cleanup() }
         await viewModel.onAppear()
 
-        let apple = viewModel.rows[0]
-        let whisper = viewModel.rows[1]
-        #expect(apple.isRecommended == false)
-        #expect(apple.selection == .choose)
-        #expect(whisper.isRecommended == true)
-        #expect(whisper.selection == .isDefault)
+        let cohere = viewModel.rows[0]
+        let whisper = viewModel.rows[3]
+        #expect(cohere.isRecommended == true)
+        #expect(whisper.isRecommended == false)
     }
 
     @Test("localeOptions delegates to engine manager")
@@ -61,11 +67,10 @@ struct SpeechModelSheetViewModelTests {
         // Locales populated after refresh
         Task { await viewModel.onAppear() }
         // Check initial state (before refresh, may be empty)
-        // After onAppear, localeOptions should forward from engines
         #expect(viewModel.localeOptions.isEmpty)
     }
 
-    // MARK: - Vocabulary guard: Apple actions with vocab on
+    // MARK: - Vocabulary guard: actions with vocab on
 
     @Test("tapDownload on Apple without vocab does not show alert")
     func tapDownloadAppleNoVocabGuard() throws {
@@ -112,7 +117,8 @@ struct SpeechModelSheetViewModelTests {
             appleLocales: ["en_US", "en_GB"],
             appleEquivalent: "en_US",
             appleInstalled: ["en_US"],
-            whisperPresent: true
+            whisperPresent: true,
+            ramGB: 16
         )
         // Seed custom vocabulary on and Whisper as the engine selection
         try await fix.store.updateSettings { settings in
@@ -140,6 +146,14 @@ struct SpeechModelSheetViewModelTests {
         #expect(viewModel.showTurnOffVocabulary == true)
     }
 
+    @Test("tapDownload on Cohere with vocab on shows turn-off alert")
+    func tapDownloadCohereVocabGuard() async throws {
+        let (fix, viewModel) = try await makeVocabOnFixture()
+        defer { fix.cleanup() }
+        viewModel.tapDownload(.cohere)
+        #expect(viewModel.showTurnOffVocabulary == true)
+    }
+
     @Test("confirmTurnOffVocabulary runs stashed download action")
     func confirmVocabRunsDownload() async throws {
         let (fix, viewModel) = try await makeVocabOnFixture()
@@ -164,40 +178,79 @@ struct SpeechModelSheetViewModelTests {
 
     // MARK: - Delete flow
 
-    @Test("tapDelete shows delete confirmation")
+    @Test("tapDelete shows delete confirmation for the given engine")
     func tapDeleteShowsDialog() throws {
         let (fix, viewModel) = try makeFixture()
         defer { fix.cleanup() }
-        viewModel.tapDelete()
-        #expect(viewModel.showDeleteWhisper == true)
+        viewModel.tapDelete(.whisper)
+        #expect(viewModel.deleteCandidate == .whisper)
+    }
+
+    @Test("tapDelete Cohere shows delete confirmation")
+    func tapDeleteCohereShowsDialog() throws {
+        let (fix, viewModel) = try makeFixture(coherePresent: true)
+        defer { fix.cleanup() }
+        viewModel.tapDelete(.cohere)
+        #expect(viewModel.deleteCandidate == .cohere)
     }
 
     @Test("confirmDelete dismisses dialog")
     func confirmDeleteDismisses() throws {
         let (fix, viewModel) = try makeFixture()
         defer { fix.cleanup() }
-        viewModel.tapDelete()
+        viewModel.tapDelete(.whisper)
         viewModel.confirmDelete()
-        #expect(viewModel.showDeleteWhisper == false)
+        #expect(viewModel.deleteCandidate == nil)
     }
 
     // MARK: - Delete message variants
 
-    @Test("deleteMessage base text mentions 626 MB")
+    @Test("deleteMessage base text uses SpeechEngineDisplay")
     func deleteMessageBase() throws {
         let (fix, viewModel) = try makeFixture()
         defer { fix.cleanup() }
-        #expect(viewModel.deleteMessage.contains("626 MB"))
-        #expect(viewModel.deleteMessage.contains("download it again"))
+        #expect(viewModel.deleteMessage(for: .whisper).contains("626 MB"))
+        #expect(viewModel.deleteMessage(for: .whisper).contains("download it again"))
     }
 
-    @Test("deleteMessage includes vocab warning when vocab on and Whisper target")
+    @Test("deleteMessage for Cohere mentions 510 MB")
+    func deleteMessageCohere() throws {
+        let (fix, viewModel) = try makeFixture(coherePresent: true)
+        defer { fix.cleanup() }
+        #expect(viewModel.deleteMessage(for: .cohere).contains("510 MB"))
+    }
+
+    @Test("deleteMessage includes vocab warning when vocab on and engine is target")
     func deleteMessageVocabVariant() async throws {
         let (fix, viewModel) = try await makeVocabOnFixture()
         defer { fix.cleanup() }
-        let msg = viewModel.deleteMessage
+        let msg = viewModel.deleteMessage(for: .whisper)
         #expect(msg.contains("626 MB"))
         #expect(msg.contains("Custom vocabulary turns off"))
+    }
+
+    @Test("deleteMessage omits vocab warning when deleting Whisper with no fallback")
+    func deleteMessageWhisperNoFallbackNoVocabWarning() async throws {
+        // Whisper is target, vocab on, but NO other engine is ready → fallback is nil.
+        // The resulting engine stays Whisper (supports vocab), so the warning must NOT appear.
+        let fix = try makeCoreFixture(
+            appleAvailability: .available,
+            appleLocales: ["en_US"],
+            appleEquivalent: "en_US",
+            appleInstalled: [],
+            whisperPresent: true,
+            ramGB: 16
+        )
+        defer { fix.cleanup() }
+        try await fix.store.updateSettings { settings in
+            settings.customVocabularyEnabled = true
+            settings.sttEngineSelection = "whisper"
+        }
+        let viewModel = SpeechModelSheetViewModel(core: fix.core)
+        await viewModel.onAppear()
+
+        let msg = viewModel.deleteMessage(for: .whisper)
+        #expect(!msg.contains("Custom vocabulary turns off"))
     }
 
     // MARK: - Learn more message

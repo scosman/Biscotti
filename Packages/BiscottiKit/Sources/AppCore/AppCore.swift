@@ -523,6 +523,10 @@ public final class AppCore {
         } catch {
             onboardingComplete = false
         }
+        await speechEngines.pinExistingUserIfNeeded(
+            onboardingComplete: onboardingComplete
+        )
+
         startMenuBarLeadTimeObserver()
         startNotificationSettingsObservers()
 

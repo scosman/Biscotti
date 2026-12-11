@@ -57,6 +57,8 @@ Nemotron Unified did not pass the probe threshold (§8.3): WER 10.54% is higher 
 
 **{N} derivation:** Cohere median RTFx 80.6x / Whisper 15x ≈ 5.4x, rounded to 5x. Parakeet median RTFx 268x / 15x ≈ 17.9x, rounded to 18x.
 
+**Real-meeting Cohere speed (31 m 40 s meeting):** about 44× at concurrency 1, 48× at concurrency 2 (8 % faster, byte-identical output). The UI label is "Fast – 50×" (conservative vs the 80.6× STTLab median, which uses shorter clips).
+
 **{LangCount}:** Cohere: 14 languages (en, fr, de, es, it, pt, nl, pl, el, ar, ja, zh, vi, ko). Parakeet: 25 European languages (bg, hr, cs, da, nl, en, et, fi, fr, de, el, hu, it, lv, lt, mt, pl, pt, ro, sk, sl, es, sv, ru, uk).
 
 ## Head-to-head: Cohere Nano vs Parakeet Ultra

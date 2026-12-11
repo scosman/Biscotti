@@ -348,7 +348,7 @@ public enum SpeechEngineRowBuilder {
 
     private static func fluidTraits(_ engine: SpeechEngine, langInput: LanguageTraitInput?) -> [SpeechEngineRow.Trait] {
         let speedText = engine == .cohere
-            ? "Fast \u{2013} 60\u{00D7}"
+            ? "Fast \u{2013} 50\u{00D7}"
             : "Very fast \u{2013} 250\u{00D7}"
         let accuracyText = engine == .cohere
             ? "Highest accuracy"

@@ -63,6 +63,12 @@ actor CohereAdapter: FluidFamilyAdapter {
 
         // Use nil language (auto-detect) with verbatim mode and pause-aligned chunking.
         // Biscotti's FluidLanguageLabeler handles language labeling post-decode.
+        //
+        // maxConcurrency 2: on a 32-min meeting, a clean A/B (AC power, no
+        // contention) measured decode 43.6 s (c1) → 39.6 s (c2) → 39.3 s (c4),
+        // about 8 % end-to-end faster at 2, byte-identical output (5 809 words,
+        // same timestamps, same speakers) at every setting; 4 adds nothing
+        // (inference-bound), slightly more memory.
         let result = try await pipe.transcribeLong(
             audio: samples,
             models: models,
@@ -71,7 +77,8 @@ actor CohereAdapter: FluidFamilyAdapter {
             chunking: .pauseAligned(
                 maxSeconds: Self.chunkMaxSeconds,
                 searchSeconds: Self.chunkSearchSeconds
-            )
+            ),
+            maxConcurrency: 2
         )
 
         lastCappedWindows = result.cappedWindows

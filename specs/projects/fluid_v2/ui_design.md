@@ -173,7 +173,7 @@ These notes record the user's rough pitch after the Phase 5 results. **The exist
 
 ### 7.1 Model-choice sheet pitches (four rows)
 
-- **Cohere Nano:** recommended for 16 GB+ Macs. Pitched as the most accurate model, fast (about 60x real time), no custom vocabulary, {N} languages, {N} MB download.
+- **Cohere Nano:** recommended for 16 GB+ Macs. Pitched as the most accurate model, fast (about 50x real time), no custom vocabulary, {N} languages, {N} MB download.
 - **Parakeet Ultra:** recommended for Macs with less than 16 GB RAM. Pitched as very accurate, extremely fast (about 250x real time), {N} languages, ~~custom vocabulary~~ no custom vocabulary (gate failed 2026-12-10, `results/vocabulary.md`), {N} MB download.
 - **Apple Speech:** never recommended. Pitched as mid accuracy, fast (about 60x real time, unconfirmed), zero download, one language at a time, no custom vocabulary.
 - **Whisper:** never recommended (the "long-tail language" pick). Pitched as high accuracy, slowest (15x real time), 99 languages, custom vocabulary.

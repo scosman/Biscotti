@@ -19,11 +19,11 @@ public struct MeetingListView: View {
     }
 
     public var body: some View {
-        // The List is ALWAYS the structural root so the enclosing HSplitView
+        // The List is ALWAYS the structural root so the enclosing split
         // column keeps a stable width. Empty states render as a full-pane
         // `.overlay` (not a sibling branch): swapping the List out for a bare
-        // ContentUnavailableView makes HSplitView collapse the column to that
-        // view's tiny intrinsic width. The overlay still centers in the full
+        // ContentUnavailableView can collapse the column to that view's tiny
+        // intrinsic width. The overlay still centers in the full
         // pane, so vertical centering is preserved.
         List(
             selection: Binding(
@@ -60,7 +60,7 @@ public struct MeetingListView: View {
         .background(Color.listPaneBackground)
         .overlay { emptyState }
         // Header as a top inset (not a VStack sibling) so the List stays
-        // the structural root; see the HSplitView note above.
+        // the structural root; see the note above.
         .safeAreaInset(edge: .top, spacing: 0) { header }
         .onDeleteCommand {
             viewModel.requestDeleteSelection()

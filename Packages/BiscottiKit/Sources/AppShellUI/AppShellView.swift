@@ -534,22 +534,29 @@ private struct UpcomingSidebarSection: View {
 private struct MeetingsSplitView: View {
     let viewModel: AppShellViewModel
 
+    /// The list pane's width, set by dragging the divider. Persisted so it
+    /// survives hiding the list and relaunching.
+    @AppStorage("meetingListWidth")
+    private var listWidth: Double = MeetingListPaneLayout.defaultWidth
+
     var body: some View {
-        HSplitView {
-            // The list is an optional first child; the detail keeps its
-            // position so hiding/showing the list doesn't rebuild the
-            // meeting view (which would reload it and reset playback).
+        // A plain HStack with our own divider instead of `HSplitView`:
+        // inserting a column into a live `HSplitView` lays it out at its
+        // minimum width, so re-showing the list came back cramped. Here the
+        // width is ours. The list is an optional first child and the detail
+        // keeps its position, so hiding/showing the list doesn't rebuild
+        // the meeting view (which would reload it and reset playback).
+        HStack(spacing: 0) {
             if viewModel.isMeetingListVisible {
                 MeetingListView(
                     viewModel: viewModel.meetingListViewModel
                 )
-                .frame(minWidth: 126, idealWidth: 154, maxWidth: 420)
+                .frame(width: MeetingListPaneLayout.clamp(listWidth))
+
+                PaneResizeDivider(width: $listWidth)
+                    .zIndex(1) // drag area overlaps the detail's edge
             }
 
-            // Stable outer container so HSplitView always sees the
-            // same structural child — prevents the divider from
-            // snapping back to idealWidth when the detail content
-            // changes (selection, .id swap, or placeholder toggle).
             detailPane
                 .frame(minWidth: 360, maxWidth: .infinity)
                 .background(Tokens.contentBackground)
@@ -600,6 +607,55 @@ private struct MeetingsSplitView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+}
+
+/// Width limits for the Meetings list pane.
+enum MeetingListPaneLayout {
+    static let minWidth: Double = 200
+    static let maxWidth: Double = 420
+    static let defaultWidth: Double = 300
+
+    static func clamp(_ width: Double) -> Double {
+        min(max(width, minWidth), maxWidth)
+    }
+}
+
+/// The draggable divider between the Meetings list and detail: a hairline
+/// with a wider invisible grab area and the column-resize pointer.
+private struct PaneResizeDivider: View {
+    @Binding var width: Double
+
+    /// The list width when the current drag began.
+    @State private var dragStartWidth: Double?
+
+    var body: some View {
+        Rectangle()
+            .fill(Tokens.hairline)
+            .frame(width: 1)
+            .frame(maxHeight: .infinity)
+            .overlay {
+                Color.clear
+                    .frame(width: 9)
+                    .contentShape(Rectangle())
+                    .pointerStyle(.columnResize)
+                    .gesture(drag)
+            }
+            .accessibilityHidden(true)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { value in
+                let start = dragStartWidth ?? MeetingListPaneLayout.clamp(width)
+                dragStartWidth = start
+                width = MeetingListPaneLayout.clamp(
+                    start + value.translation.width
+                )
+            }
+            .onEnded { _ in
+                dragStartWidth = nil
+            }
     }
 }
 

@@ -927,3 +927,17 @@ struct AppShellImportSidebarTests {
         resume()
     }
 }
+
+// MARK: - Meeting list pane width
+
+@Suite("MeetingListPaneLayout")
+struct MeetingListPaneLayoutTests {
+    @Test("clamp keeps the list width within its limits")
+    func clampWidth() {
+        #expect(MeetingListPaneLayout.clamp(50) == MeetingListPaneLayout.minWidth)
+        #expect(MeetingListPaneLayout.clamp(5000) == MeetingListPaneLayout.maxWidth)
+        #expect(MeetingListPaneLayout.clamp(320) == 320)
+        let fallback = MeetingListPaneLayout.defaultWidth
+        #expect(MeetingListPaneLayout.clamp(fallback) == fallback)
+    }
+}

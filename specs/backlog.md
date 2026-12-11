@@ -26,3 +26,13 @@ Cross-project items that are not part of an active spec project. Each item says 
 - [ ] **Optional: report the long-meeting findings to FluidAudio** (public issue [#1151](https://github.com/FluidInference/FluidAudio/issues/1151), counts only).
   - Possible findings to share: whole-meeting batch use; their confident-word gate at 0.99 is too lenient for us (0.9 plus a replacement-score floor works); the two-tier replace / show-both idea.
   - It is public, so it needs the user's OK first.
+
+- [ ] **Compound-term guard for vocabulary boosting.**
+  - The production gate cannot distinguish common-word compound brand names from real fixes. One such term produced 4 HIGH-tier big-damage swaps across 4 meetings (-40.0 HIGH score) in the 16-meeting validation.
+  - A rule that demotes all-common-word compounds to LOW was considered but rejected because it also demotes high-value compound terms. Any guard needs testing on new judged data (not the validation set).
+  - Evidence: `specs/projects/parakeet_vocab/validation.md` (Rule 4).
+
+- [ ] **Vocabulary extraction quality.**
+  - The store-derived effective vocabulary includes email addresses (25 unique across 13 meetings in the validation set) and at least one markup-like token from calendar data. These pass the 4-character letter/digit filter but are unlikely to appear in speech, so they waste boost budget and risk false matches.
+  - Consider: a stricter filter (reject tokens with `@`, `.com`, HTML-like patterns) or a separate extraction pass that cleans calendar-sourced terms.
+  - Evidence: `specs/projects/parakeet_vocab/validation.md` (Vocabulary section).

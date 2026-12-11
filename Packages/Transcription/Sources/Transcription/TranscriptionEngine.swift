@@ -4,21 +4,29 @@
 /// protocol. All inputs are transport-friendly (paths/strings) and the output
 /// is the Codable `TranscriptResult`, so it can cross a process boundary as JSON.
 public protocol TranscriptionEngine: Sendable {
-    /// Download models if not already cached.
+    /// Download models if not already cached, repairing a partial download
+    /// left by an interrupted one and letting the SDK fetch upstream model
+    /// updates (see `ModelCache`). Run it before processing: the load path
+    /// only reads models that are already on disk.
     ///
-    /// The `status` callback receives a human-readable message for each download
-    /// stage (e.g. "Downloading speech-to-text model"). The `progress` callback
-    /// receives an overall mapped fraction in [0, 1] during Fluid model downloads
-    /// (Cohere, Parakeet). The fraction is mapped from FluidAudio's per-call
-    /// signals into one monotonic 0→1 value per engine download (not raw byte
-    /// counts). Whisper and Speaker ID downloads do not report numeric progress.
+    /// The `status` callback receives a human-readable message for each
+    /// component that really downloads (e.g. "Downloading speech-to-text
+    /// model"): at once for a missing or partial model, and for a complete one
+    /// only if its update check starts transferring files. An update check
+    /// that finds nothing new reports nothing. The `progress` callback
+    /// receives an overall mapped fraction in [0, 1] during Fluid model
+    /// downloads (Cohere, Parakeet). The fraction is mapped from FluidAudio's
+    /// per-call signals into one monotonic 0→1 value per engine download (not
+    /// raw byte counts). Whisper and Speaker ID downloads do not report
+    /// numeric progress.
     ///
     /// - Parameters:
     ///   - components: Which model components to download. Defaults to all.
     ///   - status: Status callback for download stages.
     ///   - progress: Optional callback receiving overall download fraction in
     ///     [0, 1]. `nil` disables numeric progress reporting.
-    /// - Throws: `TranscriptionError.insufficientDisk` or `.downloadFailed`.
+    /// - Throws: `TranscriptionError.insufficientDisk` or `.downloadFailed`, or
+    ///   `CancellationError` if the calling task is cancelled.
     func ensureModelsDownloaded(
         components: Set<ModelComponent>,
         status: @escaping @Sendable (String) -> Void,

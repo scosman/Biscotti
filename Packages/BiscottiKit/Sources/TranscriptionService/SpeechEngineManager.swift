@@ -283,11 +283,28 @@ public final class SpeechEngineManager {
         }
     }
 
+    /// Whether `state` is in-flight (downloading or preparing).
     private func isInFlight(_ state: EngineDownloadState) -> Bool {
         switch state {
         case .downloading, .preparing: true
         default: false
         }
+    }
+
+    /// Sets a row to `.downloaded` / `.notDownloaded` from `isPresent`,
+    /// unless a download is in flight. Writes only if the row is unchanged
+    /// once `isPresent` returns: a download that started or finished during
+    /// the check keeps its state (otherwise the stale result would clear an
+    /// in-flight mark and let a second download start).
+    private func refreshDownloadState(
+        _ row: ReferenceWritableKeyPath<SpeechEngineManager, EngineDownloadState>,
+        isPresent: @MainActor () async -> Bool
+    ) async {
+        let before = self[keyPath: row]
+        guard !isInFlight(before) else { return }
+        let present = await isPresent()
+        guard self[keyPath: row] == before else { return }
+        self[keyPath: row] = present ? .downloaded : .notDownloaded
     }
 
     // MARK: - Refresh helpers (extracted for body-length)
@@ -326,28 +343,15 @@ public final class SpeechEngineManager {
     }
 
     private func refreshDownloadStates() async {
-        if !isInFlight(whisper) {
-            whisper = await transcriber.modelsPresent([.whisper])
-                ? .downloaded : .notDownloaded
-        }
-        if !isInFlight(speakerID) {
-            speakerID = await transcriber.modelsPresent([.speakerID])
-                ? .downloaded : .notDownloaded
-        }
-        if !isInFlight(apple), case .available = appleAvailability {
-            apple = await appleProvider.assetsInstalled(locale: appleLocale)
-                ? .downloaded : .notDownloaded
+        await refreshDownloadState(\.whisper) { await transcriber.modelsPresent([.whisper]) }
+        await refreshDownloadState(\.speakerID) { await transcriber.modelsPresent([.speakerID]) }
+        if case .available = appleAvailability {
+            await refreshDownloadState(\.apple) { await appleProvider.assetsInstalled(locale: appleLocale) }
         } else if !isInFlight(apple) {
             apple = .notDownloaded
         }
-        if !isInFlight(cohere) {
-            cohere = await transcriber.modelsPresent([.cohere])
-                ? .downloaded : .notDownloaded
-        }
-        if !isInFlight(parakeet) {
-            parakeet = await transcriber.modelsPresent([.parakeet])
-                ? .downloaded : .notDownloaded
-        }
+        await refreshDownloadState(\.cohere) { await transcriber.modelsPresent([.cohere]) }
+        await refreshDownloadState(\.parakeet) { await transcriber.modelsPresent([.parakeet]) }
     }
 
     private func refreshDiskMap() {
@@ -366,6 +370,10 @@ public extension SpeechEngineManager {
     /// Sets `sttEngineChosenInGeneration` to current (this is an explicit user action).
     func download(_ engine: SpeechEngine) async {
         guard canStartDownload(engine) else { return }
+        // Mark in flight before the first `await`, so the guard above and
+        // this mark are one main-actor step: a download started while the
+        // selection is being saved is refused.
+        markInFlight(engine)
         await writeSelectionChosen(engine)
         switch engine {
         case .whisper: await downloadWhisperModels()
@@ -504,9 +512,9 @@ public extension SpeechEngineManager {
         }
     }
 
-    /// Downloads Whisper models. Extracted from `download(_:)` for lint.
+    /// Downloads Whisper models. Extracted from `download(_:)` for lint;
+    /// `download(_:)` has already marked it in flight.
     internal func downloadWhisperModels() async {
-        whisper = .downloading(fraction: nil)
         do {
             try await transcriber.ensureModelsDownloaded([.whisper], status: nil)
             whisper = .downloaded
@@ -518,9 +526,9 @@ public extension SpeechEngineManager {
         await transcriber.shutdown()
     }
 
-    /// Installs Apple assets. Extracted from `download(_:)` for lint.
-    internal func downloadAppleAssets() async {
-        apple = .downloading(fraction: nil)
+    /// Installs Apple assets. Extracted from `download(_:)` for lint;
+    /// `download(_:)` has already marked it in flight.
+    private func downloadAppleAssets() async {
         do {
             try await appleProvider.installAssets(
                 locale: appleLocale
@@ -542,9 +550,9 @@ public extension SpeechEngineManager {
 
     /// Downloads a Fluid engine model (Cohere or Parakeet). Transitions
     /// through `.downloading(fraction:)` → `.preparing` (warm-up) → `.downloaded`.
+    /// `download(_:)` has already marked it in flight via `markInFlight`.
     internal func downloadFluidModel(engine: SpeechEngine) async {
         let component: ModelComponent = engine == .cohere ? .cohere : .parakeet
-        setFluidState(engine, .downloading(fraction: nil))
         do {
             try await transcriber.ensureModelsDownloaded(
                 [component],
@@ -578,6 +586,17 @@ public extension SpeechEngineManager {
 // MARK: - Private helpers (extracted for body-length)
 
 private extension SpeechEngineManager {
+    /// Marks the engine's download state as in-flight before the first
+    /// `await` in `download(_:)`, so a concurrent call is refused.
+    func markInFlight(_ engine: SpeechEngine) {
+        switch engine {
+        case .whisper: whisper = .downloading(fraction: nil)
+        case .apple: apple = .downloading(fraction: nil)
+        case .cohere: cohere = .downloading(fraction: nil)
+        case .parakeet: parakeet = .downloading(fraction: nil)
+        }
+    }
+
     func canStartDownload(_ engine: SpeechEngine) -> Bool {
         guard !isAnyDownloadInFlight else { return false }
         switch engine {

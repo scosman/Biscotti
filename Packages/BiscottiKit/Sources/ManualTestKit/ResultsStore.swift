@@ -3,14 +3,20 @@ import Foundation
 /// Reads and writes the checked-in manual-test results JSON file.
 ///
 /// The file maps step IDs to `TestResult` values. `record` merges new results
-/// over existing entries; `markScriptNotRun` resets a script's steps (the
-/// staleness convention). The CI gate uses `unrun` to find steps that haven't
+/// over existing entries; `markScriptNotRun` resets the given steps (used by
+/// the staleness convention). The CI gate uses `unrun` to find steps that haven't
 /// been marked pass/fail.
 public struct ResultsStore: Sendable {
     public let fileURL: URL
 
     public init(fileURL: URL) {
         self.fileURL = fileURL
+    }
+
+    /// Where playbook session logs go: a `logs` folder beside the results
+    /// file, so they resolve the same way and sit in the repo with it.
+    public var logsDirectory: URL {
+        fileURL.deletingLastPathComponent().appendingPathComponent("logs", isDirectory: true)
     }
 
     // MARK: - Read / write
@@ -45,8 +51,9 @@ public struct ResultsStore: Sendable {
         try save(results)
     }
 
-    /// Resets every step in `allStepIDs` to `.notRun` — used by the CLAUDE.md staleness
-    /// convention when a library's source changes.
+    /// Resets every step in `allStepIDs` to `.notRun`. The CLAUDE.md staleness
+    /// convention resets only the steps a change can affect, so pass just those
+    /// IDs unless the whole script is affected.
     public func markScriptNotRun(scriptID _: String, allStepIDs: [String]) throws {
         var results = try load()
         for stepID in allStepIDs {

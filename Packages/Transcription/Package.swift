@@ -14,7 +14,7 @@ let package = Package(
         .executable(name: "transcribe-cli", targets: ["transcribe-cli"])
     ],
     dependencies: [
-        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.1.0"),
+        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.1.1"),
         // TODO: Re-pin to a tagged FluidInference/FluidAudio release (one that contains 21da845 or later) when one ships.
         .package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "21da845be254c736aa7f02e68e0b5e129f8deb6f", traits: []),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0")

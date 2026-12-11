@@ -102,6 +102,16 @@ public actor Transcriber {
 
     /// Download models if not already cached.
     ///
+    /// The status stream shows `.downloading` only once the engine reports a
+    /// download (its first status message): the update check on complete
+    /// models is silent, and goes straight to `.ready`.
+    ///
+    /// On the hosted backend, calls on one `Transcriber` must not overlap:
+    /// status comes back on one connection-wide channel whose handler each
+    /// call sets and then clears. Callers serialize them
+    /// (`SpeechEngineManager` refuses a new download while one is in flight;
+    /// `TranscriptionService` runs one job at a time).
+    ///
     /// - Parameters:
     ///   - components: Which model components to download. Defaults to all.
     ///   - status: Optional callback receiving a human-readable status message.
@@ -109,19 +119,25 @@ public actor Transcriber {
     ///     Fires during Fluid model downloads (Cohere, Parakeet). `nil`
     ///     disables numeric progress reporting.
     public func ensureModelsDownloaded(
-        _ components: Set<ModelComponent>,
+        _ components: Set<ModelComponent> = .all,
         status: (@Sendable (String) -> Void)? = nil,
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws {
         Self.log.info("client: ensureModelsDownloaded called")
         try checkInterrupted()
         let activeEngine = ensureConnected()
-        emitStatus(.downloading(progress: 0.0))
+        let downloadStarted = FirstReportRelay<String> { [weak self] _ in
+            await self?.emitDownloadingIfNeeded()
+        }
+        let reportStatus: @Sendable (String) -> Void = { message in
+            downloadStarted.report(message)
+            status?(message)
+        }
         // For the hosted backend, status and progress arrive over the reverse
         // XPC channel rather than through the engine call, so route them via
         // the connection. For .inProcess this is a no-op (xpcConnection is nil)
         // and the engine calls the closures directly.
-        xpcConnection?.setStatusHandler(status)
+        xpcConnection?.setStatusHandler(reportStatus)
         xpcConnection?.setProgressHandler(progress)
         defer {
             xpcConnection?.setStatusHandler(nil)
@@ -130,11 +146,21 @@ public actor Transcriber {
         do {
             try await activeEngine.ensureModelsDownloaded(
                 components: components,
-                status: status ?? { _ in },
+                status: reportStatus,
                 progress: progress
             )
+            // The hosted engine's reply does not observe cancellation: a
+            // worker that finishes after the caller cancelled still succeeds.
+            try Task.checkCancellation()
+            await downloadStarted.finish()
             emitStatus(.ready)
+        } catch is CancellationError {
+            await downloadStarted.finish()
+            // Cancelled, not failed: callers tell the two apart.
+            emitStatus(.needsDownload)
+            throw CancellationError()
         } catch {
+            await downloadStarted.finish()
             let mapped = mapToTranscriptionError(error)
             emitStatus(.error(mapped))
             throw mapped
@@ -145,6 +171,10 @@ public actor Transcriber {
     ///
     /// At least one of `mic` and `system` must be non-nil. The engine merges
     /// any non-nil streams internally.
+    ///
+    /// Models must already be on disk: call ``ensureModelsDownloaded(_:status:)``
+    /// first. Loading never downloads; missing models fail with
+    /// `TranscriptionError.modelLoadFailed`.
     ///
     /// - Parameters:
     ///   - mic: URL to the mic audio file, or nil if not recorded.
@@ -181,6 +211,9 @@ public actor Transcriber {
 
     /// Re-transcribe previously recorded audio with a potentially different vocabulary.
     ///
+    /// Like ``processAudio(mic:system:customVocabulary:config:)``, needs the
+    /// models on disk first (``ensureModelsDownloaded(_:status:)``).
+    ///
     /// - Parameters:
     ///   - mic: URL to the mic audio file, or nil if not recorded.
     ///   - system: URL to the system audio file, or nil if not recorded.
@@ -211,9 +244,11 @@ public actor Transcriber {
     ///
     /// Unloads first so the worker releases the models before the files are
     /// removed, and so its in-memory "already downloaded" state is reset.
+    /// Waits for any download in progress (the cache's per-component locks)
+    /// and keeps the lock files (see ``ModelCache/deleteAll()``).
     public func clearCache() async throws {
         await unloadModels()
-        try ModelStorage.clearCache()
+        try await ModelCache.live().deleteAll()
     }
 
     /// Delete specific model components from disk.
@@ -378,6 +413,13 @@ public actor Transcriber {
         for (_, continuation) in statusContinuations {
             continuation.yield(status)
         }
+    }
+
+    /// Shows `.downloading` once per download call (a call reports one
+    /// message per component).
+    private func emitDownloadingIfNeeded() {
+        if case .downloading = currentStatus { return }
+        emitStatus(.downloading(progress: 0.0))
     }
 
     private func removeContinuation(id: UUID) {

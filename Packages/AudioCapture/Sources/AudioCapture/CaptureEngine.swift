@@ -113,14 +113,21 @@ public protocol MicPermissionChecker: Sendable {
 /// Seam for audio process activity observation.
 ///
 /// Real: Core Audio property listeners (`kAudioHardwarePropertyProcessObjectList`
-/// + per-process `kAudioProcessPropertyIsRunning`).
+/// + per-process `kAudioProcessPropertyIsRunning`, and
+/// `kAudioHardwarePropertyServiceRestarted`).
 /// Tests: inject synthetic process lists and push change notifications.
 public protocol ProcessActivitySource: Sendable {
     /// Returns the current snapshot of audio processes.
     func currentProcesses() -> [AudioProcess]
 
-    /// Returns a stream that fires whenever the process list changes or
-    /// any tracked process's running state toggles. The consumer should
-    /// call `currentProcesses()` to get the updated snapshot.
+    /// Registers for change notifications and returns a stream that fires
+    /// whenever the process list changes or any tracked process's running
+    /// state toggles. The consumer should call `currentProcesses()` to get
+    /// the updated snapshot.
+    ///
+    /// Each call is a new registration. The stream ends when its
+    /// notifications are lost (registering failed, or coreaudiod restarted);
+    /// call this again to register anew. Terminating the stream removes its
+    /// registration.
     func processChanges() -> AsyncStream<Void>
 }

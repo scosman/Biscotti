@@ -84,6 +84,39 @@ public final class MeetingListViewModel {
         self.core = core
     }
 
+    /// The list header's count label: "11 meetings" (browse), "3 results"
+    /// (search), or "Searching" while a search is in flight.
+    public var headerText: String {
+        Self.headerText(
+            mode: mode,
+            meetingCount: meetings.count,
+            resultCount: results.count,
+            isSearching: isSearching
+        )
+    }
+
+    /// Pure derivation of `headerText`. Extracted for testability.
+    public nonisolated static func headerText(
+        mode: Mode,
+        meetingCount: Int,
+        resultCount: Int,
+        isSearching: Bool
+    ) -> String {
+        switch mode {
+        case .browse:
+            return meetingCount == 1 ? "1 meeting" : "\(meetingCount) meetings"
+        case .search:
+            if isSearching { return "Searching" }
+            return resultCount == 1 ? "1 result" : "\(resultCount) results"
+        }
+    }
+
+    /// Hides the list pane (the header's collapse button) so the selected
+    /// meeting fills the Meetings screen.
+    public func hideList() {
+        core.setMeetingListVisible(false)
+    }
+
     /// Called when the list selection changes (shift/cmd multi-select).
     /// Uses `selectFromList` to preserve the current search mode.
     public func select(_ ids: Set<UUID>) {

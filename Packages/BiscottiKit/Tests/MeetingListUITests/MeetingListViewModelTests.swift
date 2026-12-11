@@ -256,6 +256,51 @@ struct MeetingListContextMenuDeleteTests {
     }
 }
 
+// MARK: - Header tests
+
+@Suite("MeetingListViewModel -- header")
+struct MeetingListHeaderTests {
+    @Test("browse header counts meetings, singular and plural")
+    func browseHeader() {
+        let one = MeetingListViewModel.headerText(
+            mode: .browse, meetingCount: 1, resultCount: 0, isSearching: false
+        )
+        let many = MeetingListViewModel.headerText(
+            mode: .browse, meetingCount: 11, resultCount: 0, isSearching: false
+        )
+        #expect(one == "1 meeting")
+        #expect(many == "11 meetings")
+    }
+
+    @Test("search header counts results, or says Searching while in flight")
+    func searchHeader() {
+        let searching = MeetingListViewModel.headerText(
+            mode: .search, meetingCount: 11, resultCount: 0, isSearching: true
+        )
+        let one = MeetingListViewModel.headerText(
+            mode: .search, meetingCount: 11, resultCount: 1, isSearching: false
+        )
+        let none = MeetingListViewModel.headerText(
+            mode: .search, meetingCount: 11, resultCount: 0, isSearching: false
+        )
+        #expect(searching == "Searching")
+        #expect(one == "1 result")
+        #expect(none == "0 results")
+    }
+
+    @Test("hideList hides the list pane")
+    @MainActor
+    func hideList() throws {
+        let fix = try makeCoreFixture(testName: "MeetingListHeader")
+        defer { fix.cleanup() }
+
+        fix.core.showMeetings()
+        let viewModel = MeetingListViewModel(core: fix.core)
+        viewModel.hideList()
+        #expect(!fix.core.isMeetingListVisible)
+    }
+}
+
 // MARK: - Mode tests
 
 @Suite("MeetingListViewModel -- mode")

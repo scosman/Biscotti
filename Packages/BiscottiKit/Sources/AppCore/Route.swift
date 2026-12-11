@@ -8,8 +8,9 @@ public enum Route: Sendable, Equatable {
     /// A recording is in progress; show the recording screen.
     case recording
 
-    /// The two-pane Meetings screen (list + detail). Selection state
-    /// lives in `AppCore.meetingsSelection`, not in the route.
+    /// The Meetings screen (list + detail). Selection state lives in
+    /// `AppCore.meetingsSelection` and list visibility in
+    /// `AppCore.isMeetingListVisible`, not in the route.
     case meetings
 
     /// An un-recorded upcoming calendar event (read-only preview), keyed by composite key.

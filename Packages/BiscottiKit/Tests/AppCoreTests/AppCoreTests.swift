@@ -644,8 +644,8 @@ struct AppCoreDeleteMeetingTests {
         // Summaries refreshed
         #expect(fix.core.summaries.isEmpty)
 
-        // Route stays on meetings (with nil selection = placeholder)
-        #expect(fix.core.route == .meetings)
+        // Opened full-width via select (list hidden): goes Home.
+        #expect(fix.core.route == .home)
         #expect(fix.core.meetingsSelection.isEmpty)
     }
 

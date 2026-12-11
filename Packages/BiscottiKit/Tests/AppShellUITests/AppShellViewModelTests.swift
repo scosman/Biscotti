@@ -811,9 +811,9 @@ struct AppShellPastMeetingsTests {
         #expect(result.map(\.title) == ["M1", "M2", "M3", "M4"])
     }
 
-    @Test("selectMeeting routes to Meetings with that meeting selected")
+    @Test("past-meeting row highlights full-width; See all highlights the list")
     @MainActor
-    func selectMeetingHighlightsRow() async throws {
+    func sidebarHighlightFollowsListVisibility() async throws {
         let fix = try makeCoreFixture(testName: "AppShellPastMeetings")
         defer { fix.cleanup() }
 
@@ -824,21 +824,31 @@ struct AppShellPastMeetingsTests {
         let shellVM = AppShellViewModel(core: fix.core)
         #expect(!shellVM.isSeeAllPastMeetingsSelected)
 
+        // Opening one meeting: full-width, its row highlighted.
         shellVM.selectMeeting(first)
         #expect(shellVM.route == .meetings)
         #expect(shellVM.meetingsSelection == [first])
+        #expect(!shellVM.isMeetingListVisible)
         #expect(shellVM.isMeetingSelected(first))
         #expect(!shellVM.isMeetingSelected(second))
         #expect(!shellVM.isSeeAllPastMeetingsSelected)
 
-        // "See all" with nothing selected highlights the See all row.
-        fix.core.selectFromList([])
-        #expect(shellVM.isSeeAllPastMeetingsSelected)
+        // Expanding the list moves the highlight to See all.
+        shellVM.showMeetingList()
+        #expect(shellVM.isMeetingListVisible)
         #expect(!shellVM.isMeetingSelected(first))
+        #expect(shellVM.isSeeAllPastMeetingsSelected)
+
+        // See all keeps the list visible and the selection.
+        shellVM.selectMeeting(second)
+        shellVM.showMeetings()
+        #expect(shellVM.isMeetingListVisible)
+        #expect(shellVM.meetingsSelection == [second])
+        #expect(shellVM.isSeeAllPastMeetingsSelected)
 
         shellVM.showHome()
         #expect(!shellVM.isSeeAllPastMeetingsSelected)
-        #expect(!shellVM.isMeetingSelected(first))
+        #expect(!shellVM.isMeetingSelected(second))
     }
 }
 

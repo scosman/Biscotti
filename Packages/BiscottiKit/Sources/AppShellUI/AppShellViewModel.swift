@@ -204,18 +204,28 @@ public final class AppShellViewModel {
         )
     }
 
-    /// Whether the given meeting is the sole selection on the Meetings
-    /// screen (drives the sidebar past-meeting row highlight).
+    /// Whether the given meeting is open full-width (list hidden) on the
+    /// Meetings screen (drives the sidebar past-meeting row highlight).
     public func isMeetingSelected(_ id: UUID) -> Bool {
-        core.route == .meetings && core.meetingsSelection == [id]
+        core.route == .meetings
+            && !core.isMeetingListVisible
+            && core.meetingsSelection == [id]
     }
 
-    /// Whether the sidebar "See all" row is highlighted: on the Meetings
-    /// screen, unless a sidebar past-meeting row already carries the
-    /// highlight.
+    /// Whether the sidebar "See all" row is highlighted: the Meetings
+    /// screen with its list showing (browse or search).
     public var isSeeAllPastMeetingsSelected: Bool {
-        guard core.route == .meetings else { return false }
-        return !pastMeetings.contains { isMeetingSelected($0.id) }
+        core.route == .meetings && core.isMeetingListVisible
+    }
+
+    /// Whether the Meetings screen shows its list pane.
+    public var isMeetingListVisible: Bool {
+        core.isMeetingListVisible
+    }
+
+    /// Shows the Meetings list pane again (the detail's expand button).
+    public func showMeetingList() {
+        core.setMeetingListVisible(true)
     }
 
     /// Second-line text for a sidebar past-meeting row (e.g. "Jun 9, 2026").

@@ -183,6 +183,12 @@ public final class AppCore {
     /// placeholder with delete affordance.
     public private(set) var meetingsSelection: Set<UUID> = []
 
+    /// Whether the Meetings screen shows its list pane beside the detail.
+    /// Opening one meeting (`select(_:)`) hides it so the meeting fills the
+    /// pane; browsing (`showMeetings()`) and searching show it. The user can
+    /// also toggle it with `setMeetingListVisible(_:)`.
+    public private(set) var isMeetingListVisible = true
+
     /// The search query. Empty = browse mode, non-empty = search mode.
     public private(set) var meetingsQuery: String = ""
 
@@ -708,13 +714,21 @@ public final class AppCore {
 
     /// Opens a specific meeting from OUTSIDE the list (menu bar, Home recent,
     /// stopRecording, "open this meeting"). Clears any active search, sets
-    /// a single-element selection, and routes to the Meetings screen.
+    /// a single-element selection, and routes to the Meetings screen with
+    /// the list hidden so the meeting fills the pane.
     public func select(_ meetingID: UUID) {
         cancelMeetingsSearch()
         meetingsQuery = ""
         meetingsResults = []
         meetingsSelection = [meetingID]
+        isMeetingListVisible = false
         route = .meetings
+    }
+
+    /// Shows or hides the Meetings screen's list pane (the list header's
+    /// collapse button and the detail's expand button).
+    public func setMeetingListVisible(_ visible: Bool) {
+        isMeetingListVisible = visible
     }
 
     /// Set selection from WITHIN the list (`List(selection:)` setter).
@@ -725,11 +739,12 @@ public final class AppCore {
     }
 
     /// "See all" (sidebar Past Meetings section and Home): browse mode,
-    /// KEEP selection (D4).
+    /// KEEP selection (D4), list visible.
     public func showMeetings() {
         cancelMeetingsSearch()
         meetingsQuery = ""
         meetingsResults = []
+        isMeetingListVisible = true
         route = .meetings
     }
 
@@ -1259,6 +1274,7 @@ extension AppCore {
             return
         }
         route = .meetings
+        isMeetingListVisible = true
         isSearchingMeetings = true
         meetingsResults = []
         let sched = scheduler
@@ -1977,13 +1993,22 @@ extension AppCore {
     ///
     /// After deletion, reloads summaries, computes the nearest neighbor
     /// in the active order (browse or search), and selects it so the
-    /// user sees the next meeting instead of a dead detail pane.
+    /// user sees the next meeting instead of a dead detail pane. When the
+    /// list is hidden (a single meeting was open full-width) there is no
+    /// list context for a neighbor, so it clears the selection and goes Home.
     public func deleteMeeting(meetingID: UUID) async {
         // Recording guard is in deleteSingleMeetingInternal; if it
         // refuses (returns false), return early so route/selection
         // stay unchanged (e.g. route stays .recording).
         let deleted = await deleteSingleMeetingInternal(meetingID: meetingID)
         guard deleted else { return }
+
+        guard isMeetingListVisible else {
+            await reloadSummaries()
+            meetingsSelection = []
+            route = .home
+            return
+        }
 
         // 4. Compute neighbor before refresh.
         let activeOrder: [UUID] = meetingsQuery.isEmpty

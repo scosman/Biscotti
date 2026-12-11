@@ -137,8 +137,12 @@ public struct AppShellView: View {
     /// Programmatic focus (⌘F / `focusSearch()`) drives the native field through
     /// `.searchFocused`, which is available on macOS 15+.
     private var mainWindow: some View {
-        NavigationSplitView {
+        // The app sidebar is always shown: a constant `.all` visibility plus
+        // removing the toolbar's sidebar toggle. The Meetings screen has its
+        // own list-pane toggle instead.
+        NavigationSplitView(columnVisibility: .constant(.all)) {
             sidebar
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             detailContent
         }
@@ -532,10 +536,15 @@ private struct MeetingsSplitView: View {
 
     var body: some View {
         HSplitView {
-            MeetingListView(
-                viewModel: viewModel.meetingListViewModel
-            )
-            .frame(minWidth: 126, idealWidth: 154, maxWidth: 420)
+            // The list is an optional first child; the detail keeps its
+            // position so hiding/showing the list doesn't rebuild the
+            // meeting view (which would reload it and reset playback).
+            if viewModel.isMeetingListVisible {
+                MeetingListView(
+                    viewModel: viewModel.meetingListViewModel
+                )
+                .frame(minWidth: 126, idealWidth: 154, maxWidth: 420)
+            }
 
             // Stable outer container so HSplitView always sees the
             // same structural child — prevents the divider from
@@ -544,6 +553,19 @@ private struct MeetingsSplitView: View {
             detailPane
                 .frame(minWidth: 360, maxWidth: .infinity)
                 .background(Tokens.contentBackground)
+                .overlay(alignment: .topLeading) { expandListButton }
+        }
+    }
+
+    /// Shown in the detail's top-leading corner while the list is hidden.
+    @ViewBuilder
+    private var expandListButton: some View {
+        if !viewModel.isMeetingListVisible {
+            ListPaneToggleButton(isListVisible: false) {
+                viewModel.showMeetingList()
+            }
+            .padding(.leading, Tokens.spacingXS)
+            .frame(height: ListPaneToggleButton.barHeight)
         }
     }
 

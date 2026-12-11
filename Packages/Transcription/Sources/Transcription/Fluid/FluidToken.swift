@@ -75,6 +75,14 @@ public struct FluidTranscript: Sendable, Codable {
     @_spi(STTLab)
     public var boostDecisions: [FluidVocabularyBooster.Decision] = []
 
+    /// Number of rescore windows used by vocabulary boosting (STTLab diagnostics).
+    @_spi(STTLab)
+    public var boostWindows: Int = 0
+
+    /// Wall-clock seconds spent in vocabulary rescoring (STTLab diagnostics).
+    @_spi(STTLab)
+    public var boostRescoreSeconds: Double = 0
+
     public init(
         tokens: [FluidToken],
         words: [FluidWord],
@@ -83,7 +91,9 @@ public struct FluidTranscript: Sendable, Codable {
         loadSeconds: Double,
         decodeSeconds: Double,
         vocabularyApplied: Bool? = nil,
-        boostDecisions: [FluidVocabularyBooster.Decision] = []
+        boostDecisions: [FluidVocabularyBooster.Decision] = [],
+        boostWindows: Int = 0,
+        boostRescoreSeconds: Double = 0
     ) {
         self.tokens = tokens
         self.words = words
@@ -93,5 +103,7 @@ public struct FluidTranscript: Sendable, Codable {
         self.decodeSeconds = decodeSeconds
         self.vocabularyApplied = vocabularyApplied
         self.boostDecisions = boostDecisions
+        self.boostWindows = boostWindows
+        self.boostRescoreSeconds = boostRescoreSeconds
     }
 }

@@ -202,6 +202,8 @@ public enum FluidSTT {
         // Vocabulary boosting: Parakeet only, English only, non-empty vocabulary.
         var vocabularyApplied: Bool?
         var boostDecisions: [FluidVocabularyBooster.Decision] = []
+        var boostWindows = 0
+        var boostRescoreSeconds = 0.0
         if model.supportsVocabularyBoosting {
             let terms = FluidVocabularyBooster.filterTerms(vocabulary)
             if terms.isEmpty || langCode != "en" {
@@ -217,6 +219,8 @@ public enum FluidSTT {
                 words = out.words
                 vocabularyApplied = out.applied
                 boostDecisions = out.decisions
+                boostWindows = out.windows
+                boostRescoreSeconds = out.rescoreSeconds
             } else {
                 // CTC unavailable: log, continue without vocabulary.
                 log.warning("CTC boosting model unavailable, continuing without vocabulary")
@@ -233,7 +237,9 @@ public enum FluidSTT {
             loadSeconds: loadSeconds,
             decodeSeconds: decodeSeconds,
             vocabularyApplied: vocabularyApplied,
-            boostDecisions: boostDecisions
+            boostDecisions: boostDecisions,
+            boostWindows: boostWindows,
+            boostRescoreSeconds: boostRescoreSeconds
         )
     }
 

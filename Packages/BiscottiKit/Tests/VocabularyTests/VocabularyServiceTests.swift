@@ -88,6 +88,42 @@ struct VocabularyServiceTests {
         #expect(vocab == ["Biscotti"])
     }
 
+    @Test("forceCalendarEnabled includes calendar terms even when calendar toggle is off")
+    func forceCalendarEnabled() async throws {
+        let store = try makeStore()
+
+        // Calendar toggle OFF, custom vocab ON.
+        try await store.updateSettings { settings in
+            settings.customVocabulary = ["Biscotti"]
+            settings.customVocabularyEnabled = true
+            settings.calendarVocabularyEnabled = false
+        }
+
+        let meetingID = try await store.createMeeting(title: "Standup")
+        let alice = try await store.findOrCreatePerson(name: "Alice Smith", email: "alice@acme.com")
+        try await store.setParticipants([alice], organizer: alice, for: meetingID)
+
+        let snapshot = CalendarSnapshot(
+            compositeKey: "test|key",
+            title: "Project Parakeet Standup"
+        )
+        try await store.setSnapshot(snapshot, for: meetingID)
+
+        let service = VocabularyService(store: store)
+
+        // With forceCalendarEnabled: true, calendar terms appear despite toggle off.
+        let vocab = await service.assembledVocabulary(
+            meetingID: meetingID, forceCalendarEnabled: true
+        )
+        #expect(vocab.contains("Biscotti"))
+        #expect(vocab.contains("Alice"))
+        #expect(vocab.contains("Acme"))
+
+        // effectiveVocabulary should still respect the toggle (only user terms).
+        let effective = await service.effectiveVocabulary(meetingID: meetingID)
+        #expect(effective == ["Biscotti"])
+    }
+
     @Test("Meeting without calendar snapshot returns user terms only")
     func noCalendarSnapshot() async throws {
         let store = try makeStore()

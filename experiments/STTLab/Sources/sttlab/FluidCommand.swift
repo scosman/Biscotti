@@ -1,6 +1,7 @@
 import ArgumentParser
 import Foundation
-import STTLabHome
+@_spi(STTLab) import STTLabHome
+@_spi(STTLab) import Transcription
 
 struct FluidCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
@@ -8,6 +9,7 @@ struct FluidCommand: AsyncParsableCommand {
         abstract: "Run Fluid transcription models",
         subcommands: [
             FluidRunCommand.self,
+            FluidBoostCommand.self,
             FluidLoadCommand.self,
             NemotronProbeCommand.self
         ],
@@ -73,6 +75,50 @@ struct FluidRunCommand: AsyncParsableCommand {
         if failed > 0 {
             throw ExitCode(1)
         }
+    }
+}
+
+// MARK: - fluid boost
+
+struct FluidBoostCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "boost",
+        abstract: "Re-run vocabulary boosting offline on saved Parakeet tokens"
+    )
+
+    @OptionGroup var workspaceOpt: WorkspaceOption
+
+    @Option(name: .long, help: "Saved run tag to read tokens from (e.g. parakeet-ultra-v2)")
+    var from: String
+
+    @Option(name: .long, help: "Suffix for the output run tag")
+    var tagSuffix: String
+
+    @Option(name: .long, help: "Per-meeting vocabulary JSON (meeting id -> [term])")
+    var vocabJson: String
+
+    @Option(name: .long, help: "Gate: production (default) or off (every candidate HIGH)")
+    var gate: String = "production"
+
+    @Option(name: .long, help: "Process only these meeting IDs")
+    var meeting: [String] = []
+
+    func run() async throws {
+        let gateValue: FluidVocabularyBooster.Gate = switch gate.lowercased() {
+        case "off": .off
+        case "production": .production
+        default:
+            throw ValidationError("--gate must be 'production' or 'off'")
+        }
+        try await FluidBoostRunner.run(
+            workspace: workspaceOpt.workspaceURL,
+            fromTag: from,
+            suffix: tagSuffix,
+            vocabulary: try loadVocabulary(vocabJson),
+            gate: gateValue,
+            meetingFilter: meeting,
+            log: workspaceOpt.openLog(command: "fluid-boost")
+        )
     }
 }
 

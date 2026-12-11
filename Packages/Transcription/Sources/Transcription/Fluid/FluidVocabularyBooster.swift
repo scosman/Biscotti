@@ -337,7 +337,8 @@ extension FluidVocabularyBooster {
     /// transcription job). Once the session is created, `applied = true` even
     /// with zero replacements (spec §3.2). Architecture §2 step 1: create the
     /// session once, then loop windows with `rescore`.
-    static func boost(
+    @_spi(STTLab)
+    public static func boost(
         words: [FluidWord],
         samples: [Float],
         terms: [String],

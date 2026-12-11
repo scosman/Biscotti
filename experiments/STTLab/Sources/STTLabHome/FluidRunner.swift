@@ -120,6 +120,18 @@ public enum FluidRunner {
                     vocabularyApplied: transcript.vocabularyApplied
                 )
 
+                // Write boost diagnostics when boosting ran.
+                if transcript.vocabularyApplied == true {
+                    let diag = Self.buildDiagnostics(
+                        from: transcript.boostDecisions,
+                        rawVocabulary: meetingVocab,
+                        windows: transcript.boostWindows,
+                        rescoreSeconds: transcript.boostRescoreSeconds
+                    )
+                    let diagURL = outputDir.appendingPathComponent("\(mid).boost.json")
+                    try JSONFiles.write(diag, to: diagURL)
+                }
+
                 let output = FluidRunOutput(
                     meetingID: mid,
                     status: .completed,
@@ -164,6 +176,44 @@ public enum FluidRunner {
 
         log.log("Fluid: \(completed) completed, \(failed) failed, \(skipped) skipped")
         return (completed, failed, skipped)
+    }
+
+    // MARK: - Diagnostics
+
+    /// Build count-only boost diagnostics from production decisions.
+    ///
+    /// - Parameter rawVocabulary: The original per-meeting vocabulary (pre-filter).
+    ///   `termIndex` is resolved against this list so `extract.py` can look up
+    ///   the term by the same index used in `--vocab-json`.
+    static func buildDiagnostics(
+        from decisions: [FluidVocabularyBooster.Decision],
+        rawVocabulary: [String],
+        windows: Int = 0,
+        rescoreSeconds: Double = 0
+    ) -> BoostDiagnostics {
+        let events = decisions.map { decision in
+            let termIndex = rawVocabulary.firstIndex {
+                $0.caseInsensitiveCompare(decision.candidate.term) == .orderedSame
+            }
+            return BoostEvent(
+                wordStart: decision.candidate.wordRange.lowerBound,
+                wordEnd: decision.candidate.wordRange.upperBound,
+                tier: decision.tier.rawValue,
+                replacementScore: decision.candidate.fit,
+                originalScore: decision.candidate.originalScore,
+                minProbability: decision.minProbability,
+                originalFrequency: decision.originalFrequency,
+                termIndex: termIndex
+            )
+        }
+        return BoostDiagnostics(
+            windows: windows,
+            decisions: decisions.count,
+            highCount: decisions.count(where: { $0.tier == .high }),
+            lowCount: decisions.count(where: { $0.tier == .low }),
+            rescoreSeconds: rescoreSeconds,
+            events: events
+        )
     }
 
     // MARK: - Run tag

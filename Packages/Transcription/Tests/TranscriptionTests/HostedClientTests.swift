@@ -545,7 +545,7 @@ struct XPCEngineAdapterRoundTripTests {
 
         do {
             try await adapter.ensureModelsDownloaded(
-                components: .all, status: { _ in }, progress: nil
+                components: [.whisper, .speakerID], status: { _ in }, progress: nil
             )
             Issue.record("Expected downloadFailed")
         } catch {

@@ -42,7 +42,7 @@ struct AIModelTestSuite {
         ))
 
         let transcriber = Transcriber(backend: .inProcess)
-        try await transcriber.ensureModelsDownloaded()
+        try await transcriber.ensureModelsDownloaded(.required(for: .whisper))
         let result = try await transcriber.processAudio(
             mic: mic, system: sys
         )
@@ -137,7 +137,7 @@ struct AIModelTestSuite {
         ))
 
         let transcriber = Transcriber(backend: .inProcess)
-        try await transcriber.ensureModelsDownloaded()
+        try await transcriber.ensureModelsDownloaded(.required(for: .whisper))
         let result = try await transcriber.processAudio(
             mic: clip, system: clip, customVocabulary: GroundTruth.vocabTerms
         )

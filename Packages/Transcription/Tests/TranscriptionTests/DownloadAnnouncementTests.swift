@@ -137,12 +137,12 @@ struct EngineDownloadStatusTests {
     func completeUpdateCheckIsSilent() async throws {
         let fixture = try ModelCacheFixture()
         defer { fixture.cleanUp() }
-        try await fixture.makeEngine().ensureModelsDownloaded(components: .all, status: { _ in }, progress: nil)
+        try await fixture.makeEngine().ensureModelsDownloaded(components: [.whisper, .speakerID], status: { _ in }, progress: nil)
         let engine = fixture.makeEngine()
         await fixture.downloader.enqueue(.writeThenBlock([]))
         let collector = StatusCollector()
 
-        let call = startDownload(engine, .all, into: collector)
+        let call = startDownload(engine, [.whisper, .speakerID], into: collector)
         #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
         #expect(await engine.status() == .needsDownload)
         await fixture.downloader.releaseBlockedDownload()
@@ -196,7 +196,7 @@ struct EngineDownloadStatusTests {
         defer { fixture.cleanUp() }
         let collector = StatusCollector()
 
-        try await fixture.makeEngine().ensureModelsDownloaded(components: .all, status: { collector.append($0) }, progress: nil)
+        try await fixture.makeEngine().ensureModelsDownloaded(components: [.whisper, .speakerID], status: { collector.append($0) }, progress: nil)
 
         #expect(collector.values == ["Downloading speech-to-text model", "Downloading speaker ID model"])
     }
@@ -208,7 +208,7 @@ struct EngineDownloadStatusTests {
         try await fixture.makeEngine().ensureModelsDownloaded(components: [.whisper], status: { _ in }, progress: nil)
         let collector = StatusCollector()
 
-        try await fixture.makeEngine().ensureModelsDownloaded(components: .all, status: { collector.append($0) }, progress: nil)
+        try await fixture.makeEngine().ensureModelsDownloaded(components: [.whisper, .speakerID], status: { collector.append($0) }, progress: nil)
 
         #expect(collector.values == ["Downloading speaker ID model"])
     }

@@ -34,11 +34,6 @@ public enum ModelComponent: String, Codable, Sendable, CaseIterable {
 }
 
 public extension Set<ModelComponent> {
-    /// Every model component.
-    static var all: Self {
-        Set(ModelComponent.allCases)
-    }
-
     /// Components a job on `engine` needs on disk. Speaker ID is always required.
     static func required(for engine: SpeechEngine) -> Self {
         switch engine {

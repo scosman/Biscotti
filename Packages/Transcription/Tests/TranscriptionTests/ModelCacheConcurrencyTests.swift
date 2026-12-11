@@ -89,7 +89,7 @@ struct EngineModelWorkTests {
         try await speakerCall.value
 
         #expect(await fixture.downloader.downloadedSources.map(\.component) == [.whisper, .speakerID])
-        #expect(await engine.modelsPresent(components: .all))
+        #expect(await engine.modelsPresent(components: [.whisper, .speakerID]))
     }
 
     @Test("a cancelled call throws CancellationError and does not fail the call queued behind it")

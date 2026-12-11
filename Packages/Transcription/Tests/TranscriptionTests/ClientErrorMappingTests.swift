@@ -162,7 +162,7 @@ struct InProcessClientTests {
         let stream = await transcriber.statusStream()
 
         await #expect(throws: CancellationError.self) {
-            try await transcriber.ensureModelsDownloaded()
+            try await transcriber.ensureModelsDownloaded(.required(for: .whisper))
         }
 
         var statuses: [ModelStatus] = []
@@ -182,7 +182,7 @@ struct InProcessClientTests {
 
         let download = Task {
             _ = withUnsafeCurrentTask { $0?.cancel() }
-            try await transcriber.ensureModelsDownloaded()
+            try await transcriber.ensureModelsDownloaded(.required(for: .whisper))
         }
 
         await #expect(throws: CancellationError.self) { try await download.value }
@@ -201,7 +201,7 @@ struct InProcessClientTests {
         let transcriber = Transcriber(backend: .inProcess, engine: stubEngine)
         let stream = await transcriber.statusStream()
 
-        try await transcriber.ensureModelsDownloaded()
+        try await transcriber.ensureModelsDownloaded(.required(for: .whisper))
         await transcriber.unloadModels()
 
         var statuses: [ModelStatus] = []
@@ -219,7 +219,7 @@ struct InProcessClientTests {
         let transcriber = Transcriber(backend: .inProcess, engine: stubEngine)
         let stream = await transcriber.statusStream()
 
-        try await transcriber.ensureModelsDownloaded()
+        try await transcriber.ensureModelsDownloaded(.required(for: .whisper))
         await transcriber.unloadModels()
 
         var statuses: [ModelStatus] = []

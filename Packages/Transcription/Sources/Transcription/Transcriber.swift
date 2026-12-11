@@ -119,7 +119,7 @@ public actor Transcriber {
     ///     Fires during Fluid model downloads (Cohere, Parakeet). `nil`
     ///     disables numeric progress reporting.
     public func ensureModelsDownloaded(
-        _ components: Set<ModelComponent> = .all,
+        _ components: Set<ModelComponent>,
         status: (@Sendable (String) -> Void)? = nil,
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws {

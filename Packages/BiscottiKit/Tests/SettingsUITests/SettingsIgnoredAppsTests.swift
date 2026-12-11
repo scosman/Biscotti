@@ -117,6 +117,42 @@ struct SettingsIgnoredAppsTests {
         #expect(settings.ignoredMeetingApps == ["com.apple.Safari"])
     }
 
+    @Test("add keeps stored apps the view model has not loaded")
+    func addKeepsUnloadedStoredApps() async throws {
+        let fix = try makeCoreFixture()
+        defer { fix.cleanup() }
+        try await fix.store.updateSettings { $0.ignoredMeetingApps = ["us.zoom.xos"] }
+        let viewModel = SettingsViewModel(core: fix.core)
+        #expect(viewModel.ignoredMeetingApps.isEmpty)
+
+        await viewModel.addIgnoredApp("com.apple.Safari")
+
+        #expect(viewModel.ignoredMeetingApps == ["us.zoom.xos", "com.apple.Safari"])
+        let settings = try await fix.store.settings()
+        #expect(settings.ignoredMeetingApps == ["us.zoom.xos", "com.apple.Safari"])
+    }
+
+    @Test("overlapping edits keep the list and the store in sync")
+    func overlappingEditsStayInSync() async throws {
+        let fix = try makeCoreFixture()
+        defer { fix.cleanup() }
+        let viewModel = SettingsViewModel(core: fix.core)
+        await viewModel.addIgnoredApp("us.zoom.xos")
+
+        let edits = [
+            Task { await viewModel.addIgnoredApp("com.apple.Safari") },
+            Task { await viewModel.removeIgnoredApp("us.zoom.xos") },
+            Task { await viewModel.addIgnoredApp("com.google.Chrome") }
+        ]
+        for edit in edits {
+            await edit.value
+        }
+
+        #expect(Set(viewModel.ignoredMeetingApps) == ["com.apple.Safari", "com.google.Chrome"])
+        let settings = try await fix.store.settings()
+        #expect(settings.ignoredMeetingApps == viewModel.ignoredMeetingApps)
+    }
+
     // MARK: - Addable audio apps
 
     @Test("addable apps are the apps using audio, minus ignored ones")

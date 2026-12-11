@@ -100,6 +100,10 @@ public final class SettingsViewModel {
     /// sheet is open.
     public internal(set) var addableAudioApps: [String] = []
 
+    /// The most recently queued ignored-apps edit. Each edit awaits the one
+    /// before it, so edits apply (and roll back) one at a time, in order.
+    @ObservationIgnored var ignoredAppsEdit: Task<Void, Never>?
+
     /// Which calendar events trigger pre-meeting notifications.
     public private(set) var calendarNotificationMode: CalendarNotificationMode = .allMeetings
 

@@ -660,7 +660,16 @@ public extension DataStore {
     }
 
     /// Reads the settings, applies a mutation, and persists the result.
-    func updateSettings(_ mutate: @Sendable (inout AppSettingsData) -> Void) throws { // swiftlint:disable:this function_body_length
+    ///
+    /// Returns the settings as saved, so a caller that edits a field
+    /// relative to its stored value (e.g. appending to a list) can adopt
+    /// the result. If the save fails, the pending changes are discarded
+    /// before the error propagates, so a later successful save cannot
+    /// persist them.
+    @discardableResult
+    func updateSettings( // swiftlint:disable:this function_body_length
+        _ mutate: @Sendable (inout AppSettingsData) -> Void
+    ) throws -> AppSettingsData {
         let descriptor = FetchDescriptor<AppSettings>()
         let model: AppSettings
         if let existing = try context.fetch(descriptor).first {
@@ -713,7 +722,13 @@ public extension DataStore {
         model.mcpServerEnabled = dto.mcpServerEnabled
         model.sttEngineSelection = dto.sttEngineSelection
         model.appleSpeechLocale = dto.appleSpeechLocale
-        try save()
+        do {
+            try save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+        return dto
     }
 
     // MARK: - Calendar context

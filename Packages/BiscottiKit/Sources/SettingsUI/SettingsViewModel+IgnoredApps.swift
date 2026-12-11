@@ -25,7 +25,11 @@ public extension SettingsViewModel {
     func addIgnoredApp(_ bundleID: String) async {
         guard !ignoredMeetingApps.contains(bundleID) else { return }
         addableAudioApps.removeAll { $0 == bundleID }
-        await saveIgnoredApps(ignoredMeetingApps + [bundleID])
+        await editIgnoredApps { apps in
+            if !apps.contains(bundleID) {
+                apps.append(bundleID)
+            }
+        }
     }
 
     /// Removes an app from the ignore list. No-op if it is not ignored.
@@ -33,7 +37,9 @@ public extension SettingsViewModel {
     /// reappears under "Add App to Ignore List" right away.
     func removeIgnoredApp(_ bundleID: String) async {
         guard ignoredMeetingApps.contains(bundleID) else { return }
-        await saveIgnoredApps(ignoredMeetingApps.filter { $0 != bundleID })
+        await editIgnoredApps { apps in
+            apps.removeAll { $0 == bundleID }
+        }
         await refreshAddableAudioApps()
     }
 
@@ -52,7 +58,7 @@ public extension SettingsViewModel {
     /// is cancelled. The sheet runs this from `.task`, so polling stops
     /// when the sheet is dismissed.
     func pollAddableAudioApps(
-        every interval: Duration = addableAudioAppsPollInterval
+        every interval: Duration = SettingsViewModel.addableAudioAppsPollInterval
     ) async {
         while !Task.isCancelled {
             await refreshAddableAudioApps()
@@ -60,15 +66,35 @@ public extension SettingsViewModel {
         }
     }
 
-    /// Persists the list with an optimistic update (reverted on failure) and
-    /// posts `.ignoredMeetingAppsDidChange` so AppCore applies it live.
-    private func saveIgnoredApps(_ updated: [String]) async {
+    /// Queues `edit` behind any edit still in flight and waits for it.
+    /// The sheet starts a task per button press, so without the queue a
+    /// failed edit's rollback could overwrite a later edit's result.
+    private func editIgnoredApps(
+        _ edit: @escaping @Sendable (inout [String]) -> Void
+    ) async {
+        let previousEdit = ignoredAppsEdit
+        let thisEdit = Task {
+            await previousEdit?.value
+            await applyIgnoredAppsEdit(edit)
+        }
+        ignoredAppsEdit = thisEdit
+        await thisEdit.value
+    }
+
+    /// Applies `edit` optimistically, then to the stored list, adopting the
+    /// stored result (so a list that failed to load is never overwritten)
+    /// and posting `.ignoredMeetingAppsDidChange` so AppCore applies it
+    /// live. Reverts the optimistic update if the save fails.
+    private func applyIgnoredAppsEdit(
+        _ edit: @Sendable (inout [String]) -> Void
+    ) async {
         let previous = ignoredMeetingApps
-        ignoredMeetingApps = updated
+        edit(&ignoredMeetingApps)
         do {
-            try await appCore.store.updateSettings { settings in
-                settings.ignoredMeetingApps = updated
+            let saved = try await appCore.store.updateSettings { settings in
+                edit(&settings.ignoredMeetingApps)
             }
+            ignoredMeetingApps = saved.ignoredMeetingApps
             NotificationCenter.default.post(
                 name: .ignoredMeetingAppsDidChange,
                 object: nil

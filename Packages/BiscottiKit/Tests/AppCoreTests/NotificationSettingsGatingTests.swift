@@ -154,6 +154,7 @@ struct DetectionNotificationGatingTests {
 
 @Suite("AppCore -- ignored apps gating")
 struct IgnoredAppsGatingTests {
+    @MainActor
     private func adHocRequestCount(_ fix: CoreFixture) -> Int {
         fix.fakeNotificationCenter.addedRequests.count(where: {
             $0.content.categoryIdentifier == "biscotti.ad-hoc-detected"

@@ -89,6 +89,20 @@ struct SettingsTests {
         #expect(afterOtherUpdate.ignoredMeetingApps == ["us.zoom.xos", "com.apple.Safari"])
     }
 
+    @Test("updateSettings returns the settings as saved")
+    func updateSettingsReturnsSaved() async throws {
+        let store = try makeStore()
+        try await store.updateSettings { $0.ignoredMeetingApps = ["us.zoom.xos"] }
+
+        let saved = try await store.updateSettings {
+            $0.ignoredMeetingApps.append("com.apple.Safari")
+        }
+
+        #expect(saved.ignoredMeetingApps == ["us.zoom.xos", "com.apple.Safari"])
+        let reread = try await store.settings()
+        #expect(reread == saved)
+    }
+
     @Test("selectedModelID round-trips through updateSettings")
     func selectedModelIDRoundTrip() async throws {
         let store = try makeStore()

@@ -725,8 +725,7 @@ public final class AppCore {
         route = .meetings
     }
 
-    /// Shows or hides the Meetings screen's list pane (the list header's
-    /// collapse button and the detail's expand button).
+    /// Shows or hides the Meetings screen's list pane (the toolbar list toggle).
     public func setMeetingListVisible(_ visible: Bool) {
         isMeetingListVisible = visible
     }

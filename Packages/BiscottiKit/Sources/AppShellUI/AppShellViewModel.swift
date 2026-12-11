@@ -206,7 +206,7 @@ public final class AppShellViewModel {
 
     /// Whether the given meeting is open full-width (list hidden) on the
     /// Meetings screen (drives the sidebar past-meeting row highlight).
-    public func isMeetingSelected(_ id: UUID) -> Bool {
+    public func isPastMeetingRowHighlighted(_ id: UUID) -> Bool {
         core.route == .meetings
             && !core.isMeetingListVisible
             && core.meetingsSelection == [id]
@@ -223,11 +223,6 @@ public final class AppShellViewModel {
         core.isMeetingListVisible
     }
 
-    /// Shows the Meetings list pane.
-    public func showMeetingList() {
-        core.setMeetingListVisible(true)
-    }
-
     /// Toggles the Meetings list pane (the toolbar button next to Home).
     public func toggleMeetingList() {
         core.setMeetingListVisible(!core.isMeetingListVisible)
@@ -238,7 +233,8 @@ public final class AppShellViewModel {
         core.route == .meetings
     }
 
-    /// Total number of past meetings (the sidebar "See all" count).
+    /// Total number of meetings, including one being recorded (the sidebar
+    /// "See all" count).
     public var pastMeetingsCount: Int {
         core.summaries.count
     }

@@ -829,14 +829,14 @@ struct AppShellPastMeetingsTests {
         #expect(shellVM.route == .meetings)
         #expect(shellVM.meetingsSelection == [first])
         #expect(!shellVM.isMeetingListVisible)
-        #expect(shellVM.isMeetingSelected(first))
-        #expect(!shellVM.isMeetingSelected(second))
+        #expect(shellVM.isPastMeetingRowHighlighted(first))
+        #expect(!shellVM.isPastMeetingRowHighlighted(second))
         #expect(!shellVM.isSeeAllPastMeetingsSelected)
 
         // Expanding the list moves the highlight to See all.
-        shellVM.showMeetingList()
+        shellVM.toggleMeetingList()
         #expect(shellVM.isMeetingListVisible)
-        #expect(!shellVM.isMeetingSelected(first))
+        #expect(!shellVM.isPastMeetingRowHighlighted(first))
         #expect(shellVM.isSeeAllPastMeetingsSelected)
 
         // See all keeps the list visible and the selection.
@@ -848,7 +848,7 @@ struct AppShellPastMeetingsTests {
 
         shellVM.showHome()
         #expect(!shellVM.isSeeAllPastMeetingsSelected)
-        #expect(!shellVM.isMeetingSelected(second))
+        #expect(!shellVM.isPastMeetingRowHighlighted(second))
     }
 }
 

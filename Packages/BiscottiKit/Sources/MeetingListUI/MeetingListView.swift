@@ -19,12 +19,10 @@ public struct MeetingListView: View {
     }
 
     public var body: some View {
-        // The List is ALWAYS the structural root so the enclosing split
-        // column keeps a stable width. Empty states render as a full-pane
-        // `.overlay` (not a sibling branch): swapping the List out for a bare
-        // ContentUnavailableView can collapse the column to that view's tiny
-        // intrinsic width. The overlay still centers in the full
-        // pane, so vertical centering is preserved.
+        // The List is ALWAYS the structural root. Empty states render as a
+        // full-pane `.overlay` (not a sibling branch) so the pane's layout
+        // doesn't change with content, and the empty state still centers in
+        // the full pane.
         List(
             selection: Binding(
                 get: { viewModel.selectedIDs },

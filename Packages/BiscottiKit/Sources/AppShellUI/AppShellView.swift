@@ -469,7 +469,7 @@ private struct PastMeetingsSidebarSection: View {
                 }
                 .buttonStyle(.plain)
                 .background(
-                    viewModel.isMeetingSelected(meeting.id)
+                    viewModel.isPastMeetingRowHighlighted(meeting.id)
                         ? Tokens.accentWashStrong
                         : Color.clear,
                     in: RoundedRectangle(cornerRadius: 4)
@@ -559,10 +559,17 @@ private struct UpcomingSidebarSection: View {
 private struct MeetingsSplitView: View {
     let viewModel: AppShellViewModel
 
-    /// The list pane's width, set by dragging the divider. Persisted so it
-    /// survives hiding the list and relaunching.
+    /// The list pane's preferred width, set by dragging the divider.
+    /// Persisted (on drag end) so it survives hiding the list and relaunching.
     @AppStorage("meetingListWidth")
-    private var listWidth: Double = MeetingListPaneLayout.defaultWidth
+    private var storedListWidth: Double = MeetingListPaneLayout.defaultWidth
+
+    /// The live preferred width while the divider is being dragged.
+    @State private var dragListWidth: Double?
+
+    /// The list's actual rendered width, which is below the preferred
+    /// width when the window is too narrow. Drags start from this.
+    @State private var renderedListWidth: Double = MeetingListPaneLayout.defaultWidth
 
     var body: some View {
         // A plain HStack with our own divider instead of `HSplitView`:
@@ -573,13 +580,37 @@ private struct MeetingsSplitView: View {
         // the meeting view (which would reload it and reset playback).
         HStack(spacing: 0) {
             if viewModel.isMeetingListVisible {
+                // Layout priority: the list takes its preferred width when
+                // there's room, and otherwise only what's left after the
+                // detail's minimum, shrinking to its own minimum before the
+                // detail gives way.
                 MeetingListView(
                     viewModel: viewModel.meetingListViewModel
                 )
-                .frame(width: MeetingListPaneLayout.clamp(listWidth))
+                .frame(
+                    minWidth: MeetingListPaneLayout.minWidth,
+                    maxWidth: MeetingListPaneLayout.clamp(
+                        dragListWidth ?? storedListWidth
+                    )
+                )
+                .layoutPriority(1)
+                .onGeometryChange(for: Double.self) { proxy in
+                    Double(proxy.size.width)
+                } action: { width in
+                    renderedListWidth = width
+                }
 
-                PaneResizeDivider(width: $listWidth)
-                    .zIndex(1) // drag area overlaps the detail's edge
+                PaneResizeDivider(
+                    renderedWidth: renderedListWidth,
+                    onDrag: { dragListWidth = $0 },
+                    onEnd: {
+                        if let width = dragListWidth {
+                            storedListWidth = width
+                        }
+                        dragListWidth = nil
+                    }
+                )
+                .zIndex(1) // drag area overlaps the detail's edge
             }
 
             detailPane
@@ -634,9 +665,13 @@ enum MeetingListPaneLayout {
 }
 
 /// The draggable divider between the Meetings list and detail: a hairline
-/// with a wider invisible grab area and the column-resize pointer.
+/// with a wider invisible grab area and the column-resize pointer. Reports
+/// the clamped preferred width while dragging and signals the drag's end.
 private struct PaneResizeDivider: View {
-    @Binding var width: Double
+    /// The list's current rendered width (the drag's starting point).
+    let renderedWidth: Double
+    let onDrag: (Double) -> Void
+    let onEnd: () -> Void
 
     /// The list width when the current drag began.
     @State private var dragStartWidth: Double?
@@ -659,14 +694,15 @@ private struct PaneResizeDivider: View {
     private var drag: some Gesture {
         DragGesture(minimumDistance: 1, coordinateSpace: .global)
             .onChanged { value in
-                let start = dragStartWidth ?? MeetingListPaneLayout.clamp(width)
+                let start = dragStartWidth ?? renderedWidth
                 dragStartWidth = start
-                width = MeetingListPaneLayout.clamp(
-                    start + value.translation.width
+                onDrag(
+                    MeetingListPaneLayout.clamp(start + value.translation.width)
                 )
             }
             .onEnded { _ in
                 dragStartWidth = nil
+                onEnd()
             }
     }
 }

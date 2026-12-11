@@ -185,3 +185,36 @@ Rough recall: the gated 110M run makes about 200 wins (big and small). The autom
 - `sttlab fluid boost --from <tag> --tag-suffix <s> --vocab-json <f> [--mode raw|word] [--window 30] [--ctc 110m|06b] [--vocab-cbw x] [--vocab-min-similarity y]`. The output goes to `home/fluid/<tag><s>/`, with `<mid>.boost.json` diagnostics.
 - Run outputs: `~/STTLabData/run1/home/fluid/parakeet-{ultra-v2,v3-v1}+x-*` (private).
 - FluidAudio prints rescorer replacements (transcript words) at debug level to stdout. Filter the output to the `mNN: windows=` lines.
+
+## 9. Why do we have our own word builder?
+
+### 9.1 What FluidAudio gives us
+
+At our pin, FluidAudio has **two** grouping implementations, with the same boundary rule ("a token with a leading `▁`/space, or the first piece after an empty word, starts a new word"):
+
+- Public: the free function `buildWordTimings(from: [TokenTiming]) -> [WordTiming]` (`AsrTypes.swift`). It returns only `word`, `startTime` and `endTime`. It has no confidence and no token range.
+- Internal: `VocabularyRescorer.buildWordTimings`. It also returns the token range and the min confidence. The rescorer's `wordRange` indexes this list.
+
+### 9.2 What `FluidWordBuilder` adds (fluid_engine.md §5)
+
+1. **Word end = end of the last speech piece**, not of trailing punctuation (functional spec §4.2). Parakeet can time a period up to 3.3 s late. Speaker attribution uses word times.
+2. **Probability** = mean of the speech-piece confidences. The app and SpeakerKit `WordTiming` need it. FluidAudio's public `WordTiming` has no confidence.
+3. **No punctuation-only words:** a boundary token that holds only punctuation (`" -"`, `" '"`) is joined to the previous word. FluidAudio makes it a word of its own. Punctuation-only words would reach SpeakerKit and the transcript as separate words.
+4. **Monotonic times** after seam realignment.
+5. It skips `<unk>`.
+
+Items 1, 2 and 4 need the token-to-word membership that the public FluidAudio function does not return. So "just use FluidAudio's builder" means losing those rules, or regrouping the tokens ourselves anyway.
+
+### 9.3 Is it a bug farm?
+
+- It is small (about 140 lines, pure, 19 unit tests), and it shipped one real bug: the bare-boundary case. The tests used invented tokens (`"▁3"`) instead of what Parakeet really emits (`" "`, `"3"`). The bug came from a wrong assumption about the token format, not from the extra rules.
+- The real risk is **two implementations that must agree**. Display only needs our builder to be correct. The boosting splice needed it to match FluidAudio word for word, and nothing tested that. After the digit fix, the two still differ by 11–12 words across the 16 meetings (Ultra in 5 meetings, v3 in 7), because of rule 3. So a splice by raw-token `wordRange` would still be wrong in about half of the meetings.
+- Cohere is not affected (0 differences): `CohereAdapter` gives one token per word.
+
+### 9.4 Recommendation
+
+1. **Keep `FluidWordBuilder`**, because its rules are product requirements. Make it a thin layer over FluidAudio's boundary rule:
+   - Adopt FluidAudio's grouping rule exactly, including the bare-boundary case.
+   - Keep only the documented differences (punctuation merge, speech end, probability, monotonic times).
+2. **Add a conformance test:** a token-stream fixture recorded from real Parakeet output (synthetic text, or a public clip; not private meetings) that covers bare `" "` + digits, `" -"`, `" '"`, decimals and acronyms. Assert that our word boundaries equal `FluidAudio.buildWordTimings` except for the documented punctuation merges. When we bump FluidAudio, this test catches rule changes.
+3. **Never splice by FluidAudio's word index.** Give the rescorer one token per `FluidWord` (the `TokenMode.word` path), so the indices are ours by construction. Alternatively, map through `tokenRange`. Remove the raw-token path when boosting is integrated.

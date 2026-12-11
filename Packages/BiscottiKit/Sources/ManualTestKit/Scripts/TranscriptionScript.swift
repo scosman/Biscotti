@@ -18,7 +18,7 @@ public extension TestScript {
             ),
             .action(
                 id: "tx_model_download",
-                label: "Download transcription model (shows status)",
+                label: "Download Whisper model (shows status)",
                 run: { _ in /* wired by the app target */ }
             ),
             .humanQuestion(
@@ -85,9 +85,10 @@ public extension TestScript {
             ),
             .humanQuestion(
                 id: "tx_fluid_cohere_output_ok",
-                prompt: "Is the Cohere Nano transcript readable with plausible speaker turns "
-                    + "and word timings? Check the segment count, speaker count and a few "
-                    + "segment previews shown above."
+                prompt: "Is the Cohere Nano transcript readable with plausible speaker turns? "
+                    + "Review the full transcript shown above — check that the text makes "
+                    + "sense, speaker labels alternate reasonably, and the segment count "
+                    + "is plausible for the fixture length."
             ),
 
             // MARK: - Parakeet Ultra engine steps
@@ -112,8 +113,9 @@ public extension TestScript {
             .humanQuestion(
                 id: "tx_fluid_parakeet_output_ok",
                 prompt: "Is the Parakeet Ultra transcript readable with plausible speaker "
-                    + "turns and word timings? Check the segment count, speaker count and "
-                    + "a few segment previews shown above."
+                    + "turns? Review the full transcript shown above — check that the "
+                    + "text makes sense, speaker labels alternate reasonably, and the "
+                    + "segment count is plausible for the fixture length."
             ),
 
             // MARK: - Fluid engine re-transcribe

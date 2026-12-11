@@ -647,18 +647,9 @@ enum WiredScripts {
                             config: .apple(locale: "en_US")
                         )
 
-                        status("Method: \(result.transcriptionMethodId)")
-                        status("Language: \(result.language)")
-                        status("Segments: \(result.segments.count)")
-                        let speakers = Set(result.segments.map(\.speakerID))
-                        status("Speakers: \(speakers.count)")
-                        for (idx, seg) in result.segments.prefix(5).enumerated() {
-                            let preview = String(seg.text.prefix(80))
-                            status("  [\(idx)] speaker \(seg.speakerID.map(String.init) ?? "none"): \(preview)")
-                        }
-                        if result.segments.count > 5 {
-                            status("  ... and \(result.segments.count - 5) more segments")
-                        }
+                        reportTranscriptResult(
+                            result, engine: "Apple Speech", status: status
+                        )
                     }
 
                 // MARK: Cohere Nano
@@ -739,26 +730,28 @@ enum WiredScripts {
         return (mic, sys)
     }
 
-    /// Reports a transcript result to the status callback in the standard
-    /// format used by all engine transcription steps.
+    /// Reports a transcript result to the status callback as a single
+    /// multi-line string so the tester can review the full output in the
+    /// following humanQuestion step.
     private static func reportTranscriptResult(
         _ result: TranscriptResult,
         engine: String,
         status: @escaping @Sendable (String) -> Void
     ) {
-        status("\(engine) transcription complete")
-        status("Method: \(result.transcriptionMethodId)")
-        status("Language: \(result.language)")
-        status("Segments: \(result.segments.count)")
-        let speakers = Set(result.segments.map(\.speakerID))
-        status("Speakers: \(speakers.count)")
-        for (idx, seg) in result.segments.prefix(5).enumerated() {
-            let preview = String(seg.text.prefix(80))
-            status("  [\(idx)] speaker \(seg.speakerID.map(String.init) ?? "none"): \(preview)")
+        let segments = result.segments.map { seg in
+            TranscriptReportFormatter.Segment(
+                speakerLabel: seg.speakerLabel,
+                startTime: seg.startTime,
+                endTime: seg.endTime,
+                text: seg.text
+            )
         }
-        if result.segments.count > 5 {
-            status("  ... and \(result.segments.count - 5) more segments")
-        }
+        status(TranscriptReportFormatter.format(
+            engine: engine,
+            method: result.transcriptionMethodId,
+            language: result.language,
+            segments: segments
+        ))
     }
 
     /// Surfaced when the audio fixture files are not found in the app bundle.

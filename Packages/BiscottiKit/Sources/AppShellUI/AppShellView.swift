@@ -1,6 +1,7 @@
 import AppCore
 import AudioImport
 import Calendar
+import DataStore
 import DesignSystem
 import HomeUI
 import ImportUI
@@ -13,7 +14,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The main app window: a `NavigationSplitView` with a sidebar (Home +
-/// Past Meetings + Upcoming + Settings) and a detail pane routed by
+/// Past Meetings section + Upcoming section + Settings) and a detail pane routed by
 /// `AppCore.route`. The stateful Record button lives in the toolbar.
 public struct AppShellView: View {
     @Bindable private var viewModel: AppShellViewModel
@@ -165,16 +166,17 @@ public struct AppShellView: View {
             homeRow
                 .padding(.horizontal, Tokens.spacingSM)
 
-            // Past Meetings row
-            pastMeetingsRow
-                .padding(.horizontal, Tokens.spacingSM)
-
             Divider()
                 .padding(.vertical, Tokens.spacingSM)
 
-            // RECORDING NOW section (above Upcoming while recording)
+            // RECORDING NOW section (above Past Meetings while recording)
             if viewModel.isRecording {
                 RecordingNowSection(viewModel: viewModel)
+            }
+
+            // Past Meetings section
+            if !viewModel.pastMeetings.isEmpty {
+                PastMeetingsSidebarSection(viewModel: viewModel)
             }
 
             // Upcoming section
@@ -236,33 +238,6 @@ public struct AppShellView: View {
         .buttonStyle(.plain)
         .background(
             viewModel.route == .home
-                ? Tokens.accentWashStrong
-                : Color.clear,
-            in: RoundedRectangle(cornerRadius: 4)
-        )
-    }
-
-    private var pastMeetingsRow: some View {
-        Button {
-            viewModel.showMeetings()
-        } label: {
-            HStack(spacing: Tokens.spacingSM) {
-                Image(systemName: "clock")
-                    .foregroundStyle(
-                        viewModel.route == .meetings
-                            ? Color.sage
-                            : Tokens.secondaryText
-                    )
-                Text("Past Meetings")
-                    .font(.body)
-                Spacer()
-            }
-            .padding(.vertical, Tokens.spacingXS)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .background(
-            viewModel.route == .meetings
                 ? Tokens.accentWashStrong
                 : Color.clear,
             in: RoundedRectangle(cornerRadius: 4)
@@ -438,6 +413,74 @@ private struct DetailContentView: View {
             ImportView(viewModel: viewModel.importViewModel)
                 .background(Tokens.contentBackground)
         }
+    }
+}
+
+/// Extracted to keep `AppShellView` under the type-body-length limit.
+/// The past-meetings sidebar section: the most recent meetings, then a
+/// "See all" row that opens the full Meetings screen.
+private struct PastMeetingsSidebarSection: View {
+    let viewModel: AppShellViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("PAST MEETINGS")
+                .kicker()
+                .foregroundStyle(.inkSecondary)
+                .padding(.horizontal, Tokens.spacingMD)
+                .padding(.bottom, Tokens.spacingXS)
+
+            ForEach(viewModel.pastMeetings) { meeting in
+                Button {
+                    viewModel.selectMeeting(meeting.id)
+                } label: {
+                    UpcomingEventRow(
+                        title: meeting.title,
+                        timeText: viewModel.pastMeetingDateText(for: meeting),
+                        twoLine: true
+                    )
+                    .padding(.vertical, Tokens.spacingXS)
+                    .padding(.horizontal, Tokens.spacingSM)
+                }
+                .buttonStyle(.plain)
+                .background(
+                    viewModel.isMeetingSelected(meeting.id)
+                        ? Tokens.accentWashStrong
+                        : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 4)
+                )
+            }
+
+            seeAllRow
+
+            Divider()
+                .padding(.vertical, Tokens.spacingSM)
+        }
+    }
+
+    private var seeAllRow: some View {
+        Button {
+            viewModel.showMeetings()
+        } label: {
+            HStack(spacing: Tokens.spacingXS) {
+                Text("See all")
+                    .font(.body)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                Spacer()
+            }
+            .foregroundStyle(.inkSecondary)
+            .padding(.vertical, Tokens.spacingXS)
+            .padding(.horizontal, Tokens.spacingSM)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(
+            viewModel.isSeeAllPastMeetingsSelected
+                ? Tokens.accentWashStrong
+                : Color.clear,
+            in: RoundedRectangle(cornerRadius: 4)
+        )
     }
 }
 

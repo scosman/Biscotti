@@ -16,7 +16,7 @@ import SettingsUI
 
 /// View model for the app shell (NavigationSplitView wrapper).
 ///
-/// Owns the sidebar state (upcoming, settings), the toolbar recording
+/// Owns the sidebar state (past meetings, upcoming, settings), the toolbar recording
 /// button state, and routes the detail pane based on `AppCore.route`.
 ///
 /// Child view models are created once and cached so they survive SwiftUI
@@ -176,11 +176,58 @@ public final class AppShellViewModel {
         return String(format: "%d:%02d", minutes, seconds)
     }
 
-    /// Upcoming meeting-like calendar events for the sidebar (capped at 6).
-    /// Uses `displayedUpcoming` which filters out ended events and
-    /// refreshes every minute via the minute-tick.
+    /// Maximum rows shown in each of the sidebar's PAST MEETINGS and
+    /// UPCOMING sections.
+    nonisolated static let sidebarSectionLimit = 4
+
+    /// The most recent meetings for the sidebar PAST MEETINGS section
+    /// (newest-first, capped at `sidebarSectionLimit`). Excludes the meeting
+    /// currently being recorded, which the RECORDING NOW section shows.
+    public var pastMeetings: [MeetingSummary] {
+        Self.derivePastMeetings(
+            summaries: core.summaries,
+            recordingMeetingID: core.recording.state.meetingID
+        )
+    }
+
+    /// Pure derivation of the sidebar past-meetings list. Extracted for
+    /// testability.
+    nonisolated static func derivePastMeetings(
+        summaries: [MeetingSummary],
+        recordingMeetingID: UUID?
+    ) -> [MeetingSummary] {
+        Array(
+            summaries
+                .lazy
+                .filter { $0.id != recordingMeetingID }
+                .prefix(sidebarSectionLimit)
+        )
+    }
+
+    /// Whether the given meeting is the sole selection on the Meetings
+    /// screen (drives the sidebar past-meeting row highlight).
+    public func isMeetingSelected(_ id: UUID) -> Bool {
+        core.route == .meetings && core.meetingsSelection == [id]
+    }
+
+    /// Whether the sidebar "See all" row is highlighted: on the Meetings
+    /// screen, unless a sidebar past-meeting row already carries the
+    /// highlight.
+    public var isSeeAllPastMeetingsSelected: Bool {
+        guard core.route == .meetings else { return false }
+        return !pastMeetings.contains { isMeetingSelected($0.id) }
+    }
+
+    /// Second-line text for a sidebar past-meeting row (e.g. "Jun 9, 2026").
+    public func pastMeetingDateText(for meeting: MeetingSummary) -> String {
+        TimeFormatting.shortDate(meeting.date)
+    }
+
+    /// Upcoming meeting-like calendar events for the sidebar (capped at
+    /// `sidebarSectionLimit`). Uses `displayedUpcoming` which filters out
+    /// ended events and refreshes every minute via the minute-tick.
     public var upcomingEvents: [CalendarEvent] {
-        Array(core.displayedUpcoming.prefix(6))
+        Array(core.displayedUpcoming.prefix(Self.sidebarSectionLimit))
     }
 
     /// Whether the calendar has been authorized (shows/hides upcoming section).
@@ -289,6 +336,11 @@ public final class AppShellViewModel {
     /// Requests focus on the search field (Cmd+F).
     public func focusSearch() {
         core.focusSearch()
+    }
+
+    /// Opens a past meeting on the Meetings screen with it selected.
+    public func selectMeeting(_ id: UUID) {
+        core.select(id)
     }
 
     /// Routes to an upcoming event preview.

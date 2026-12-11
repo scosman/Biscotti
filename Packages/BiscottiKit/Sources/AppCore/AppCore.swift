@@ -724,7 +724,7 @@ public final class AppCore {
         meetingsSelection = ids
     }
 
-    /// "Past Meetings" (sidebar) and "See all" (Home): browse mode,
+    /// "See all" (sidebar Past Meetings section and Home): browse mode,
     /// KEEP selection (D4).
     public func showMeetings() {
         cancelMeetingsSearch()

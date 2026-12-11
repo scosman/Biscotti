@@ -19,13 +19,20 @@ public enum FluidWordBuilder {
     public static func words(from tokens: [FluidToken]) -> [FluidWord] {
         var result: [FluidWord] = []
         var builder: WordBuilder?
+        // A bare boundary token (Parakeet emits " " before digits) marks the
+        // next piece as a new word; without this, "about 5" became "about5".
+        var pendingBoundary = false
 
         for token in tokens {
             guard !skipTokens.contains(token.text) else { continue }
 
-            let startsNew = token.text.hasPrefix("▁") || token.text.hasPrefix(" ")
+            let startsNew = pendingBoundary || token.text.hasPrefix("▁") || token.text.hasPrefix(" ")
             let stripped = stripLeadingBoundary(token.text)
-            guard !stripped.isEmpty else { continue }
+            guard !stripped.isEmpty else {
+                if startsNew { pendingBoundary = true }
+                continue
+            }
+            pendingBoundary = false
 
             let isSpeech = containsLetterOrDigit(stripped)
 

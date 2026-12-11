@@ -1,7 +1,8 @@
 import ArgumentParser
 import FluidAudio
 import Foundation
-import STTLabHome
+@_spi(STTLab) import STTLabHome
+@_spi(STTLab) import Transcription
 
 struct FluidCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
@@ -10,6 +11,7 @@ struct FluidCommand: AsyncParsableCommand {
         subcommands: [
             FluidRunCommand.self,
             FluidLoadCommand.self,
+            FluidBoostCommand.self,
             NemotronProbeCommand.self
         ],
         defaultSubcommand: FluidRunCommand.self
@@ -90,6 +92,62 @@ struct FluidRunCommand: AsyncParsableCommand {
         if failed > 0 {
             throw ExitCode(1)
         }
+    }
+}
+
+// MARK: - fluid boost (parakeet_vocab_explore)
+
+struct FluidBoostCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "boost",
+        abstract: "Re-run vocabulary boosting offline on a saved Parakeet run"
+    )
+
+    @OptionGroup var workspaceOpt: WorkspaceOption
+
+    @Option(name: .long, help: "Saved run tag to read tokens from (e.g. parakeet-ultra-v2)")
+    var from: String
+
+    @Option(name: .long, help: "Suffix for the output run tag")
+    var tagSuffix: String
+
+    @Option(name: .long, help: "Per-meeting vocabulary JSON (meeting id -> [term])")
+    var vocabJson: String
+
+    @Option(name: .long, help: "Token mode: raw (Phase 8) or word")
+    var mode: String = "word"
+
+    @Option(name: .long, help: "Window seconds (0 = whole audio)")
+    var window: Double = 0
+
+    @Option(name: .long, help: "CTC model: 110m or 06b")
+    var ctc: String = "110m"
+
+    @Option(name: .long) var vocabCbw: Float?
+    @Option(name: .long) var vocabMinSimilarity: Float?
+    @Option(name: .long, help: "Process only these meeting IDs") var meeting: [String] = []
+
+    func run() async throws {
+        guard let tokenMode = FluidVocabularyBooster.TokenMode(rawValue: mode) else {
+            throw ValidationError("--mode must be raw or word")
+        }
+        let options = FluidVocabularyBooster.ExperimentOptions(
+            tokenMode: tokenMode,
+            windowSeconds: window > 0 ? window : nil,
+            ctcVariant: ctc == "06b" ? .ctc06b : .ctc110m,
+            thresholds: VocabularyBoostingSession.Thresholds(
+                cbw: vocabCbw, minSimilarity: vocabMinSimilarity
+            )
+        )
+        try await FluidBoostRunner.run(
+            workspace: workspaceOpt.workspaceURL,
+            fromTag: from,
+            suffix: tagSuffix,
+            vocabulary: try loadVocabulary(vocabJson),
+            options: options,
+            meetingFilter: meeting,
+            log: workspaceOpt.openLog(command: "fluid-boost")
+        )
     }
 }
 

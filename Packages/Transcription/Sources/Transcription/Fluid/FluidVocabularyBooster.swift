@@ -215,3 +215,210 @@ public enum FluidVocabularyBooster {
         }.sorted { $0.wordRange.lowerBound < $1.wordRange.lowerBound }
     }
 }
+
+// MARK: - Experimental pipeline (STTLab, parakeet_vocab_explore)
+
+@_spi(STTLab)
+public extension FluidVocabularyBooster {
+    /// How token timings are handed to the rescorer.
+    enum TokenMode: String, Sendable {
+        /// Raw decoder tokens (the Phase 8 path). FluidAudio groups them into
+        /// words with its own rules, which do not match `FluidWordBuilder`, so
+        /// `wordRange` indexes a different word list than the one we splice.
+        case raw
+        /// One synthetic token per `FluidWord`: the rescorer's word list is
+        /// ours by construction, so `wordRange` indexes our words.
+        case word
+    }
+
+    /// Options for the experimental boost pipeline.
+    struct ExperimentOptions: Sendable {
+        public var tokenMode: TokenMode
+        /// Rescore in windows of at most this many seconds (cut at the
+        /// largest word gap). Nil rescores the whole audio in one call.
+        public var windowSeconds: Double?
+        public var ctcVariant: CtcModelVariant
+        public var thresholds: VocabularyBoostingSession.Thresholds
+
+        public init(
+            tokenMode: TokenMode,
+            windowSeconds: Double?,
+            ctcVariant: CtcModelVariant,
+            thresholds: VocabularyBoostingSession.Thresholds
+        ) {
+            self.tokenMode = tokenMode
+            self.windowSeconds = windowSeconds
+            self.ctcVariant = ctcVariant
+            self.thresholds = thresholds
+        }
+    }
+
+    /// Count-only diagnostics (no transcript text).
+    struct ExperimentDiagnostics: Sendable, Codable {
+        public var windows = 0
+        public var replacements = 0
+        /// Replacements whose `originalWord` does not match the words we splice over.
+        public var spanMismatches = 0
+        public var multiWordSpans = 0
+        public var rescoreSeconds = 0.0
+        /// One entry per accepted replacement: indices and scores only.
+        public var events: [ExperimentEvent] = []
+    }
+
+    /// One accepted replacement: word indices and rescorer scores, no text.
+    struct ExperimentEvent: Sendable, Codable {
+        public var wordStart: Int
+        public var wordEnd: Int
+        public var originalScore: Float
+        public var replacementScore: Float?
+        public var minProbability: Float
+        public var termIndex: Int?
+    }
+
+    /// Run boosting with experiment options. Loads (and downloads if needed)
+    /// the CTC model into FluidAudio's default cache.
+    static func boostExperiment(
+        words: [FluidWord],
+        tokens: [FluidToken],
+        samples: [Float],
+        vocabulary: [String],
+        options: ExperimentOptions
+    ) async throws -> (words: [FluidWord], diagnostics: ExperimentDiagnostics) {
+        var diag = ExperimentDiagnostics()
+        guard !words.isEmpty, !vocabulary.isEmpty else { return (words, diag) }
+
+        let ctcModels = try await CtcModels.downloadAndLoad(variant: options.ctcVariant)
+        let context = CustomVocabularyContext(terms: vocabulary.map { CustomVocabularyTerm(text: $0) })
+        let session = try await VocabularyBoostingSession(
+            vocabulary: context, ctcModels: ctcModels, thresholds: options.thresholds
+        )
+
+        let started = Date()
+        // (word offset, rescorer results) per rescore call.
+        var batches: [(offset: Int, results: [VocabularyRescorer.RescoringResult])] = []
+
+        switch options.tokenMode {
+        case .raw:
+            // Phase 8 path: whole audio, raw tokens, raw text.
+            let output = await session.rescore(
+                text: tokens.map(\.text).joined(),
+                tokenTimings: tokens.map {
+                    TokenTiming(
+                        token: $0.text, tokenId: -1, startTime: $0.start,
+                        endTime: $0.end, confidence: $0.confidence ?? 1.0
+                    )
+                },
+                audioSamples: samples
+            )
+            batches.append((0, output?.replacements ?? []))
+
+        case .word:
+            for window in makeWindows(words: words, maxSeconds: options.windowSeconds) {
+                let results = await rescoreWordWindow(
+                    session: session, words: words, window: window, samples: samples
+                )
+                batches.append((window.lowerBound, results))
+            }
+        }
+        diag.windows = batches.count
+
+        var all: [Replacement] = []
+        for batch in batches {
+            for rep in batch.results where rep.shouldReplace {
+                guard let local = rep.wordRange, let text = rep.replacementWord else { continue }
+                let range = (local.lowerBound + batch.offset) ..< (local.upperBound + batch.offset)
+                guard range.lowerBound >= 0, range.upperBound <= words.count else { continue }
+                record(rep, range: range, words: words, vocabulary: vocabulary, diag: &diag)
+                all.append(Replacement(wordRange: range, text: text))
+            }
+        }
+
+        diag.rescoreSeconds = Date().timeIntervalSince(started)
+        all.sort { $0.wordRange.lowerBound < $1.wordRange.lowerBound }
+        return (splice(words: words, replacements: all), diag)
+    }
+
+    /// Rescore one window of words with one synthetic token per word and
+    /// segment-local timings over the window's audio (plus 0.5 s padding).
+    private static func rescoreWordWindow(
+        session: VocabularyBoostingSession,
+        words: [FluidWord],
+        window: Range<Int>,
+        samples: [Float]
+    ) async -> [VocabularyRescorer.RescoringResult] {
+        let sampleRate = 16000.0
+        let pad = 0.5
+        let total = Double(samples.count) / sampleRate
+        let startTime = max(0, words[window.lowerBound].start - pad)
+        let endTime = min(total, words[window.upperBound - 1].end + pad)
+        let startSample = max(0, Int(startTime * sampleRate))
+        let endSample = min(samples.count, max(startSample + 1, Int(endTime * sampleRate)))
+        let slice = words[window]
+        let timings = slice.map {
+            TokenTiming(
+                token: " " + $0.text, tokenId: -1,
+                startTime: max(0, $0.start - startTime), endTime: max(0, $0.end - startTime),
+                confidence: $0.probability
+            )
+        }
+        let output = await session.rescore(
+            text: slice.map(\.text).joined(separator: " "),
+            tokenTimings: timings,
+            audioSamples: Array(samples[startSample ..< endSample])
+        )
+        return output?.replacements ?? []
+    }
+
+    private static func record(
+        _ rep: VocabularyRescorer.RescoringResult,
+        range: Range<Int>,
+        words: [FluidWord],
+        vocabulary: [String],
+        diag: inout ExperimentDiagnostics
+    ) {
+        diag.events.append(.init(
+            wordStart: range.lowerBound,
+            wordEnd: range.upperBound,
+            originalScore: rep.originalScore,
+            replacementScore: rep.replacementScore,
+            minProbability: words[range].map(\.probability).min() ?? 1,
+            termIndex: vocabulary.firstIndex { $0.lowercased() == rep.replacementWord?.lowercased() }
+        ))
+        diag.replacements += 1
+        if range.count > 1 { diag.multiWordSpans += 1 }
+        let ours = normalizeForCompare(words[range].map(\.text).joined(separator: " "))
+        if ours != normalizeForCompare(rep.originalWord) { diag.spanMismatches += 1 }
+    }
+
+    private static func normalizeForCompare(_ text: String) -> String {
+        String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    /// Split word indices into windows of at most `maxSeconds`, cutting at the
+    /// largest inter-word gap in the last third of each window.
+    static func makeWindows(words: [FluidWord], maxSeconds: Double?) -> [Range<Int>] {
+        guard let maxSeconds, !words.isEmpty else { return words.isEmpty ? [] : [0 ..< words.count] }
+        var windows: [Range<Int>] = []
+        var start = 0
+        while start < words.count {
+            var end = start + 1
+            while end < words.count, words[end].end - words[start].start <= maxSeconds {
+                end += 1
+            }
+            if end < words.count {
+                // Cut at the largest gap among boundaries in the last third.
+                let lower = start + max(1, (end - start) * 2 / 3)
+                var best = end
+                var bestGap = -Double.infinity
+                for cut in lower ... end where cut > start && cut < words.count {
+                    let gap = words[cut].start - words[cut - 1].end
+                    if gap > bestGap { bestGap = gap; best = cut }
+                }
+                end = best
+            }
+            windows.append(start ..< end)
+            start = end
+        }
+        return windows
+    }
+}

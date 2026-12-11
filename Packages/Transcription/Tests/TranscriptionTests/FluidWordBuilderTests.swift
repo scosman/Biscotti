@@ -97,6 +97,21 @@ struct FluidWordBuilderTests {
         #expect(words[0].end == 0.4)
     }
 
+    @Test("bare boundary token before digits starts a new word")
+    func bareBoundaryBeforeDigits() {
+        // Parakeet emits a number as a lone " " token, then digit pieces.
+        let tokens = [
+            FluidToken(text: " about", start: 0.0, end: 0.3, confidence: 0.9),
+            FluidToken(text: " ", start: 0.3, end: 0.35, confidence: 0.9),
+            FluidToken(text: "2", start: 0.35, end: 0.5, confidence: 0.9),
+            FluidToken(text: "0", start: 0.5, end: 0.6, confidence: 0.9),
+            FluidToken(text: " people", start: 0.6, end: 1.0, confidence: 0.9)
+        ]
+        let words = FluidWordBuilder.words(from: tokens)
+        #expect(words.map(\.text) == ["about", "20", "people"])
+        #expect(words[1].start == 0.35)
+    }
+
     // MARK: - Punctuation-end rule
 
     @Test("trailing period does not extend word end time")

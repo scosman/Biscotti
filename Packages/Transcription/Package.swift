@@ -43,7 +43,8 @@ let package = Package(
             name: "TranscriptionTests",
             dependencies: [
                 "Transcription",
-                "transcribe-cli"
+                "transcribe-cli",
+                .product(name: "FluidAudio", package: "FluidAudio")
             ],
             path: "Tests/TranscriptionTests",
             resources: [.copy("Fixtures")],

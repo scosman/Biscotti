@@ -238,3 +238,115 @@ struct FluidWordBuilderTests {
         #expect(words[1].end >= words[1].start)
     }
 }
+
+// MARK: - Bare boundary and real Parakeet token shapes
+
+/// Tests for bare boundary handling and other real Parakeet token patterns
+/// that the original test suite did not cover. Split into a separate suite
+/// to stay within the type-body-length lint rule.
+@Suite("FluidWordBuilder — real token shapes")
+struct FluidWordBuilderRealTokenTests {
+    // MARK: - Bare boundary
+
+    @Test("bare space before digits splits into a new word")
+    func bareBoundaryBeforeDigits() {
+        // Parakeet writes "about 500" as: ▁about, " ", 5, 0, 0
+        let tokens = [
+            FluidToken(text: "▁about", start: 0.0, end: 0.3, confidence: 0.9),
+            FluidToken(text: " ", start: 0.3, end: 0.32, confidence: 0.85),
+            FluidToken(text: "5", start: 0.32, end: 0.4, confidence: 0.88),
+            FluidToken(text: "0", start: 0.4, end: 0.5, confidence: 0.87),
+            FluidToken(text: "0", start: 0.5, end: 0.6, confidence: 0.89)
+        ]
+        let words = FluidWordBuilder.words(from: tokens)
+        #expect(words.count == 2)
+        #expect(words[0].text == "about")
+        #expect(words[1].text == "500")
+    }
+
+    @Test("bare sentencepiece boundary before digits splits into a new word")
+    func bareSentencepieceBoundaryBeforeDigits() {
+        let tokens = [
+            FluidToken(text: "▁total", start: 0.0, end: 0.3, confidence: 0.9),
+            FluidToken(text: "▁", start: 0.3, end: 0.32, confidence: 0.85),
+            FluidToken(text: "7", start: 0.32, end: 0.4, confidence: 0.88)
+        ]
+        let words = FluidWordBuilder.words(from: tokens)
+        #expect(words.count == 2)
+        #expect(words[0].text == "total")
+        #expect(words[1].text == "7")
+    }
+
+    @Test("bare boundary before decimal number")
+    func bareBoundaryBeforeDecimal() {
+        // "took 3.5 hours": ▁took, " ", 3, ., 5, ▁hours
+        let tokens = [
+            FluidToken(text: "▁took", start: 0.0, end: 0.3, confidence: 0.9),
+            FluidToken(text: " ", start: 0.3, end: 0.32, confidence: 0.85),
+            FluidToken(text: "3", start: 0.32, end: 0.4, confidence: 0.88),
+            FluidToken(text: ".", start: 0.4, end: 0.42, confidence: nil),
+            FluidToken(text: "5", start: 0.42, end: 0.5, confidence: 0.86),
+            FluidToken(text: "▁hours", start: 0.5, end: 0.8, confidence: 0.95)
+        ]
+        let words = FluidWordBuilder.words(from: tokens)
+        #expect(words.count == 3)
+        #expect(words[0].text == "took")
+        #expect(words[1].text == "3.5")
+        #expect(words[2].text == "hours")
+    }
+
+    @Test("consecutive bare boundaries still split correctly")
+    func consecutiveBareBoundaries() {
+        let tokens = [
+            FluidToken(text: "▁word", start: 0.0, end: 0.3, confidence: 0.9),
+            FluidToken(text: " ", start: 0.3, end: 0.32, confidence: nil),
+            FluidToken(text: " ", start: 0.32, end: 0.34, confidence: nil),
+            FluidToken(text: "9", start: 0.34, end: 0.5, confidence: 0.88)
+        ]
+        let words = FluidWordBuilder.words(from: tokens)
+        #expect(words.count == 2)
+        #expect(words[0].text == "word")
+        #expect(words[1].text == "9")
+    }
+
+    // MARK: - Punctuation boundary tokens
+
+    @Test("space-dash boundary appends to previous word")
+    func spaceDashBoundaryAppendsToExisting() {
+        let tokens = [
+            FluidToken(text: "▁think", start: 0.0, end: 0.3, confidence: 0.9),
+            FluidToken(text: " -", start: 0.3, end: 0.32, confidence: nil),
+            FluidToken(text: "▁well", start: 0.4, end: 0.6, confidence: 0.85)
+        ]
+        let words = FluidWordBuilder.words(from: tokens)
+        #expect(words.count == 2)
+        #expect(words[0].text == "think-")
+        #expect(words[1].text == "well")
+    }
+
+    @Test("space-apostrophe boundary appends to previous word")
+    func spaceApostropheBoundaryAppendsToExisting() {
+        let tokens = [
+            FluidToken(text: "▁well", start: 0.0, end: 0.3, confidence: 0.9),
+            FluidToken(text: " '", start: 0.3, end: 0.32, confidence: nil),
+            FluidToken(text: "▁maybe", start: 0.4, end: 0.6, confidence: 0.85)
+        ]
+        let words = FluidWordBuilder.words(from: tokens)
+        #expect(words.count == 2)
+        #expect(words[0].text == "well'")
+        #expect(words[1].text == "maybe")
+    }
+
+    @Test("<unk> is skipped")
+    func unknownTokenSkipped() {
+        let tokens = [
+            FluidToken(text: "▁hello", start: 0.0, end: 0.3, confidence: 0.9),
+            FluidToken(text: "<unk>", start: 0.3, end: 0.4, confidence: nil),
+            FluidToken(text: "▁world", start: 0.4, end: 0.6, confidence: 0.8)
+        ]
+        let words = FluidWordBuilder.words(from: tokens)
+        #expect(words.count == 2)
+        #expect(words[0].text == "hello")
+        #expect(words[1].text == "world")
+    }
+}

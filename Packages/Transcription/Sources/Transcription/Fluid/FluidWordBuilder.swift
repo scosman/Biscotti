@@ -1,8 +1,23 @@
 /// Assembles raw ``FluidToken``s into ``FluidWord``s.
 ///
-/// Pure, no FluidAudio dependency. The algorithm handles boundary markers
-/// (Parakeet's `▁`), the punctuation-end rule (§4.2 of the functional spec),
-/// confidence aggregation, and monotonic time enforcement.
+/// Pure, no FluidAudio dependency. The boundary rule matches FluidAudio's
+/// `buildWordTimings(from:)`: a token starting with `▁` or whitespace starts
+/// a new word, and a **bare boundary** token (only `▁` or whitespace, no
+/// content after stripping) starts a new word at the next non-empty piece.
+/// (Parakeet writes numbers as a bare `" "` then digit pieces.)
+///
+/// ## Documented differences from FluidAudio's `buildWordTimings`
+///
+/// These are intentional and tested by `FluidWordBuilderConformanceTests`:
+///
+/// 1. `<unk>` is skipped. FluidAudio skips only `<blank>`, `<pad>`, and empty.
+/// 2. A new-word token whose stripped text is pure punctuation (e.g. `" -"`,
+///    `" '"`) is appended to the previous word. No punctuation-only words.
+/// 3. Word end = end of the last speech piece, not trailing punctuation
+///    (fluid_v2 functional spec §4.2).
+/// 4. Probability = mean of speech-piece confidences, clamped to [0.01, 1.0];
+///    1.0 when no confidences are reported.
+/// 5. Start and end times are enforced monotonic.
 public enum FluidWordBuilder {
     // MARK: - Special tokens to skip
 
@@ -19,13 +34,20 @@ public enum FluidWordBuilder {
     public static func words(from tokens: [FluidToken]) -> [FluidWord] {
         var result: [FluidWord] = []
         var builder: WordBuilder?
+        // A bare boundary token (Parakeet emits " " before digits) marks the
+        // next piece as a new word; without this, "about 5" became "about5".
+        var pendingBoundary = false
 
         for token in tokens {
             guard !skipTokens.contains(token.text) else { continue }
 
-            let startsNew = token.text.hasPrefix("▁") || token.text.hasPrefix(" ")
+            let startsNew = pendingBoundary || token.text.hasPrefix("▁") || token.text.hasPrefix(" ")
             let stripped = stripLeadingBoundary(token.text)
-            guard !stripped.isEmpty else { continue }
+            guard !stripped.isEmpty else {
+                if startsNew { pendingBoundary = true }
+                continue
+            }
+            pendingBoundary = false
 
             let isSpeech = containsLetterOrDigit(stripped)
 

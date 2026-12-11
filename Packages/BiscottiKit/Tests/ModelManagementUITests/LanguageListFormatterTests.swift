@@ -59,7 +59,7 @@ struct LanguageListFormatterHelpTextTests {
         let input = LanguageTraitInput(codes: codes, mode: .auto)
         let text = LanguageListFormatter.helpText(input, displayLocale: locale)
 
-        #expect(text.contains("Automatic language detection for 100 languages including"))
+        #expect(text.contains("Automatic language detection for 99 languages including"))
         #expect(text.contains("\n\nAll languages:"))
     }
 

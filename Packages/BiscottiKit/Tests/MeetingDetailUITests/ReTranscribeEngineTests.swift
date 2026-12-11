@@ -248,16 +248,16 @@ struct MeetingDetailReTranscribeEngineTests {
 
         let items = viewModel.reTranscribeMenuItems
         #expect(items.count == 4)
-        // Sheet order: Cohere, Parakeet, Apple, Whisper
+        // Sheet order: Cohere, Parakeet, Whisper, Apple
         #expect(items[0].engine == .cohere)
         #expect(items[1].engine == .parakeet)
-        // Apple disabled on macOS 15
-        #expect(items[2].engine == .apple)
-        #expect(items[2].isEnabled == false)
-        #expect(items[2].title.contains("requires macOS 26"))
         // Whisper enabled
-        #expect(items[3].engine == .whisper)
-        #expect(items[3].isEnabled == true)
+        #expect(items[2].engine == .whisper)
+        #expect(items[2].isEnabled == true)
+        // Apple disabled on macOS 15
+        #expect(items[3].engine == .apple)
+        #expect(items[3].isEnabled == false)
+        #expect(items[3].title.contains("requires macOS 26"))
     }
 
     @Test("Transcribe now path passes no override")

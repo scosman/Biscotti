@@ -355,24 +355,27 @@ private extension AppShellView {
         )
     }
 
-    /// A quiet sidebar row prompting Whisper users to upgrade to a more
-    /// accurate model. No dismiss action — clicking opens Settings and
-    /// the model-choice sheet (functional spec SS8.6 item 4, ui_design SS7.2).
+    /// Sidebar row telling the user about new model choices. No dismiss action
+    /// — clicking opens Settings and the model-choice sheet. The prompt appears
+    /// whenever `sttEngineChosenInGeneration < currentModelGeneration`
+    /// (functional spec SS8.6 item 4, ui_design SS7.2). Medium size: one step
+    /// up from metaText, matching sibling sidebar rows.
     var upgradePromptRow: some View {
         Button {
             viewModel.handleUpgradePromptTapped()
         } label: {
             HStack(spacing: Tokens.spacingSM) {
                 Image(systemName: "arrow.up.circle")
+                    .font(.system(size: 16))
                     .foregroundStyle(.sage)
-                Text("Try a more accurate model")
-                    .font(Tokens.metaText)
+                Text("New models available")
+                    .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(.inkSecondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
             }
-            .padding(.vertical, Tokens.spacingXS)
+            .padding(.vertical, Tokens.spacingSM)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

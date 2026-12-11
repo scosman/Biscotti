@@ -80,11 +80,14 @@ import SwiftData
     /// Empty means unresolved (default locale applies).
     public var appleSpeechLocale: String = ""
 
-    /// Whether the user has explicitly chosen an STT engine. Default false.
-    /// Set true when the user picks an engine in the model-choice sheet,
-    /// onboarding, or clicks the sidebar upgrade prompt. App-made writes
-    /// (persistTargetIfUnset, existing-user pin) do NOT set it.
-    public var sttEngineChosenByUser: Bool = false
+    /// Generation counter for model awareness. Default 0 (never seen the
+    /// selection screen). Set to `SpeechEnginePolicy.currentModelGeneration`
+    /// when the user sees the model-choice sheet (any entry point), completes
+    /// onboarding's model step, or clicks the sidebar upgrade prompt. App-made
+    /// writes (persistTargetIfUnset, existing-user pin) do NOT set it.
+    /// The sidebar "New models available" prompt appears whenever this value
+    /// is less than the current generation.
+    public var sttEngineChosenInGeneration: Int = 0
 
     /// JSON-encoded backing store for `enabledCalendarIDs`. Uses the same
     /// Data-backed pattern as `customVocabularyData` to avoid SwiftData's
@@ -129,7 +132,7 @@ import SwiftData
         mcpServerEnabled: Bool = false,
         sttEngineSelection: String = "",
         appleSpeechLocale: String = "",
-        sttEngineChosenByUser: Bool = false
+        sttEngineChosenInGeneration: Int = 0
     ) {
         customVocabularyData = (try? JSONEncoder().encode(customVocabulary)) ?? Data()
         self.launchAtLogin = launchAtLogin
@@ -151,6 +154,6 @@ import SwiftData
         self.mcpServerEnabled = mcpServerEnabled
         self.sttEngineSelection = sttEngineSelection
         self.appleSpeechLocale = appleSpeechLocale
-        self.sttEngineChosenByUser = sttEngineChosenByUser
+        self.sttEngineChosenInGeneration = sttEngineChosenInGeneration
     }
 }

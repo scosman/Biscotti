@@ -89,6 +89,17 @@ public struct SpeechModelSheet: View {
         } message: {
             Text(viewModel.turnOffVocabularyMessage)
         }
+        // Can't delete while transcribing
+        .alert(
+            "Can\u{2019}t Delete While Transcribing",
+            isPresented: $viewModel.showCantDeleteWhileTranscribing
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(
+                "Wait until the current transcription is done before deleting models."
+            )
+        }
         // Delete engine confirmation
         .confirmationDialog(
             deleteDialogTitle,
@@ -136,7 +147,7 @@ struct SpeechEngineRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            // Content area (dimmed when unavailable)
+            // Content area (trait grid hidden when unavailable)
             VStack(alignment: .leading, spacing: 9) {
                 // Recommended badge (own line)
                 if row.isRecommended {
@@ -164,9 +175,8 @@ struct SpeechEngineRowView: View {
                 // Progress / failure
                 progressContent
             }
-            .opacity(row.unavailable != nil ? 0.5 : 1.0)
 
-            // Footer: hairline + technical/unavailable line + primary action (full opacity)
+            // Footer: hairline + technical/unavailable line + primary action
             footerLine
         }
         .padding(.top, 12)
@@ -196,17 +206,21 @@ struct SpeechEngineRowView: View {
 
     // MARK: - Trait grid
 
+    /// Uses a regular Grid (not LazyVGrid) so each cell retains its
+    /// NSView tracking area and `.help()` tooltips work on hover.
+    @ViewBuilder
     private var traitGrid: some View {
-        LazyVGrid(
-            columns: [
-                GridItem(.flexible(), spacing: 14),
-                GridItem(.flexible())
-            ],
-            alignment: .leading,
-            spacing: 7
-        ) {
-            ForEach(Array(row.traits.enumerated()), id: \.offset) { _, trait in
-                traitCell(trait)
+        let traits = row.traits
+        let pairCount = (traits.count + 1) / 2
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
+            ForEach(0 ..< pairCount, id: \.self) { pairIndex in
+                let first = traits[pairIndex * 2]
+                GridRow {
+                    traitCell(first)
+                    if pairIndex * 2 + 1 < traits.count {
+                        traitCell(traits[pairIndex * 2 + 1])
+                    }
+                }
             }
         }
     }
@@ -226,6 +240,7 @@ struct SpeechEngineRowView: View {
                 .font(.system(size: 12.5))
                 .foregroundStyle(trait.isPro ? .ink : .inkSecondary)
         }
+        .contentShape(Rectangle())
         .help(trait.help ?? "")
     }
 

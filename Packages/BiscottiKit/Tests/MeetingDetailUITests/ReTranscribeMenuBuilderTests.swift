@@ -17,7 +17,7 @@ private func defaultStates(
 struct ReTranscribeMenuBuilderTests {
     // MARK: - Order
 
-    @Test("Items are ordered Cohere, Parakeet, Apple, Whisper")
+    @Test("Items are ordered Cohere, Parakeet, Whisper, Apple")
     func orderMatchesSheetOrder() {
         let items = ReTranscribeMenuBuilder.items(
             engineStates: defaultStates(),
@@ -27,8 +27,8 @@ struct ReTranscribeMenuBuilderTests {
         #expect(items.count == 4)
         #expect(items[0].engine == .cohere)
         #expect(items[1].engine == .parakeet)
-        #expect(items[2].engine == .apple)
-        #expect(items[3].engine == .whisper)
+        #expect(items[2].engine == .whisper)
+        #expect(items[3].engine == .apple)
     }
 
     // MARK: - Current marker
@@ -43,7 +43,7 @@ struct ReTranscribeMenuBuilderTests {
         #expect(items[0].title == "Cohere Nano (current transcription)")
         #expect(items[0].isEnabled == true)
         #expect(items[1].title == "Parakeet")
-        #expect(items[3].title == "Whisper")
+        #expect(items[2].title == "Whisper")
     }
 
     @Test("Whisper shows current marker when it is the current engine")
@@ -53,8 +53,8 @@ struct ReTranscribeMenuBuilderTests {
             appleAvailability: .available,
             currentEngine: .whisper
         )
-        #expect(items[2].title == "Apple Speech")
-        #expect(items[3].title == "Whisper (current transcription)")
+        #expect(items[2].title == "Whisper (current transcription)")
+        #expect(items[3].title == "Apple Speech")
     }
 
     @Test("No current marker when no versions exist")
@@ -65,8 +65,8 @@ struct ReTranscribeMenuBuilderTests {
             currentEngine: nil
         )
         #expect(items[0].title == "Cohere Nano")
-        #expect(items[2].title == "Apple Speech")
-        #expect(items[3].title == "Whisper")
+        #expect(items[2].title == "Whisper")
+        #expect(items[3].title == "Apple Speech")
     }
 
     // MARK: - Apple unavailable
@@ -78,10 +78,10 @@ struct ReTranscribeMenuBuilderTests {
             appleAvailability: .requiresOSUpdate(currentMajor: 15),
             currentEngine: .whisper
         )
-        #expect(items[2].title == "Apple Speech (requires macOS 26)")
-        #expect(items[2].isEnabled == false)
+        #expect(items[3].title == "Apple Speech (requires macOS 26)")
+        #expect(items[3].isEnabled == false)
         // Whisper still enabled
-        #expect(items[3].isEnabled == true)
+        #expect(items[2].isEnabled == true)
     }
 
     @Test("Apple shows not available when SpeechTranscriber unavailable")
@@ -91,8 +91,8 @@ struct ReTranscribeMenuBuilderTests {
             appleAvailability: .unavailable,
             currentEngine: .whisper
         )
-        #expect(items[2].title == "Apple Speech (not available on this Mac)")
-        #expect(items[2].isEnabled == false)
+        #expect(items[3].title == "Apple Speech (not available on this Mac)")
+        #expect(items[3].isEnabled == false)
     }
 
     // MARK: - Download states
@@ -137,8 +137,8 @@ struct ReTranscribeMenuBuilderTests {
             appleAvailability: .available,
             currentEngine: nil
         )
-        #expect(items[3].title == "Whisper (download failed)")
-        #expect(items[3].isEnabled == false)
+        #expect(items[2].title == "Whisper (download failed)")
+        #expect(items[2].isEnabled == false)
     }
 
     // MARK: - Reason replaces current marker
@@ -150,8 +150,8 @@ struct ReTranscribeMenuBuilderTests {
             appleAvailability: .available,
             currentEngine: .apple
         )
-        #expect(items[2].title == "Apple Speech (downloading\u{2026})")
-        #expect(items[2].isEnabled == false)
+        #expect(items[3].title == "Apple Speech (downloading\u{2026})")
+        #expect(items[3].isEnabled == false)
     }
 
     // MARK: - All ready
@@ -168,7 +168,7 @@ struct ReTranscribeMenuBuilderTests {
         }
         #expect(items[0].title == "Cohere Nano")
         #expect(items[1].title == "Parakeet")
-        #expect(items[2].title == "Apple Speech")
-        #expect(items[3].title == "Whisper")
+        #expect(items[2].title == "Whisper")
+        #expect(items[3].title == "Apple Speech")
     }
 }

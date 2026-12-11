@@ -51,14 +51,14 @@ private func engineRow(
 
 @Suite("SpeechEngineRowBuilder -- ordering and Apple")
 struct SpeechEngineRowBuilderAppleTests {
-    @Test("Returns four rows in sheet order: Cohere, Parakeet, Apple, Whisper")
+    @Test("Returns four rows in sheet order: Cohere, Parakeet, Whisper, Apple")
     func rowOrder() {
         let rows = SpeechEngineRowBuilder.rows(baseSnapshot())
         #expect(rows.count == 4)
         #expect(rows[0].engine == .cohere)
         #expect(rows[1].engine == .parakeet)
-        #expect(rows[2].engine == .apple)
-        #expect(rows[3].engine == .whisper)
+        #expect(rows[2].engine == .whisper)
+        #expect(rows[3].engine == .apple)
     }
 
     // MARK: - Recommended badge
@@ -168,9 +168,10 @@ struct SpeechEngineRowBuilderAppleTests {
     func appleTraitsReady() {
         let snap = baseSnapshot(apple: .downloaded)
         let row = engineRow(for: .apple, in: snap)
-        #expect(row.traits.count >= 3)
-        #expect(row.traits.contains(where: { $0.text.contains("faster") && $0.isPro }))
-        #expect(row.traits.contains(where: { $0.text == "No custom vocabulary" && !$0.isPro }))
+        #expect(row.traits.count == 4)
+        #expect(row.traits.contains(where: { $0.text == "Good accuracy" && $0.isPro }))
+        #expect(row.traits.contains(where: { $0.text == "Fast \u{2013} 65\u{00D7}" && $0.isPro }))
+        #expect(row.traits.contains(where: { $0.text == "Built in, no download" && $0.isPro }))
     }
 
     @Test("Apple showLocaleLine true when available")
@@ -214,14 +215,14 @@ struct SpeechEngineRowBuilderEngineTests {
         #expect(row.action == .delete(enabled: true))
     }
 
-    @Test("Whisper delete disabled during transcription job")
-    func whisperDeleteDisabledDuringJob() {
+    @Test("Whisper delete stays enabled during transcription job (VM intercepts)")
+    func whisperDeleteEnabledDuringJob() {
         let snap = baseSnapshot(
             target: .whisper,
             whisper: .downloaded,
             isJobInFlight: true
         )
-        #expect(engineRow(for: .whisper, in: snap).action == .delete(enabled: false))
+        #expect(engineRow(for: .whisper, in: snap).action == .delete(enabled: true))
     }
 
     @Test("Whisper not downloaded shows download")
@@ -358,8 +359,8 @@ struct SpeechEngineRowBuilderEngineTests {
         let rows = SpeechEngineRowBuilder.rows(baseSnapshot())
         #expect(rows[0].name == "Cohere Nano")
         #expect(rows[1].name == "Parakeet")
-        #expect(rows[2].name == "Apple Speech")
-        #expect(rows[3].name == "Whisper")
+        #expect(rows[2].name == "Whisper")
+        #expect(rows[3].name == "Apple Speech")
     }
 
     // MARK: - Technical lines
@@ -376,7 +377,7 @@ struct SpeechEngineRowBuilderEngineTests {
     func parakeetTechLine() {
         #expect(
             engineRow(for: .parakeet, in: baseSnapshot()).technicalLine
-                == "Parakeet TDT 0.6B \u{00B7} 630 MB"
+                == "Parakeet Ultra 0.6B \u{00B7} 630 MB"
         )
     }
 
@@ -417,7 +418,7 @@ struct SpeechEngineRowBuilderLanguageTraitTests {
     func whisperLangFallback() {
         let snap = baseSnapshot() // no languages dict
         let row = engineRow(for: .whisper, in: snap)
-        let langTrait = row.traits.first(where: { $0.text.contains("100 languages") })
+        let langTrait = row.traits.first(where: { $0.text.contains("99 languages") })
         #expect(langTrait != nil)
         #expect(langTrait?.help == nil) // fallback has no help
     }
@@ -444,7 +445,7 @@ struct SpeechEngineRowBuilderLanguageTraitTests {
         #expect(langTrait?.isPro == false)
     }
 
-    @Test("Apple row language trait unavailable mode shows Manual selection")
+    @Test("Apple row traits empty when unavailable")
     func appleLangUnavailable() {
         let snap = baseSnapshot(
             availability: .requiresOSUpdate(currentMajor: 15),
@@ -452,9 +453,8 @@ struct SpeechEngineRowBuilderLanguageTraitTests {
             languages: [.apple: LanguageTraitInput(codes: [], mode: .unavailable)]
         )
         let row = engineRow(for: .apple, in: snap)
-        let langTrait = row.traits.first(where: { $0.text == "Manual selection" })
-        #expect(langTrait != nil)
-        #expect(langTrait?.isPro == false)
+        // When Apple is unavailable, the trait grid is hidden entirely
+        #expect(row.traits.isEmpty)
     }
 
     @Test("Parakeet row language trait has help text")
@@ -482,33 +482,5 @@ struct SpeechEngineRowBuilderLanguageTraitTests {
             let row = engineRow(for: engine, in: snap)
             #expect(row.showLocaleLine == false)
         }
-    }
-}
-
-// MARK: - Licence attribution
-
-@Suite("SpeechEngineDisplay -- licences")
-struct SpeechEngineDisplayLicenceTests {
-    @Test("Licence list has five entries")
-    func licenceCount() {
-        #expect(SpeechEngineDisplay.licences.count == 5)
-    }
-
-    @Test("Parakeet licence is CC-BY-4.0")
-    func parakeetLicence() {
-        let entry = SpeechEngineDisplay.licences.first(where: { $0.name.contains("Parakeet") })
-        #expect(entry?.licence == "CC-BY-4.0")
-    }
-
-    @Test("FluidAudio licence is Apache-2.0")
-    func fluidAudioLicence() {
-        let entry = SpeechEngineDisplay.licences.first(where: { $0.name == "FluidAudio" })
-        #expect(entry?.licence == "Apache-2.0")
-    }
-
-    @Test("WhisperKit licence is MIT")
-    func whisperKitLicence() {
-        let entry = SpeechEngineDisplay.licences.first(where: { $0.name.contains("WhisperKit") })
-        #expect(entry?.licence == "MIT")
     }
 }

@@ -50,6 +50,9 @@ public final class SpeechModelSheetViewModel {
     /// "Turn Off Custom Vocabulary?" alert.
     public var showTurnOffVocabulary = false
 
+    /// "Can't Delete While Transcribing" alert.
+    public var showCantDeleteWhileTranscribing = false
+
     /// Engine pending delete confirmation.
     public var deleteCandidate: SpeechEngine?
 
@@ -64,11 +67,14 @@ public final class SpeechModelSheetViewModel {
 
     // MARK: - Lifecycle
 
-    /// Refresh engine state and load the vocabulary preference.
+    /// Refresh engine state, load the vocabulary preference, and mark that the
+    /// user has seen the current model generation (dismisses the sidebar prompt).
     public func onAppear() async {
         await engines.refresh()
         let settings = await (try? core.store.settings()) ?? AppSettingsData()
         vocabularyStoredOn = settings.customVocabularyResolved
+        // Mark generation so the "New models available" prompt dismisses.
+        await engines.markModelGenerationSeen()
     }
 
     // MARK: - Actions
@@ -99,7 +105,14 @@ public final class SpeechModelSheetViewModel {
     }
 
     /// Stage a delete confirmation for the given engine.
+    /// If a transcription job is in flight, show the "can't delete" alert
+    /// instead of the delete confirmation (user feedback: button stays
+    /// enabled but clicking explains why deletion is blocked).
     public func tapDelete(_ engine: SpeechEngine) {
+        if core.transcription.isJobInFlight {
+            showCantDeleteWhileTranscribing = true
+            return
+        }
         deleteCandidate = engine
     }
 

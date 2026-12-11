@@ -27,7 +27,7 @@ Built only after the lock. `{Name}`, `{Tech}`, `{Size}`, `{N}`, the vocabulary c
 | OnboardingUI | `ModelRowState.swift` | per-engine size, disk, preparing (§6) |
 | SettingsUI | `SettingsViewModel.swift`, `SettingsVocabularySection.swift` | "Requires {VocabEngine}" (§7) |
 | MeetingDetailUI | `MeetingDetailViewModel.swift`, `ReTranscribeMenuBuilder.swift` | four items, engine from method id, vocabulary check by capability (§8) |
-| App | licence notices | Parakeet / FluidAudio (architecture §2.4). *2026-12-10:* no attribution screen exists yet for any library; licence metadata stored in `SpeechEngineDisplay.licences`; screen deferred to Project 9 TODO in `BiscottiApp.swift`. |
+| App + LicenceData | licence notices | Parakeet / FluidAudio (architecture §2.4). *2026-12-10:* delivered as a custom About window + separate licence window; catalogue and verbatim resource files in `Packages/BiscottiKit/Sources/LicenceData/` (21 entries). |
 
 ## 2. `SpeechEngineManager` for Four Engines
 

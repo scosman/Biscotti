@@ -145,16 +145,16 @@ struct SpeechEngineManagerRefreshTests {
         #expect(settings.sttEngineSelection == "cohere")
     }
 
-    @Test("persistTargetIfUnset does NOT set sttEngineChosenByUser")
+    @Test("persistTargetIfUnset does NOT set sttEngineChosenInGeneration")
     func persistTargetIfUnsetDoesNotSetChosenFlag() async throws {
         let fix = try makeManager()
 
         await fix.manager.refresh()
         await fix.manager.persistTargetIfUnset()
 
-        #expect(fix.manager.sttEngineChosenByUser == false)
+        #expect(fix.manager.sttEngineChosenInGeneration == 0)
         let settings = try await fix.store.settings()
-        #expect(settings.sttEngineChosenByUser == false)
+        #expect(settings.sttEngineChosenInGeneration == 0)
     }
 
     @Test("refresh leaves an onboarded user's empty selection unset")
@@ -170,14 +170,14 @@ struct SpeechEngineManagerRefreshTests {
         #expect(settings.sttEngineSelection == "")
     }
 
-    @Test("refresh reads sttEngineChosenByUser from store")
-    func refreshReadsChosenByUser() async throws {
+    @Test("refresh reads sttEngineChosenInGeneration from store")
+    func refreshReadsChosenInGeneration() async throws {
         let fix = try makeManager()
 
-        try await fix.store.updateSettings { $0.sttEngineChosenByUser = true }
+        try await fix.store.updateSettings { $0.sttEngineChosenInGeneration = 1 }
         await fix.manager.refresh()
 
-        #expect(fix.manager.sttEngineChosenByUser == true)
+        #expect(fix.manager.sttEngineChosenInGeneration == 1)
     }
 
     @Test("refresh populates Cohere and Parakeet download states")
@@ -234,16 +234,16 @@ struct SpeechEngineManagerSelectionTests {
         #expect(settings.sttEngineSelection == "apple")
     }
 
-    @Test("choose sets sttEngineChosenByUser")
-    func chooseSetsChosenByUser() async throws {
+    @Test("choose sets sttEngineChosenInGeneration to current generation")
+    func chooseSetsChosenInGeneration() async throws {
         let fix = try makeManager()
 
         await fix.manager.refresh()
         await fix.manager.choose(.apple)
 
-        #expect(fix.manager.sttEngineChosenByUser == true)
+        #expect(fix.manager.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
         let settings = try await fix.store.settings()
-        #expect(settings.sttEngineChosenByUser == true)
+        #expect(settings.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
     }
 
     @Test("target falls back from unavailable apple to recommended")
@@ -309,16 +309,16 @@ struct SpeechEngineManagerDownloadTests {
         #expect(settings.sttEngineSelection == "whisper")
     }
 
-    @Test("download sets sttEngineChosenByUser")
-    func downloadSetsChosenByUser() async throws {
+    @Test("download sets sttEngineChosenInGeneration to current generation")
+    func downloadSetsChosenInGeneration() async throws {
         let fix = try makeManager()
 
         await fix.manager.refresh()
         await fix.manager.download(.whisper)
 
-        #expect(fix.manager.sttEngineChosenByUser == true)
+        #expect(fix.manager.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
         let settings = try await fix.store.settings()
-        #expect(settings.sttEngineChosenByUser == true)
+        #expect(settings.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
     }
 
     @Test("download blocked when already in flight")
@@ -775,16 +775,16 @@ struct SpeechEngineManagerPinTests {
         #expect(fix.manager.target == .whisper)
     }
 
-    @Test("pinExistingUserIfNeeded does NOT set sttEngineChosenByUser")
-    func pinDoesNotSetChosenByUser() async throws {
+    @Test("pinExistingUserIfNeeded does NOT set sttEngineChosenInGeneration")
+    func pinDoesNotSetChosenInGeneration() async throws {
         let fix = try makeManager(whisperPresent: true)
 
         await fix.manager.refresh()
         await fix.manager.pinExistingUserIfNeeded(onboardingComplete: true)
 
-        #expect(fix.manager.sttEngineChosenByUser == false)
+        #expect(fix.manager.sttEngineChosenInGeneration == 0)
         let settings = try await fix.store.settings()
-        #expect(settings.sttEngineChosenByUser == false)
+        #expect(settings.sttEngineChosenInGeneration == 0)
     }
 
     @Test("pinExistingUserIfNeeded is a no-op when onboarding not complete")
@@ -835,43 +835,55 @@ struct SpeechEngineManagerPinTests {
         #expect(fix.manager.selection == .whisper)
     }
 
-    @Test("showUpgradePrompt true when target is whisper and not chosen by user")
+    @Test("showUpgradePrompt true when generation is 0 (never seen models)")
     func showUpgradePromptTrue() async throws {
         let fix = try makeManager(whisperPresent: true)
 
         await fix.manager.refresh()
         await fix.manager.pinExistingUserIfNeeded(onboardingComplete: true)
 
-        // Pinned to whisper, not chosen by user
+        // Pinned to whisper, generation still 0
         #expect(fix.manager.target == .whisper)
-        #expect(fix.manager.sttEngineChosenByUser == false)
+        #expect(fix.manager.sttEngineChosenInGeneration == 0)
         #expect(fix.manager.showUpgradePrompt == true)
     }
 
-    @Test("showUpgradePrompt false when user has chosen")
+    @Test("showUpgradePrompt false when user has chosen (generation is current)")
     func showUpgradePromptFalseWhenChosen() async throws {
         let fix = try makeManager(whisperPresent: true)
 
         await fix.manager.refresh()
         await fix.manager.choose(.whisper)
 
-        // Target is whisper but user chose intentionally
+        // Target is whisper but user chose intentionally (generation is current)
         #expect(fix.manager.target == .whisper)
-        #expect(fix.manager.sttEngineChosenByUser == true)
+        #expect(fix.manager.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
         #expect(fix.manager.showUpgradePrompt == false)
     }
 
-    @Test("showUpgradePrompt false when target is not whisper")
-    func showUpgradePromptFalseWhenNotWhisper() async throws {
+    @Test("showUpgradePrompt true even when target is not whisper if generation is 0")
+    func showUpgradePromptTrueForAnyEngineAtGen0() async throws {
         let fix = try makeManager(coherePresent: true)
 
         await fix.manager.refresh()
+        // Default target is cohere (recommended). Generation is 0 because
+        // no explicit user action has set it.
+        #expect(fix.manager.target == .cohere)
+        #expect(fix.manager.showUpgradePrompt == true)
+    }
+
+    @Test("showUpgradePrompt false when generation is current")
+    func showUpgradePromptFalseWhenGenerationCurrent() async throws {
+        let fix = try makeManager(coherePresent: true)
+
+        await fix.manager.refresh()
+        await fix.manager.choose(.cohere)
 
         #expect(fix.manager.target == .cohere)
         #expect(fix.manager.showUpgradePrompt == false)
     }
 
-    @Test("handleUpgradePromptTapped sets sttEngineChosenByUser")
+    @Test("handleUpgradePromptTapped sets sttEngineChosenInGeneration to current")
     func handleUpgradePromptSetsFlag() async throws {
         let fix = try makeManager(whisperPresent: true)
 
@@ -881,10 +893,38 @@ struct SpeechEngineManagerPinTests {
 
         await fix.manager.handleUpgradePromptTapped()
 
-        #expect(fix.manager.sttEngineChosenByUser == true)
+        #expect(fix.manager.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
         #expect(fix.manager.showUpgradePrompt == false)
         let settings = try await fix.store.settings()
-        #expect(settings.sttEngineChosenByUser == true)
+        #expect(settings.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
+    }
+
+    @Test("markModelGenerationSeen sets generation to current and persists")
+    func markModelGenerationSeenSetsGeneration() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        await fix.manager.refresh()
+        #expect(fix.manager.sttEngineChosenInGeneration == 0)
+
+        await fix.manager.markModelGenerationSeen()
+
+        #expect(fix.manager.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
+        #expect(fix.manager.showUpgradePrompt == false)
+        let settings = try await fix.store.settings()
+        #expect(settings.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
+    }
+
+    @Test("markModelGenerationSeen is a no-op when already current")
+    func markModelGenerationSeenNoOpWhenCurrent() async throws {
+        let fix = try makeManager()
+
+        await fix.manager.refresh()
+        await fix.manager.choose(.apple)
+        #expect(fix.manager.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
+
+        // Calling again is a no-op (guard check)
+        await fix.manager.markModelGenerationSeen()
+        #expect(fix.manager.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
     }
 
     @Test("low RAM recommends Parakeet")

@@ -6,6 +6,11 @@ import Transcription
 /// Engine recommendation, ordering, vocabulary, and delete-fallback policies.
 /// Pure functions — no state, no I/O, fully testable.
 public enum SpeechEnginePolicy {
+    /// Bump this whenever a new model ships. The sidebar "New models available"
+    /// prompt appears when `sttEngineChosenInGeneration < currentModelGeneration`.
+    /// Generation 1 = initial Fluid v2 launch (Cohere Nano + Parakeet Ultra).
+    public static let currentModelGeneration = 1
+
     /// RAM-based recommendation (functional spec §8.6):
     /// Cohere for 16 GB+, Parakeet Ultra for < 16 GB.
     /// Apple and Whisper are never recommended.
@@ -13,8 +18,9 @@ public enum SpeechEnginePolicy {
         ramGB >= 16 ? .cohere : .parakeet
     }
 
-    /// Fixed row order for the Speech to Text Model sheet (UI design §2.5).
-    public static let sheetOrder: [SpeechEngine] = [.cohere, .parakeet, .apple, .whisper]
+    /// Fixed row order for the Speech to Text Model sheet and Re-transcribe
+    /// submenu: Cohere Nano, Parakeet Ultra, Whisper, Apple Speech.
+    public static let sheetOrder: [SpeechEngine] = [.cohere, .parakeet, .whisper, .apple]
 
     /// The vocabulary-capable engine the app should offer when vocabulary
     /// needs to be enabled but the target can't use it.

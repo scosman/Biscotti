@@ -220,8 +220,10 @@ public struct AppSettingsData: Sendable, Equatable {
     /// Apple Speech locale identifier (e.g. "en_US"). Empty = unresolved.
     public var appleSpeechLocale: String
 
-    /// Whether the user has explicitly chosen an STT engine. Default false.
-    public var sttEngineChosenByUser: Bool
+    /// Generation counter for model awareness. Default 0 (never seen the
+    /// selection screen). The sidebar prompt appears when this is less than
+    /// `SpeechEnginePolicy.currentModelGeneration`.
+    public var sttEngineChosenInGeneration: Int
 
     /// The shipped default for `customVocabularyEnabled` when the user has made
     /// no choice. Custom vocabulary is in beta, so it starts off. Flipping this
@@ -255,7 +257,7 @@ public struct AppSettingsData: Sendable, Equatable {
         mcpServerEnabled: Bool = false,
         sttEngineSelection: String = "",
         appleSpeechLocale: String = "",
-        sttEngineChosenByUser: Bool = false
+        sttEngineChosenInGeneration: Int = 0
     ) {
         self.customVocabulary = customVocabulary
         self.launchAtLogin = launchAtLogin
@@ -275,7 +277,7 @@ public struct AppSettingsData: Sendable, Equatable {
         self.mcpServerEnabled = mcpServerEnabled
         self.sttEngineSelection = sttEngineSelection
         self.appleSpeechLocale = appleSpeechLocale
-        self.sttEngineChosenByUser = sttEngineChosenByUser
+        self.sttEngineChosenInGeneration = sttEngineChosenInGeneration
     }
 }
 
@@ -649,7 +651,7 @@ public extension DataStore {
                 mcpServerEnabled: existing.mcpServerEnabled,
                 sttEngineSelection: existing.sttEngineSelection,
                 appleSpeechLocale: existing.appleSpeechLocale,
-                sttEngineChosenByUser: existing.sttEngineChosenByUser
+                sttEngineChosenInGeneration: existing.sttEngineChosenInGeneration
             )
         }
         // Create the singleton with defaults
@@ -686,7 +688,7 @@ public extension DataStore {
             mcpServerEnabled: model.mcpServerEnabled,
             sttEngineSelection: model.sttEngineSelection,
             appleSpeechLocale: model.appleSpeechLocale,
-            sttEngineChosenByUser: model.sttEngineChosenByUser
+            sttEngineChosenInGeneration: model.sttEngineChosenInGeneration
         )
         mutate(&dto)
 
@@ -708,7 +710,7 @@ public extension DataStore {
         model.mcpServerEnabled = dto.mcpServerEnabled
         model.sttEngineSelection = dto.sttEngineSelection
         model.appleSpeechLocale = dto.appleSpeechLocale
-        model.sttEngineChosenByUser = dto.sttEngineChosenByUser
+        model.sttEngineChosenInGeneration = dto.sttEngineChosenInGeneration
         try save()
     }
 

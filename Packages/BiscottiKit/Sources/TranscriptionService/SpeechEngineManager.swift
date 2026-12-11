@@ -21,11 +21,12 @@ public final class SpeechEngineManager {
     /// User's explicit engine choice. `nil` = no explicit choice (follow recommendation).
     public private(set) var selection: SpeechEngine?
 
-    /// Whether the user has explicitly chosen an STT engine. Default false.
-    /// Set true only by explicit user actions (sheet choose/download, onboarding
-    /// engine pick, sidebar upgrade prompt). App-made writes (pin,
+    /// Generation counter for model awareness. Default 0 (never seen the
+    /// selection screen). Set to `currentModelGeneration` when the user sees
+    /// the model-choice sheet (any entry), completes onboarding's model step,
+    /// or clicks the sidebar upgrade prompt. App-made writes (pin,
     /// persistTargetIfUnset) do NOT set it.
-    public private(set) var sttEngineChosenByUser: Bool = false
+    public private(set) var sttEngineChosenInGeneration: Int = 0
 
     /// Current Apple Speech availability.
     public private(set) var appleAvailability: AppleSpeechAvailability = .requiresOSUpdate(
@@ -174,10 +175,11 @@ public final class SpeechEngineManager {
         storedPreference && isVocabularyCapable(target)
     }
 
-    /// Whether the sidebar should show the upgrade prompt.
-    /// True when the user is on Whisper by default (never chose intentionally).
+    /// Whether the sidebar should show the "New models available" prompt.
+    /// True when the user has not seen the current generation's model choices.
+    /// Applies to any selected engine — not just Whisper (user decision).
     public var showUpgradePrompt: Bool {
-        target == .whisper && !sttEngineChosenByUser
+        sttEngineChosenInGeneration < SpeechEnginePolicy.currentModelGeneration
     }
 
     // MARK: - Dependencies
@@ -228,7 +230,7 @@ public final class SpeechEngineManager {
 
     /// Sets selection, persists `sttEngineSelection`. When the engine is
     /// `.apple`, also persists `appleSpeechLocale` if the stored value is empty.
-    /// Does NOT set `sttEngineChosenByUser`.
+    /// Does NOT set `sttEngineChosenInGeneration`.
     private func writeSelection(_ engine: SpeechEngine) async {
         selection = engine
         let locale = appleLocale
@@ -244,17 +246,18 @@ public final class SpeechEngineManager {
         }
     }
 
-    /// Sets selection AND marks `sttEngineChosenByUser = true`. Used for
+    /// Sets selection AND marks the current model generation. Used for
     /// explicit user actions (choose/download in sheet, onboarding pick,
     /// sidebar upgrade prompt).
     public func writeSelectionChosen(_ engine: SpeechEngine) async {
         selection = engine
-        sttEngineChosenByUser = true
+        sttEngineChosenInGeneration = SpeechEnginePolicy.currentModelGeneration
         let locale = appleLocale
+        let gen = SpeechEnginePolicy.currentModelGeneration
         do {
             try await store.updateSettings { settings in
                 settings.sttEngineSelection = engine.rawValue
-                settings.sttEngineChosenByUser = true
+                settings.sttEngineChosenInGeneration = gen
                 if engine == .apple, settings.appleSpeechLocale.isEmpty {
                     settings.appleSpeechLocale = locale
                 }
@@ -302,7 +305,7 @@ public final class SpeechEngineManager {
     private func refreshSettings() async {
         let settings = await (try? store.settings()) ?? AppSettingsData()
         selection = SpeechEngine(rawValue: settings.sttEngineSelection)
-        sttEngineChosenByUser = settings.sttEngineChosenByUser
+        sttEngineChosenInGeneration = settings.sttEngineChosenInGeneration
     }
 
     private func refreshDownloadStates() async {
@@ -343,7 +346,7 @@ public final class SpeechEngineManager {
 
 public extension SpeechEngineManager {
     /// Download an engine. Saves selection immediately before the download starts.
-    /// Sets `sttEngineChosenByUser = true` (this is an explicit user action).
+    /// Sets `sttEngineChosenInGeneration` to current (this is an explicit user action).
     func download(_ engine: SpeechEngine) async {
         guard canStartDownload(engine) else { return }
         await writeSelectionChosen(engine)
@@ -356,7 +359,7 @@ public extension SpeechEngineManager {
     }
 
     /// Select an already-ready engine. Requires `isReady(engine)`.
-    /// Sets `sttEngineChosenByUser = true` (this is an explicit user action).
+    /// Sets `sttEngineChosenInGeneration` to current (this is an explicit user action).
     func choose(_ engine: SpeechEngine) async {
         guard isReady(engine) else { return }
         await writeSelectionChosen(engine)
@@ -419,7 +422,7 @@ public extension SpeechEngineManager {
     }
 
     /// Persist the target engine as the selection if no explicit choice was made.
-    /// Does NOT set `sttEngineChosenByUser` — this is an app-made write.
+    /// Does NOT set `sttEngineChosenInGeneration` — this is an app-made write.
     func persistTargetIfUnset() async {
         guard selection == nil else { return }
         await writeSelection(target)
@@ -428,7 +431,7 @@ public extension SpeechEngineManager {
     /// Pin existing Whisper users to Whisper when the recommendation changes.
     /// Conditions: recommended is not .whisper, no explicit selection, onboarding
     /// done, and Whisper is downloaded. Idempotent: once a selection exists,
-    /// this is a no-op. Does NOT set `sttEngineChosenByUser`.
+    /// this is a no-op. Does NOT set `sttEngineChosenInGeneration`.
     func pinExistingUserIfNeeded(onboardingComplete: Bool) async {
         guard recommended != .whisper else { return }
         guard selection == nil else { return }
@@ -437,17 +440,35 @@ public extension SpeechEngineManager {
         await writeSelection(.whisper)
     }
 
-    /// Called when the user taps the sidebar upgrade prompt. Sets the
-    /// chosen-by-user flag immediately (seeing the choices is a choice).
-    /// The UI opens Settings/sheet after calling this.
-    func handleUpgradePromptTapped() async {
-        sttEngineChosenByUser = true
+    /// Mark that the user has seen the current generation's model choices.
+    /// Called when the model-choice sheet opens (any entry point) and when
+    /// onboarding's model step completes. A new user who finishes onboarding
+    /// has just seen the current models and should not see "New models available."
+    func markModelGenerationSeen() async {
+        guard sttEngineChosenInGeneration < SpeechEnginePolicy.currentModelGeneration else { return }
+        sttEngineChosenInGeneration = SpeechEnginePolicy.currentModelGeneration
+        let gen = SpeechEnginePolicy.currentModelGeneration
         do {
             try await store.updateSettings { settings in
-                settings.sttEngineChosenByUser = true
+                settings.sttEngineChosenInGeneration = gen
             }
         } catch {
-            logger.error("Failed to persist sttEngineChosenByUser: \(error)")
+            logger.error("Failed to persist sttEngineChosenInGeneration: \(error)")
+        }
+    }
+
+    /// Called when the user taps the sidebar upgrade prompt. Sets the
+    /// generation to current immediately (seeing the choices is a choice).
+    /// The UI opens Settings/sheet after calling this.
+    func handleUpgradePromptTapped() async {
+        sttEngineChosenInGeneration = SpeechEnginePolicy.currentModelGeneration
+        let gen = SpeechEnginePolicy.currentModelGeneration
+        do {
+            try await store.updateSettings { settings in
+                settings.sttEngineChosenInGeneration = gen
+            }
+        } catch {
+            logger.error("Failed to persist sttEngineChosenInGeneration: \(error)")
         }
     }
 

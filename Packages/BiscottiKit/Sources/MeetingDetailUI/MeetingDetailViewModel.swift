@@ -1043,7 +1043,8 @@ public extension MeetingDetailViewModel {
     /// Enqueues a re-transcription of this meeting with a specific engine
     /// (one-off override) + AI auto-enhancements. Goes through the
     /// post-processing queue like ``reTranscribe()``. Does not change the
-    /// user's engine selection.
+    /// user's engine selection. Switches to the Transcript tab so the user
+    /// sees the in-progress spinner (user feedback).
     func reTranscribe(with engine: SpeechEngine) {
         let config: TranscriptionConfig = switch engine {
         case .apple:
@@ -1056,6 +1057,7 @@ public extension MeetingDetailViewModel {
             .parakeet()
         }
         core.enqueueReTranscription(meetingID: meetingID, config: config)
+        selectedTab = .transcript
     }
 }
 

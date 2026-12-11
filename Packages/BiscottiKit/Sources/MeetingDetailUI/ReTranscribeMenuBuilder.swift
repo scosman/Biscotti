@@ -20,7 +20,7 @@ public struct ReTranscribeMenuItem: Equatable, Identifiable, Sendable {
 /// Builds the Re-transcribe submenu items from engine state.
 ///
 /// Pure and testable: no dependencies on managers or views. Produces
-/// four items in sheet order (Cohere, Parakeet, Apple, Whisper).
+/// four items in sheet order (Cohere, Parakeet, Whisper, Apple).
 public enum ReTranscribeMenuBuilder {
     /// Builds the submenu items in `SpeechEnginePolicy.sheetOrder`.
     ///

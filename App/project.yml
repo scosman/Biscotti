@@ -60,6 +60,8 @@ targets:
       - package: BiscottiKit
         product: Intelligence
       - package: BiscottiKit
+        product: LicenceData
+      - package: BiscottiKit
         product: MenuBarUI
       - package: BiscottiKit
         product: Notifications

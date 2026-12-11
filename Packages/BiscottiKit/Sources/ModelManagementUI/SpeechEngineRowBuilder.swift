@@ -142,7 +142,11 @@ public enum SpeechEngineRowBuilder {
         let isReady = unavailable == nil && snap.apple == .downloaded
         let selection = appleSelection(unavailable: unavailable, isReady: isReady, snap: snap)
         let langInput = snap.languages[.apple]
-        let traits = appleTraits(unavailable: unavailable, isReady: isReady, langInput: langInput, snap: snap)
+        // When Apple is unavailable, hide the trait grid entirely —
+        // the footer shows the unavailable message instead (user feedback).
+        let traits: [SpeechEngineRow.Trait] = unavailable == nil
+            ? appleTraits(unavailable: unavailable, isReady: isReady, langInput: langInput, snap: snap)
+            : []
         let progress = appleProgress(unavailable: unavailable, snap: snap)
         let action = appleAction(unavailable: unavailable, isReady: isReady, snap: snap)
         let techLine = appleTechnicalLine(isReady: isReady, snap: snap)
@@ -194,10 +198,10 @@ public enum SpeechEngineRowBuilder {
         let builtInText = isReady ? "Built in, no download" : "Built into macOS"
         let langTrait = langTraitForEngine(langInput, engine: .apple)
         return [
-            .init(text: "5\u{00D7} faster", isPro: true),
-            .init(text: builtInText, isPro: true),
+            .init(text: "Good accuracy", isPro: true),
+            .init(text: "Fast \u{2013} 65\u{00D7}", isPro: true),
             langTrait,
-            .init(text: "No custom vocabulary", isPro: false)
+            .init(text: builtInText, isPro: true)
         ]
     }
 
@@ -272,10 +276,10 @@ public enum SpeechEngineRowBuilder {
     private static func whisperTraits(langInput: LanguageTraitInput?) -> [SpeechEngineRow.Trait] {
         let langTrait = langTraitForEngine(langInput, engine: .whisper)
         return [
+            .init(text: "High accuracy", isPro: true),
+            .init(text: "Slowest \u{2013} 15\u{00D7}", isPro: false),
             langTrait,
-            .init(text: "Custom vocabulary", isPro: true),
-            .init(text: "Better with jargon & rare words", isPro: true),
-            .init(text: "Slowest", isPro: false)
+            .init(text: "Custom vocabulary", isPro: true)
         ]
     }
 
@@ -305,7 +309,7 @@ public enum SpeechEngineRowBuilder {
         let hasDisk = snap.hasEnoughDisk[.whisper] ?? true
         if case .downloading = snap.whisper { return .none }
         if case .failed = snap.whisper { return .retry }
-        if isReady { return .delete(enabled: !snap.isJobInFlight) }
+        if isReady { return .delete(enabled: true) }
         return .download(enabled: !snap.isAnyDownloadInFlight && hasDisk)
     }
 
@@ -343,10 +347,15 @@ public enum SpeechEngineRowBuilder {
     }
 
     private static func fluidTraits(_ engine: SpeechEngine, langInput: LanguageTraitInput?) -> [SpeechEngineRow.Trait] {
-        let speedText = engine == .cohere ? "60\u{00D7} faster" : "250\u{00D7} faster"
+        let speedText = engine == .cohere
+            ? "Fast \u{2013} 60\u{00D7}"
+            : "Very fast \u{2013} 250\u{00D7}"
+        let accuracyText = engine == .cohere
+            ? "Highest accuracy"
+            : "High accuracy"
         let langTrait = langTraitForEngine(langInput, engine: engine)
         return [
-            .init(text: "Most accurate", isPro: true),
+            .init(text: accuracyText, isPro: true),
             .init(text: speedText, isPro: true),
             langTrait,
             .init(text: "No custom vocabulary", isPro: false)
@@ -380,7 +389,7 @@ public enum SpeechEngineRowBuilder {
         if case .downloading = state { return .none }
         if case .preparing = state { return .none }
         if case .failed = state { return .retry }
-        if isReady { return .delete(enabled: !snap.isJobInFlight) }
+        if isReady { return .delete(enabled: true) }
         return .download(enabled: !snap.isAnyDownloadInFlight && hasDisk)
     }
 }
@@ -397,7 +406,7 @@ private func langTraitForEngine(
         // Fallback: no language data provided
         return switch engine {
         case .whisper:
-            .init(text: "100 languages, auto-detection", isPro: true)
+            .init(text: "99 languages, auto-detection", isPro: true)
         case .apple:
             .init(text: "Manual selection", isPro: false)
         case .cohere:

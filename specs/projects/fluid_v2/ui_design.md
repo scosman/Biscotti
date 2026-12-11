@@ -55,8 +55,8 @@ With four engines, relative claims must stay true. Speed is always stated relati
 
 | Engine | Today | New |
 |---|---|---|
-| Whisper | ✓ "Better with jargon & rare words" · ✓ "Any of 100 languages" · ✓ "Custom vocabulary" · – "5× slower" | ✓ **"100 languages, auto-detection"** + help tag · ✓ "Custom vocabulary" · ✓ **{Whisper strength}** · – **"Slowest"** |
-| Apple Speech | ✓ "5× faster" · ✓ "Built in, no download" · – "1 language" + locale pop-up · – "No custom vocabulary" | ✓ "5× faster" · ✓ "Built in, no download" · – **"{N} languages, manual selection"** + help tag · – "No custom vocabulary". The locale pop-up moves out of the grid (§2.7). |
+| Whisper | ✓ "Better with jargon & rare words" · ✓ "Any of 100 languages" · ✓ "Custom vocabulary" · – "5× slower" | ✓ "High accuracy" · – "Slowest -- 15x" · ✓ "99 languages, auto-detection" + help tag · ✓ "Custom vocabulary" |
+| Apple Speech | ✓ "5× faster" · ✓ "Built in, no download" · – "1 language" + locale pop-up · – "No custom vocabulary" | ✓ "Good accuracy" · ✓ "Fast -- 65x" · – "{N} languages, manual selection" + help tag · ✓ "Built in, no download" / "Built into macOS". Locale pop-up below the grid (§2.7). Traits hidden when unavailable. |
 | {Name} | — | §2.2 |
 
 `{Whisper strength}`: keep "Better with jargon & rare words" only if the test still shows Whisper ahead of the locked model on technical terms. Otherwise use "Most mature" (it has the longest track record in Biscotti). Chosen at the lock.
@@ -73,9 +73,9 @@ The `confirmationDialog` and `.alert` mechanics are unchanged.
 
 ### 2.5 Row order
 
-Fixed: **Cohere Nano, Parakeet Ultra, Apple Speech, Whisper**, on every macOS version.
+Fixed: **Cohere Nano, Parakeet Ultra, Whisper, Apple Speech**, on every macOS version.
 - The two Fluid models are first because they are the new engines and the intended defaults.
-- Whisper is last: it is accurate but slow, kept as the "long-tail language" choice.
+- Apple Speech is last: it is opt-in (macOS 26+ only) and manual-language-selection.
 - The Recommended badge marks the default wherever it sits. The order never moves with the selection, so rows don't jump when the user changes models.
 
 ### 2.6 Delete fallback and its sentence
@@ -93,7 +93,7 @@ Every row's language trait follows one pattern, so users can compare coverage at
 | Engine | Trait text | Pro/tradeoff |
 |---|---|---|
 | {Name} | "{LangCount} languages, auto-detection" | ✓ pro |
-| Whisper | "100 languages, auto-detection" | ✓ pro |
+| Whisper | "99 languages, auto-detection" | ✓ pro |
 | Apple Speech | "{N} languages, manual selection" | – tradeoff |
 
 **Help tag text.** For more than **16** languages: two paragraphs separated by a blank line, the top languages by popularity first, then the full list alphabetically. For 16 or fewer: one list in popularity order (see *Short lists* below).
@@ -110,16 +110,16 @@ You must select a language. {count} languages including {common}.
 
 All languages: {all}.
 ```
-Example (Whisper): "Automatic language detection for 100 languages including English, Spanish, French, German, Portuguese, Italian, Chinese, Japanese, Korean and Russian.\n\nAll languages: Afrikaans, Albanian, Amharic, …, Yoruba."
+Example (Whisper): "Automatic language detection for 99 languages including English, Spanish, French, German, Portuguese, Italian, Chinese, Japanese, Korean and Russian.\n\nAll languages: Afrikaans, Albanian, Amharic, …, Yoruba."
 
 - **Popularity order** (one rule for every engine, so the sentences are comparable; skewed to our mostly European user base): first the fixed priority list, in order: English, Spanish, French, German, Portuguese, Italian, Chinese, Japanese, Korean, Russian, Arabic, Hindi, Dutch, Polish, Turkish, Swedish, Ukrainian, Vietnamese, Indonesian, Czech. Then the remaining languages by total speakers (L1 + L2, a fixed table in code taken from Ethnologue). A language in neither goes last, alphabetically.
 - **`{common}`:** the engine's first **10** languages in popularity order. The last two are joined with " and " (no comma before "and").
 - **Apple:** the user's current language (the saved Apple locale's language, Apple spec §6.2) is moved to the front of `{common}` and marked "(default)", e.g. "…including English (default), Spanish, …".
 - **`{all}`** (more than 16 languages only): every supported language, alphabetical by localized display name, comma-separated, ending with a period. Language names only (no regions), in the user's UI language. Includes the languages already named in `{common}`.
 - **Short lists:** if the engine supports **16 or fewer** languages, the help tag is one paragraph listing every language in **popularity order** (not alphabetical; 16 names are readable as is): "Automatic language detection for {count} languages: {list}." / Apple: "You must select a language. {count} languages: {list}." (no "including", no second paragraph; last two joined with " and "). For Apple the current language still goes first, marked "(default)". Example (Cohere, 14): "Automatic language detection for 14 languages: English, Spanish, French, German, Portuguese, Italian, Chinese, Japanese, Korean, Arabic, Dutch, Polish, Vietnamese and Greek."
-- **Help tag** = the standard macOS tooltip (HIG "Offering help", SwiftUI `.help(_:)`), already used in the app (for example "Copy to Clipboard"). It is attached to the whole trait (marker and text). No icon, button or other new affordance; the trait looks the same as the others until hovered. macOS wraps long help tags; the full 100-language list for Whisper is intended (user decision).
-- **Sources:** {Name} uses a fixed list per model (the model card's language list, kept with the method id in code). Whisper uses WhisperKit's language table (100; large-v3 includes Cantonese/yue). Apple uses the runtime supported locales, reduced to distinct languages; `{N}` is that count.
-- **Apple unavailable** (macOS 15 or `isAvailable` false): the trait shows "Manual selection" with no count, since the runtime list can't be read. Help tag: "Apple Speech requires macOS 26 or later." The row is dimmed, as today.
+- **Help tag** = the standard macOS tooltip (HIG "Offering help", SwiftUI `.help(_:)`), already used in the app (for example "Copy to Clipboard"). It is attached to the whole trait (marker and text). No icon, button or other new affordance; the trait looks the same as the others until hovered. macOS wraps long help tags; the full 99-language list for Whisper is intended (user decision).
+- **Sources:** {Name} uses a fixed list per model (the model card's language list, kept with the method id in code). Whisper uses WhisperKit's language table (99; Cantonese `yue` removed because Whisper outputs `zh` for Cantonese). Apple uses the runtime supported locales, reduced to distinct languages; `{N}` is that count.
+- **Apple unavailable** (macOS 15 or `isAvailable` false): the trait shows "Manual selection" with no count, since the runtime list can't be read. Help tag: "Apple Speech requires macOS 26 or later." Traits are hidden when unavailable (the trait grid renders nothing); the row itself is not dimmed.
 - **Apple locale pop-up moves out of the grid.** "30 languages, manual selection" plus a pop-up doesn't fit in one grid cell at 520 pt width. The pop-up moves to its own line directly below the trait grid: "Language:" (`metadataFont`, `secondaryText`) + the existing `Picker` (`.menu`, `.small`). It shows only when Apple is available. Behaviour is unchanged.
 
 ## 3. Settings
@@ -176,13 +176,15 @@ These notes record the user's rough pitch after the Phase 5 results. **The exist
 - **Cohere Nano:** recommended for 16 GB+ Macs. Pitched as the most accurate model, fast (about 60x real time), no custom vocabulary, {N} languages, {N} MB download.
 - **Parakeet Ultra:** recommended for Macs with less than 16 GB RAM. Pitched as very accurate, extremely fast (about 250x real time), {N} languages, ~~custom vocabulary~~ no custom vocabulary (gate failed 2026-12-10, `results/vocabulary.md`), {N} MB download.
 - **Apple Speech:** never recommended. Pitched as mid accuracy, fast (about 60x real time, unconfirmed), zero download, one language at a time, no custom vocabulary.
-- **Whisper:** never recommended (the "long-tail language" pick). Pitched as mid accuracy, slow (about 14x real time), 100 languages, custom vocabulary.
+- **Whisper:** never recommended (the "long-tail language" pick). Pitched as high accuracy, slowest (15x real time), 99 languages, custom vocabulary.
 
 Measured context (for reference only, not for display): Cohere about 70--75x with word timestamps after the FluidAudio strided-copy fix; Ultra about 268x; Whisper about 15x.
 
 ### 7.2 Sidebar upgrade prompt
 
-For every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (the final copy is designed in Phase 10). **No dismiss action** on the prompt. Clicking the prompt sets `sttEngineChosenByUser = true` and opens Settings → the model-choice sheet. The prompt shows when: selected engine is Whisper **and** `sttEngineChosenByUser == false`. Apple users see no prompt. New users get the RAM-appropriate Fluid engine by default, so no prompt. ~~A Whisper user with custom vocabulary can still upgrade to Parakeet Ultra (which supports vocabulary).~~ *Ultra no longer supports vocabulary (gate failed 2026-12-10). A Whisper user with custom vocabulary who upgrades to Ultra loses vocabulary support; the existing "Turn Off Custom Vocabulary?" alert covers this.* See `functional_spec.md` §8.6 item 4 for the full flag rules.
+~~For every user who has Whisper only by default (never chose it intentionally). Copy like "Upgrade to a more accurate model" (the final copy is designed in Phase 10). **No dismiss action** on the prompt. Clicking the prompt sets `sttEngineChosenByUser = true` and opens Settings → the model-choice sheet. The prompt shows when: selected engine is Whisper **and** `sttEngineChosenByUser == false`.~~ *Superseded 2026-12-10 by the generation rule.*
+
+**Generation rule (implemented 2026-12-10).** The prompt shows when `sttEngineChosenInGeneration < currentModelGeneration` for **any** engine (not only Whisper). Text: "New models available". Stamped to `currentModelGeneration` when the model sheet opens (`onAppear`) or when onboarding's model-download step completes. App-made writes do not stamp. **No dismiss action.** Clicking opens Settings and the model-choice sheet. Apple users see no prompt. New users get the RAM-appropriate Fluid engine by default, so no prompt. ~~A Whisper user with custom vocabulary can still upgrade to Parakeet Ultra (which supports vocabulary).~~ *Ultra no longer supports vocabulary (gate failed 2026-12-10). A Whisper user with custom vocabulary who upgrades to Ultra loses vocabulary support; the existing "Turn Off Custom Vocabulary?" alert covers this.* See `functional_spec.md` §8.6 item 4 for the full rules.
 
 ---
 

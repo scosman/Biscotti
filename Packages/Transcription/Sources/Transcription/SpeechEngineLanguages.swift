@@ -4,8 +4,9 @@
 /// Each list is an ordered array of ISO 639-1 codes taken from the
 /// model source (WhisperKit, FluidModelCatalog).
 public enum SpeechEngineLanguages {
-    /// WhisperKit's 100 unique ISO 639-1 language codes (from Constants.languageCodes).
-    /// Sorted alphabetically for deterministic output.
+    /// WhisperKit's 99 unique ISO 639-1 language codes (from Constants.languageCodes,
+    /// minus yue/Cantonese which is not a distinct ISO 639-1 code and the model card
+    /// lists 99 languages). Sorted alphabetically for deterministic output.
     public static let whisper: [String] = [
         "af", "am", "ar", "as", "az",
         "ba", "be", "bg", "bn", "bo", "br", "bs",
@@ -28,7 +29,7 @@ public enum SpeechEngineLanguages {
         "ta", "te", "tg", "th", "tk", "tl", "tr", "tt",
         "uk", "ur", "uz",
         "vi",
-        "yi", "yo", "yue",
+        "yi", "yo",
         "zh"
     ]
 

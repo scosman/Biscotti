@@ -44,6 +44,14 @@ public struct FakeTranscriber: Transcribing, @unchecked Sendable {
         /// Status messages to emit during `ensureModelsDownloaded`.
         public var statusMessages: [String]
 
+        /// When true, `processAudio` suspends on a continuation stored in
+        /// `processAudioResume`. Call `processAudioResume` to let it finish.
+        public var processAudioShouldBlock = false
+
+        /// Resume closure stored when `processAudioShouldBlock` is true.
+        /// Call it to unblock `processAudio`.
+        public var processAudioResume: (() -> Void)?
+
         /// Per-component presence. Defaults to `true` for all.
         public var componentPresent: [ModelComponent: Bool] = [
             .whisper: true,
@@ -115,6 +123,11 @@ public struct FakeTranscriber: Transcribing, @unchecked Sendable {
         backing.lastSystemURL = system
         backing.lastVocabulary = customVocabulary
         backing.lastConfig = config
+        if backing.processAudioShouldBlock {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                backing.processAudioResume = { continuation.resume() }
+            }
+        }
         if let error = backing.processAudioError {
             throw error
         }

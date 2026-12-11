@@ -5,9 +5,9 @@ import Testing
 struct SpeechEngineLanguagesTests {
     // MARK: - Counts
 
-    @Test("Whisper has exactly 100 codes")
+    @Test("Whisper has exactly 99 codes")
     func whisperCount() {
-        #expect(SpeechEngineLanguages.whisper.count == 100)
+        #expect(SpeechEngineLanguages.whisper.count == 99)
     }
 
     @Test("Cohere has exactly 14 codes")

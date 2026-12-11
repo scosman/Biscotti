@@ -44,8 +44,8 @@ struct SpeechModelSheetViewModelTests {
         #expect(viewModel.rows.count == 4)
         #expect(viewModel.rows[0].engine == .cohere)
         #expect(viewModel.rows[1].engine == .parakeet)
-        #expect(viewModel.rows[2].engine == .apple)
-        #expect(viewModel.rows[3].engine == .whisper)
+        #expect(viewModel.rows[2].engine == .whisper)
+        #expect(viewModel.rows[3].engine == .apple)
     }
 
     @Test("new user: recommended is Cohere (16 GB)")
@@ -55,7 +55,7 @@ struct SpeechModelSheetViewModelTests {
         await viewModel.onAppear()
 
         let cohere = viewModel.rows[0]
-        let whisper = viewModel.rows[3]
+        let whisper = viewModel.rows[2]
         #expect(cohere.isRecommended == true)
         #expect(whisper.isRecommended == false)
     }
@@ -175,6 +175,54 @@ struct SpeechModelSheetViewModelTests {
         viewModel.cancelTurnOffVocabulary()
         #expect(viewModel.showTurnOffVocabulary == false)
     }
+}
+
+// MARK: - Delete, alerts and advanced behaviour
+
+@Suite("SpeechModelSheetViewModel — Delete & Alerts")
+@MainActor
+struct SpeechModelSheetDeleteTests {
+    // MARK: - Helpers
+
+    private func makeFixture(
+        appleAvailability: AppleSpeechAvailability = .available,
+        appleInstalled: Set<String> = ["en_US"],
+        whisperPresent: Bool = true,
+        coherePresent: Bool = false,
+        parakeetPresent: Bool = false,
+        ramGB: Int = 16
+    ) throws -> (CoreFixture, SpeechModelSheetViewModel) {
+        let fix = try makeCoreFixture(
+            appleAvailability: appleAvailability,
+            appleLocales: ["en_US", "en_GB"],
+            appleEquivalent: "en_US",
+            appleInstalled: appleInstalled,
+            whisperPresent: whisperPresent,
+            coherePresent: coherePresent,
+            parakeetPresent: parakeetPresent,
+            ramGB: ramGB
+        )
+        let viewModel = SpeechModelSheetViewModel(core: fix.core)
+        return (fix, viewModel)
+    }
+
+    private func makeVocabOnFixture() async throws -> (CoreFixture, SpeechModelSheetViewModel) {
+        let fix = try makeCoreFixture(
+            appleAvailability: .available,
+            appleLocales: ["en_US", "en_GB"],
+            appleEquivalent: "en_US",
+            appleInstalled: ["en_US"],
+            whisperPresent: true,
+            ramGB: 16
+        )
+        try await fix.store.updateSettings { settings in
+            settings.customVocabularyEnabled = true
+            settings.sttEngineSelection = "whisper"
+        }
+        let viewModel = SpeechModelSheetViewModel(core: fix.core)
+        await viewModel.onAppear()
+        return (fix, viewModel)
+    }
 
     // MARK: - Delete flow
 
@@ -231,8 +279,6 @@ struct SpeechModelSheetViewModelTests {
 
     @Test("deleteMessage omits vocab warning when deleting Whisper with no fallback")
     func deleteMessageWhisperNoFallbackNoVocabWarning() async throws {
-        // Whisper is target, vocab on, but NO other engine is ready → fallback is nil.
-        // The resulting engine stays Whisper (supports vocab), so the warning must NOT appear.
         let fix = try makeCoreFixture(
             appleAvailability: .available,
             appleLocales: ["en_US"],
@@ -262,7 +308,6 @@ struct SpeechModelSheetViewModelTests {
         )
         defer { fix.cleanup() }
         let msg = viewModel.learnMoreMessage
-        // The message should mention the OS version from the engine manager
         #expect(msg.contains("macOS"))
     }
 
@@ -272,7 +317,6 @@ struct SpeechModelSheetViewModelTests {
     func setLocaleForwards() throws {
         let (fix, viewModel) = try makeFixture()
         defer { fix.cleanup() }
-        // Should forward without error
         viewModel.setLocale("en_GB")
     }
 
@@ -317,7 +361,66 @@ struct SpeechModelSheetViewModelTests {
     func turnOffVocabMessageFallback() throws {
         let (fix, viewModel) = try makeFixture()
         defer { fix.cleanup() }
-        // No pending action set
         #expect(viewModel.turnOffVocabularyMessage.contains("This model"))
+    }
+
+    // MARK: - tapDelete while transcription is in flight
+
+    @Test("tapDelete while job in flight shows cant-delete alert, no delete staged")
+    func tapDeleteWhileInFlight() async throws {
+        let fix = try makeCoreFixture(
+            appleAvailability: .available,
+            appleLocales: ["en_US"],
+            appleEquivalent: "en_US",
+            appleInstalled: ["en_US"],
+            whisperPresent: true,
+            speakerIDPresent: true,
+            ramGB: 16
+        )
+        defer { fix.cleanup() }
+
+        fix.fakeEngine.backing.processAudioShouldBlock = true
+        let meetingID = try await fix.createMeetingWithAudio()
+        Task { await fix.core.transcription.transcribe(meetingID: meetingID) }
+
+        await Task.yield()
+        await Task.yield()
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(fix.core.transcription.isJobInFlight == true)
+
+        let viewModel = SpeechModelSheetViewModel(core: fix.core)
+        viewModel.tapDelete(.whisper)
+
+        #expect(viewModel.showCantDeleteWhileTranscribing == true)
+        #expect(viewModel.deleteCandidate == nil)
+
+        fix.fakeEngine.backing.processAudioResume?()
+    }
+
+    // MARK: - onAppear stamps generation
+
+    @Test("onAppear stamps model generation so upgrade prompt hides")
+    func onAppearStampsGeneration() async throws {
+        let fix = try makeCoreFixture(
+            appleAvailability: .available,
+            appleLocales: ["en_US"],
+            appleEquivalent: "en_US",
+            appleInstalled: ["en_US"],
+            whisperPresent: true,
+            speakerIDPresent: true,
+            ramGB: 16
+        )
+        defer { fix.cleanup() }
+
+        await fix.speechEngines.refresh()
+        #expect(fix.speechEngines.sttEngineChosenInGeneration == 0)
+        #expect(fix.speechEngines.showUpgradePrompt == true)
+
+        let viewModel = SpeechModelSheetViewModel(core: fix.core)
+        await viewModel.onAppear()
+
+        #expect(fix.speechEngines.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
+        #expect(fix.speechEngines.showUpgradePrompt == false)
     }
 }

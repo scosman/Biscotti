@@ -20,9 +20,9 @@ struct SpeechEnginePolicyTests {
         #expect(SpeechEnginePolicy.recommended(ramGB: 15) == .parakeet)
     }
 
-    @Test("sheetOrder is Cohere, Parakeet, Apple, Whisper")
+    @Test("sheetOrder is Cohere, Parakeet, Whisper, Apple")
     func sheetOrderCorrect() {
-        #expect(SpeechEnginePolicy.sheetOrder == [.cohere, .parakeet, .apple, .whisper])
+        #expect(SpeechEnginePolicy.sheetOrder == [.cohere, .parakeet, .whisper, .apple])
     }
 
     @Test("vocabularyEngine returns recommended when it is capable")

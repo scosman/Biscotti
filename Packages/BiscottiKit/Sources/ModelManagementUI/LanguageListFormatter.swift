@@ -50,7 +50,7 @@ public enum LanguageListFormatter {
         "mt", "is", "cy", "eu", "gl", "ca", "lb", "la",
         "lo", "tk", "tt", "ba", "oc", "br", "mi",
         "sa", "fo", "nn", "yi", "sn", "ln", "mg", "jw", "su",
-        "tl", "haw", "bo", "as", "ht", "yue", "be"
+        "tl", "haw", "bo", "as", "ht", "be"
     ]
 
     // MARK: - Trait text

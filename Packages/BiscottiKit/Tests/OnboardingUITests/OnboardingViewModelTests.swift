@@ -526,4 +526,33 @@ struct OnboardingModelLineLabelTests {
             #expect(lineText.hasPrefix("Model: "))
         }
     }
+
+    // MARK: - Model generation stamping
+
+    @Test("advance past modelDownload stamps generation so upgrade prompt hides")
+    func advancePastModelDownloadStampsGeneration() async throws {
+        let fixture = try makeCoreFixture(
+            calendarAuthStatus: .denied,
+            whisperPresent: true,
+            speakerIDPresent: true,
+            ramGB: 16
+        )
+        defer { fixture.cleanup() }
+
+        let model = OnboardingViewModel(core: fixture.core)
+
+        // Before completing onboarding, generation is 0
+        await fixture.speechEngines.refresh()
+        #expect(fixture.speechEngines.sttEngineChosenInGeneration == 0)
+
+        // Advance through all steps: welcome -> permissions -> modelDownload -> done
+        await model.advance() // welcome -> permissions
+        await model.advance() // permissions -> modelDownload (calendar denied)
+        #expect(model.currentStep == .modelDownload)
+        await model.advance() // modelDownload -> done
+
+        // After advancing past modelDownload, generation should be stamped
+        #expect(fixture.speechEngines.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
+        #expect(fixture.speechEngines.showUpgradePrompt == false)
+    }
 }

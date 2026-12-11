@@ -38,13 +38,7 @@ extension SettingsView {
                 }
             }
         } header: {
-            HStack {
-                Text(Self.sectionTitles[4])
-                Spacer()
-                Text(Self.customVocabularyHeaderCaption)
-                    .font(Tokens.metadataFont)
-                    .foregroundStyle(Tokens.secondaryText)
-            }
+            Text(Self.sectionTitles[4])
         }
         .sheet(isPresented: $showVocabularyListSheet) {
             VocabularyListSheet(viewModel: viewModel)

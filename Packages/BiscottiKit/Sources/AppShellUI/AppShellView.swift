@@ -689,6 +689,13 @@ private struct PaneResizeDivider: View {
                     .gesture(drag)
             }
             .accessibilityHidden(true)
+            .onDisappear {
+                // A drag cut off by the list hiding never reaches `.onEnded`.
+                if dragStartWidth != nil {
+                    dragStartWidth = nil
+                    onEnd()
+                }
+            }
     }
 
     private var drag: some Gesture {

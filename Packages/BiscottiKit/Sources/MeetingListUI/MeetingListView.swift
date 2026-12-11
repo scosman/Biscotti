@@ -59,9 +59,6 @@ public struct MeetingListView: View {
         .scrollContentBackground(.hidden)
         .background(Color.listPaneBackground)
         .overlay { emptyState }
-        // Header as a top inset (not a VStack sibling) so the List stays
-        // the structural root; see the note above.
-        .safeAreaInset(edge: .top, spacing: 0) { header }
         .onDeleteCommand {
             viewModel.requestDeleteSelection()
         }
@@ -78,33 +75,6 @@ public struct MeetingListView: View {
             }
         } message: {
             Text(deleteDialogMessage)
-        }
-    }
-
-    // MARK: - Header
-
-    /// Count label plus the collapse button that hides the list.
-    private var header: some View {
-        HStack(spacing: Tokens.spacingSM) {
-            Text(viewModel.headerText)
-                .kicker()
-                .foregroundStyle(.inkSecondary)
-                .lineLimit(1)
-
-            Spacer(minLength: 0)
-
-            ListPaneToggleButton(isListVisible: true) {
-                viewModel.hideList()
-            }
-        }
-        .padding(.leading, Tokens.spacingMD)
-        .padding(.trailing, Tokens.spacingSM)
-        .frame(height: ListPaneToggleButton.barHeight)
-        .background(Color.listPaneBackground)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Tokens.hairline)
-                .frame(height: 1)
         }
     }
 

@@ -941,3 +941,51 @@ struct MeetingListPaneLayoutTests {
         #expect(MeetingListPaneLayout.clamp(fallback) == fallback)
     }
 }
+
+// MARK: - Toolbar list toggle + See all count
+
+@Suite("AppShellViewModel -- list toggle and See all")
+struct AppShellListToggleTests {
+    @Test("list toggle shows only on Meetings and flips visibility")
+    @MainActor
+    func toolbarToggle() throws {
+        let fix = try makeCoreFixture(testName: "AppShellListToggle")
+        defer { fix.cleanup() }
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        #expect(!shellVM.showsMeetingListToggle)
+
+        shellVM.selectMeeting(UUID())
+        #expect(shellVM.showsMeetingListToggle)
+        #expect(!shellVM.isMeetingListVisible)
+
+        shellVM.toggleMeetingList()
+        #expect(shellVM.isMeetingListVisible)
+        shellVM.toggleMeetingList()
+        #expect(!shellVM.isMeetingListVisible)
+
+        shellVM.showHome()
+        #expect(!shellVM.showsMeetingListToggle)
+    }
+
+    @Test("See all shows the total count, only above 4 meetings")
+    @MainActor
+    func seeAllCount() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellSeeAll")
+        defer { fix.cleanup() }
+
+        for idx in 0 ..< 4 {
+            _ = try await fix.createMeetingWithAudio(title: "Meeting \(idx)")
+        }
+        await fix.core.reloadSummaries()
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        #expect(shellVM.pastMeetingsCount == 4)
+        #expect(!shellVM.showsSeeAllPastMeetings)
+
+        _ = try await fix.createMeetingWithAudio(title: "Meeting 4")
+        await fix.core.reloadSummaries()
+        #expect(shellVM.pastMeetingsCount == 5)
+        #expect(shellVM.showsSeeAllPastMeetings)
+    }
+}

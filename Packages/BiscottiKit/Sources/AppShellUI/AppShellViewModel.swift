@@ -223,9 +223,30 @@ public final class AppShellViewModel {
         core.isMeetingListVisible
     }
 
-    /// Shows the Meetings list pane again (the detail's expand button).
+    /// Shows the Meetings list pane.
     public func showMeetingList() {
         core.setMeetingListVisible(true)
+    }
+
+    /// Toggles the Meetings list pane (the toolbar button next to Home).
+    public func toggleMeetingList() {
+        core.setMeetingListVisible(!core.isMeetingListVisible)
+    }
+
+    /// Whether the toolbar's list toggle shows: only on the Meetings screen.
+    public var showsMeetingListToggle: Bool {
+        core.route == .meetings
+    }
+
+    /// Total number of past meetings (the sidebar "See all" count).
+    public var pastMeetingsCount: Int {
+        core.summaries.count
+    }
+
+    /// Whether the sidebar shows "See all": only when there are more
+    /// meetings than the section lists.
+    public var showsSeeAllPastMeetings: Bool {
+        pastMeetingsCount > Self.sidebarSectionLimit
     }
 
     /// Second-line text for a sidebar past-meeting row (e.g. "Jun 9, 2026").

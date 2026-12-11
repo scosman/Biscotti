@@ -150,6 +150,7 @@ public struct AppShellView: View {
         .searchFocused($searchFieldFocused)
         .toolbar {
             homeToolbarItem
+            meetingListToggleToolbarItem
             recordToolbarItem
         }
         .onChange(of: viewModel.searchFocusToken) { _, _ in
@@ -340,6 +341,26 @@ private extension AppShellView {
         }
     }
 
+    /// The Meetings list hide/show toggle, right of Home. Only on the
+    /// Meetings screen.
+    @ToolbarContentBuilder
+    var meetingListToggleToolbarItem: some ToolbarContent {
+        if viewModel.showsMeetingListToggle {
+            ToolbarItem(placement: .navigation) {
+                let label = viewModel.isMeetingListVisible
+                    ? "Hide Meeting List"
+                    : "Show Meeting List"
+                Button {
+                    viewModel.toggleMeetingList()
+                } label: {
+                    Image(systemName: "sidebar.left")
+                }
+                .help(label)
+                .accessibilityLabel(label)
+            }
+        }
+    }
+
     /// Wraps `recordButton` in a `ToolbarItem`. On macOS 26+, hides the
     /// shared (Liquid Glass) background so the custom sage/red fill renders
     /// without extra system-drawn edges.
@@ -455,7 +476,9 @@ private struct PastMeetingsSidebarSection: View {
                 )
             }
 
-            seeAllRow
+            if viewModel.showsSeeAllPastMeetings {
+                seeAllRow
+            }
 
             Divider()
                 .padding(.vertical, Tokens.spacingSM)
@@ -469,6 +492,8 @@ private struct PastMeetingsSidebarSection: View {
             HStack(spacing: Tokens.spacingXS) {
                 Text("See all")
                     .font(.body)
+                Text("\(viewModel.pastMeetingsCount)")
+                    .font(.monoMeta)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
                 Spacer()
@@ -560,19 +585,6 @@ private struct MeetingsSplitView: View {
             detailPane
                 .frame(minWidth: 360, maxWidth: .infinity)
                 .background(Tokens.contentBackground)
-                .overlay(alignment: .topLeading) { expandListButton }
-        }
-    }
-
-    /// Shown in the detail's top-leading corner while the list is hidden.
-    @ViewBuilder
-    private var expandListButton: some View {
-        if !viewModel.isMeetingListVisible {
-            ListPaneToggleButton(isListVisible: false) {
-                viewModel.showMeetingList()
-            }
-            .padding(.leading, Tokens.spacingXS)
-            .frame(height: ListPaneToggleButton.barHeight)
         }
     }
 

@@ -19,7 +19,7 @@ private let logger = Logger(subsystem: "net.scosman.biscotti.audiocapture", cate
 /// Each stream writes ADTS AAC directly during capture via `ExtAudioFile` —
 /// no post-recording encode step. Route-change events are handled by
 /// reconnecting the affected engine without tearing down the session.
-public actor AudioRecorder {
+public actor AudioRecorder { // swiftlint:disable:this type_body_length
     // MARK: - Dependencies (injected via seams)
 
     private let systemEngine: any CaptureEngine
@@ -28,6 +28,8 @@ public actor AudioRecorder {
     private let permissionChecker: any SystemPermissionChecker
     private let micPermissionChecker: any MicPermissionChecker
     private let encoder: EncoderSettings
+    private let watchdogConfiguration: SystemStreamWatchdog.Configuration
+    private let isOtherAudioPlaying: @Sendable () -> Bool
 
     // MARK: - Session state
 
@@ -54,7 +56,32 @@ public actor AudioRecorder {
 
     private var stateTimer: Task<Void, Never>?
     private var routeChangeTask: Task<Void, Never>?
+    private var watchdogTask: Task<Void, Never>?
     private var stateContinuations: [UUID: AsyncStream<CaptureState>.Continuation] = [:]
+
+    // MARK: - System stream watchdog state
+
+    /// Host time of the last system engine start/reconnect. The watchdog
+    /// ignores anything before it so a fresh tap gets a full window.
+    private var watchdogArmedAtNanos: UInt64 = 0
+
+    /// Spaces out stall-triggered reconnects (with backoff while they bring
+    /// no system audio back).
+    private var stallCooldown: StallReconnectCooldown
+
+    /// A system reconnect is in flight. Route-change events and watchdog
+    /// stalls can both ask for one, and the engine's `reconnect()` is not
+    /// reentrant, so they are serialized here (see `requestSystemReconnect`).
+    private var systemReconnectInFlight = false
+
+    /// A route-change reconnect arrived while one was in flight; run once
+    /// more when it finishes so the newest device state is picked up.
+    private var systemReconnectPending = false
+
+    /// A mic reconnect is in flight. A mic and a system reconnect never run
+    /// at the same time: building the system aggregate while voice
+    /// processing reconfigures the mic is what `start()` avoids too.
+    private var micReconnectInFlight = false
 
     /// Timeout for waiting on the mic engine's first buffer before
     /// proceeding to start the system engine (seconds). Prevents a
@@ -93,13 +120,19 @@ public actor AudioRecorder {
     ///
     /// For production use, prefer `AudioRecorder.live(encoder:)` which
     /// wires the real Core Audio / AVAudioEngine implementations.
+    ///
+    /// `isOtherAudioPlaying` reports whether another process is running
+    /// audio output; the stall watchdog treats all-zero system audio as a
+    /// stall only while it returns true (see `SystemStreamWatchdog`).
     public init(
         systemEngine: some CaptureEngine,
         micEngine: some CaptureEngine,
         deviceChangeProvider: some DeviceChangeProvider,
         permissionChecker: some SystemPermissionChecker,
         micPermissionChecker: some MicPermissionChecker,
-        encoder: EncoderSettings = .voice
+        encoder: EncoderSettings = .voice,
+        watchdog: SystemStreamWatchdog.Configuration = .default,
+        isOtherAudioPlaying: @escaping @Sendable () -> Bool = { true }
     ) {
         self.systemEngine = systemEngine
         self.micEngine = micEngine
@@ -107,6 +140,12 @@ public actor AudioRecorder {
         self.permissionChecker = permissionChecker
         self.micPermissionChecker = micPermissionChecker
         self.encoder = encoder
+        watchdogConfiguration = watchdog
+        self.isOtherAudioPlaying = isOtherAudioPlaying
+        stallCooldown = StallReconnectCooldown(
+            base: watchdog.reconnectCooldown.nanoseconds,
+            maximum: watchdog.maxReconnectCooldown.nanoseconds
+        )
     }
 
     // MARK: - Permissions
@@ -225,6 +264,8 @@ public actor AudioRecorder {
         emitState()
         startStateTimer()
         startRouteChangeListener()
+        armWatchdog()
+        startWatchdog()
     }
 
     /// Requires a delivered buffer, not just a successful engine.start().
@@ -346,7 +387,7 @@ public actor AudioRecorder {
         guard lifecycle == .recording else { return }
 
         lifecycle = .finished
-        await stopRouteChangeListener()
+        await stopReconnectTriggers()
         stateTimer?.cancel()
         stateTimer = nil
 
@@ -555,15 +596,23 @@ extension AudioRecorder {
         }
     }
 
-    /// Cancels the listener and waits for a reconnect it has in progress.
-    /// `stop()` calls this before stopping the engines: otherwise a reconnect
-    /// can build a tap after the system file is closed, and nothing would
-    /// tear that tap down.
-    private func stopRouteChangeListener() async {
-        let task = routeChangeTask
+    /// Cancels the route-change listener and the watchdog, and waits for a
+    /// reconnect either has in progress. `stop()` calls this before stopping
+    /// the engines: otherwise a reconnect can build a tap after the system
+    /// file is closed, and nothing would tear that tap down. Cancelling the
+    /// listener also ends the device-change stream, which removes its Core
+    /// Audio listeners; and `lifecycle` is already `.finished`, so the output
+    /// rate the mic engine restores when it stops cannot start a reconnect.
+    private func stopReconnectTriggers() async {
+        let tasks = [routeChangeTask, watchdogTask].compactMap(\.self)
         routeChangeTask = nil
-        task?.cancel()
-        await task?.value
+        watchdogTask = nil
+        for task in tasks {
+            task.cancel()
+        }
+        for task in tasks {
+            await task.value
+        }
     }
 
     /// Maximum number of retry attempts for mic engine reconnect failures
@@ -583,7 +632,12 @@ extension AudioRecorder {
     /// itself first, and the mic engine waits for that (up to a few seconds)
     /// and restarts the existing graph; see `LiveMicCaptureEngine.reconnect()`.
     /// Events are handled in order, each after the previous reconnect, so some
-    /// are stale by then; the mic engine keeps its graph for those.
+    /// are stale by then; the mic engine keeps its graph for those. A mic
+    /// reconnect first waits for a watchdog system reconnect in flight.
+    /// On SYSTEM STALL: same system reconnect as an output change, but only
+    /// once per stall cooldown (see `StallReconnectCooldown`) and never while
+    /// a reconnect (system or mic) is in flight, so a tap that cannot
+    /// recover is not rebuilt in a loop.
     /// `isRecording` stays `true` throughout -- no audio loss.
     private func handleDeviceChange(_ event: DeviceChangeEvent) async {
         guard isRecording else { return }
@@ -591,12 +645,69 @@ extension AudioRecorder {
         switch event {
         case .outputChanged:
             logger.notice("Output device changed -- reconnecting system capture (file-preserving)")
-            await reconnectSystemEngineWithRetry()
+            await requestSystemReconnect(coalesce: true)
 
         case .inputChanged:
+            await waitForSystemReconnectToFinish()
+            guard isRecording else { return }
             logger.info("Input device changed -- reconnecting mic capture (file-preserving)")
+            micReconnectInFlight = true
             await reconnectMicEngineWithRetry()
+            micReconnectInFlight = false
+
+        case .systemStreamStalled:
+            let now = hostClockNanos()
+            let systemLastNonZero = systemEngine.streamHealth.lastNonZeroHostNanos
+            guard !stallCooldown.isActive(nowNanos: now, systemLastNonZeroNanos: systemLastNonZero) else {
+                logger.notice("System stream stall reported during cooldown -- ignoring")
+                return
+            }
+            guard !systemReconnectInFlight, !micReconnectInFlight else {
+                logger.notice("System stream stall reported during reconnect -- ignoring")
+                return
+            }
+            stallCooldown.recordReconnect(nowNanos: now, systemLastNonZeroNanos: systemLastNonZero)
+            let nextCooldown = Double(stallCooldown.cooldownNanos(systemLastNonZeroNanos: systemLastNonZero)) / 1_000_000_000
+            logger.notice("System stream stalled -- reconnecting system capture (file-preserving); next stall reconnect allowed in \(nextCooldown, privacy: .public)s")
+            await requestSystemReconnect(coalesce: false)
         }
+    }
+
+    /// Waits while a system reconnect (the watchdog's, on its own task) is in
+    /// flight, so a mic reconnect never runs alongside it. Route-change
+    /// events are handled one at a time, so only the watchdog's can be in
+    /// flight here. Ends early when the task is cancelled (`stop()`).
+    private func waitForSystemReconnectToFinish() async {
+        guard systemReconnectInFlight else { return }
+        logger.notice("Input device changed during a system reconnect -- waiting for it to finish")
+        while systemReconnectInFlight {
+            do {
+                try await Task.sleep(for: .milliseconds(25))
+            } catch {
+                return // Task cancelled (recorder stopping)
+            }
+        }
+    }
+
+    /// Serializes system reconnects from the route-change stream and the
+    /// watchdog. With `coalesce`, a request that arrives mid-reconnect runs
+    /// once more afterwards (a route change must not be dropped); without
+    /// it (watchdog), the in-flight reconnect is enough and the request is
+    /// dropped. Re-arms the watchdog when done so the rebuilt tap gets a
+    /// full stall window, even if every attempt failed -- the watchdog then
+    /// retries the system track once per cooldown instead of giving up.
+    private func requestSystemReconnect(coalesce: Bool) async {
+        if systemReconnectInFlight {
+            if coalesce { systemReconnectPending = true }
+            return
+        }
+        systemReconnectInFlight = true
+        defer { systemReconnectInFlight = false }
+        repeat {
+            systemReconnectPending = false
+            await reconnectSystemEngineWithRetry()
+            armWatchdog()
+        } while systemReconnectPending && isRecording
     }
 
     /// Reconnects the system engine with retry on transient failures.
@@ -604,8 +715,8 @@ extension AudioRecorder {
     /// The system engine's `reconnect()` includes its own settle delay to let
     /// the HAL stabilize. On failure, retries up to `systemReconnectMaxRetries`
     /// times with an additional delay between attempts. If every attempt
-    /// fails, the system track pauses until the next output change starts
-    /// another reconnect; the mic track continues.
+    /// fails, the system track pauses until the next output change or stall
+    /// check starts another reconnect; the mic track continues.
     private func reconnectSystemEngineWithRetry() async {
         var lastError: (any Error)?
         for attempt in 0 ... Self.systemReconnectMaxRetries {
@@ -633,7 +744,7 @@ extension AudioRecorder {
             }
         }
         logger.error(
-            "System engine reconnect failed after \(Self.systemReconnectMaxRetries + 1, privacy: .public) attempts — system track paused until the next output change, mic continues: \(lastError?.localizedDescription ?? "unknown", privacy: .public)"
+            "System engine reconnect failed after \(Self.systemReconnectMaxRetries + 1, privacy: .public) attempts — system track paused until the next output change or stall check, mic continues: \(lastError?.localizedDescription ?? "unknown", privacy: .public)"
         )
     }
 
@@ -674,6 +785,56 @@ extension AudioRecorder {
     }
 }
 
+// MARK: - System stream watchdog
+
+extension AudioRecorder {
+    /// Resets the stall window: nothing before now counts against the
+    /// system stream. Called after start and after every reconnect.
+    private func armWatchdog() {
+        watchdogArmedAtNanos = hostClockNanos()
+    }
+
+    /// Polls both engines' `streamHealth` and raises `.systemStreamStalled`
+    /// through the normal device-change path when the system stream has
+    /// gone silent while the mic is live. Ticks inside the cooldown or
+    /// during a reconnect are skipped silently so the log is not flooded.
+    private func startWatchdog() {
+        let interval = watchdogConfiguration.pollInterval
+        watchdogTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled, let self else { break }
+                await watchdogTick()
+            }
+        }
+    }
+
+    private func watchdogTick() async {
+        guard isRecording, !systemReconnectInFlight, !micReconnectInFlight else { return }
+        let now = hostClockNanos()
+        let system = systemEngine.streamHealth
+        guard !stallCooldown.isActive(nowNanos: now, systemLastNonZeroNanos: system.lastNonZeroHostNanos) else { return }
+
+        let mic = micEngine.streamHealth
+        guard let stall = SystemStreamWatchdog.evaluate(
+            system: system,
+            mic: mic,
+            armedAtNanos: watchdogArmedAtNanos,
+            nowNanos: now,
+            stallWindowNanos: watchdogConfiguration.stallWindow.nanoseconds,
+            isOtherAudioPlaying: isOtherAudioPlaying
+        ) else { return }
+
+        let sinceBuffer = Double(now &- max(system.lastBufferHostNanos, watchdogArmedAtNanos)) / 1_000_000_000
+        let sinceNonZero = Double(now &- max(system.lastNonZeroHostNanos, watchdogArmedAtNanos)) / 1_000_000_000
+        let sinceMic = Double(now &- mic.lastNonZeroHostNanos) / 1_000_000_000
+        logger.notice(
+            "System stream watchdog: \(String(describing: stall), privacy: .public) -- lastBuffer=\(sinceBuffer, privacy: .public)s ago, lastNonZero=\(sinceNonZero, privacy: .public)s ago, micNonZero=\(sinceMic, privacy: .public)s ago"
+        )
+        await handleDeviceChange(.systemStreamStalled)
+    }
+}
+
 // MARK: - Live factory
 
 public extension AudioRecorder {
@@ -688,7 +849,8 @@ public extension AudioRecorder {
             deviceChangeProvider: LiveDeviceChangeProvider(),
             permissionChecker: permissionChecker,
             micPermissionChecker: LiveMicPermissionChecker(),
-            encoder: encoder
+            encoder: encoder,
+            isOtherAudioPlaying: { CoreAudioHelpers.isAnyProcessRunningOutput(excluding: getpid()) }
         )
     }
 }

@@ -63,6 +63,35 @@ public extension TestScript {
                     + "continues through every transition (a short silence at each switch is fine). "
                     + "System audio that ends early while the mic continues is a failure."
             ),
+            .instruction(
+                id: "ac_output_rate_setup",
+                text: "Same-device output format change (GitHub #88). Use built-in or wired speakers/headphones "
+                    + "as the default output (AirPods output refuses most rate changes). Press 'Run' on Start "
+                    + "Recording, play continuous system audio (music or a video) and keep talking. After ~10 s "
+                    + "press 'Run' on the next step: it switches the output's sample rate (e.g. 48 kHz → 44.1 kHz), "
+                    + "holds 8 s, switches back and holds 8 s more. When it reports Done, press 'Run' on Stop "
+                    + "Recording. Manual fallback: change the output's Format in Audio MIDI Setup the same way. "
+                    + "The switch can make the voice-processing mic restart; if it rebuilds, it sets the output "
+                    + "straight back to the input's rate (log: `Mic output rate request`), so expect extra switches. "
+                    + "AirPods variant: default input = built-in mic, output = AirPods; record with music playing, "
+                    + "then join a call in a meeting app that uses the AirPods mic (the AirPods switch to HFP)."
+            ),
+            .action(
+                id: "ac_output_rate_flip",
+                label: "Switch the default output's sample rate and back (while recording)",
+                run: { _ in /* wired by the app target */ }
+            ),
+            .humanQuestion(
+                id: "ac_output_rate_recovery",
+                prompt: "After Stop Recording: (1) system.aac has audio after each rate switch (a short gap at "
+                    + "each switch is fine; audio that ends, turns choppy or changes speed is a failure); "
+                    + "(2) `python3 Tools/aac_track_report.py ~/Documents/ManualTestApp/Captures` shows "
+                    + "mic - system within about ±0.1 s; (3) the log has `Output device format changed` and "
+                    + "`reconnecting system capture` for each switch: `/usr/bin/log show --last 10m --style "
+                    + "compact --info --predicate 'subsystem == \"net.scosman.biscotti.audiocapture\" AND "
+                    + "(eventMessage CONTAINS[c] \"format changed\" OR eventMessage CONTAINS[c] \"reconnect\" OR "
+                    + "eventMessage CONTAINS \"watchdog\")'`."
+            ),
             .humanQuestion(
                 id: "ac_meet_close_midcapture",
                 prompt: "Start capture with a Google Meet instant meeting already running; speak; "

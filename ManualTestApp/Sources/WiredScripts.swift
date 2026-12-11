@@ -111,6 +111,13 @@ enum WiredScripts {
                             )
                         }
                     }
+                case "ac_output_rate_flip":
+                    return .action(id: id, label: label) { status in
+                        guard activeRecorder.withLock({ $0 != nil }) else {
+                            throw OutputRateFlip.Failure("No recording is running. Run Start Recording first.")
+                        }
+                        try await OutputRateFlip.run(status: status)
+                    }
                 default:
                     return step
                 }

@@ -226,3 +226,30 @@ If a resume looks missed or late, check whether Core Audio told us. AudioCapture
 ```
 
 No `Listener fired: obj=<new obj> IsRunningInput` for the returning process → Core Audio never reported it (or we had no listener: look for its obj ID in a `Reconcile … added=` line). A listener fire with no `Snapshot changed` showing it in `mic=[…]` → the monitor's snapshot did not see `IsRunningInput` true. For a real Biscotti run, the AppCore side is in category `Detection`: `Auto-stop countdown begin: 10s`, `Auto-stop countdown cancelled: reason=keepRecording|micUsersResumed|recordingStopped`, `Auto-stop countdown fired: reason=fired`, and `Received .allMicUsersStopped|.micUsersResumed -- …` when an event caused no countdown change.
+
+## 8. Before/after test for same-device output format changes
+
+GitHub #88: a sample-rate change on the **same** default output device (AirPods A2DP → HFP when another app opens their mic while Biscotti records from a different input; another app or Audio MIDI Setup changing the output's nominal rate) fires no default-device notification, so before PR #109 nothing reconnected the system tap. The fix has two triggers, each started by one line (see the README note on #88):
+
+| Trigger | Line | Comment it out to disable |
+|---|---|---|
+| Output-rate listeners (`OutputDeviceFormatWatcher`) | `formatWatcher.start()` in `LiveDeviceChangeProvider.deviceChanges()` | no per-device listeners are registered; default-device changes still reconnect |
+| Stall watchdog | `startWatchdog()` at the end of `AudioRecorder.start(paths:)` | no stall checks |
+
+With both commented out, everything still compiles and the recorder behaves as before the fix. There is no runtime switch: build once with the lines commented out, once without.
+
+**Scenario** (ManualTestApp → Audio Capture): steps `ac_output_rate_setup` / `ac_output_rate_flip` / `ac_output_rate_recovery`. Default output = built-in or wired speakers (AirPods output refuses most rate changes). Start Recording, play continuous music and talk, after ~10 s run `ac_output_rate_flip` (48 kHz → 44.1 kHz for 8 s, then back for 8 s; it picks 48 kHz when the output is at 44.1 kHz), then Stop Recording. Audio MIDI Setup (output → Format) is the manual fallback. AirPods variant: default input = built-in mic, output = AirPods, record with music playing, then join a call in a meeting app that uses the AirPods mic.
+
+The switch also reaches the voice-processing mic, which uses the output device: it may restart, and if it rebuilds, `ensureOutputRateMatchesInput()` sets the output straight back to the input's rate (`Mic output rate request` in the log). Count the rate switches from the log, not from the action.
+
+**Measure** each run:
+
+```
+python3 Tools/aac_track_report.py ~/Documents/ManualTestApp/Captures
+/usr/bin/log show --last 10m --style compact --info --predicate \
+  'subsystem == "net.scosman.biscotti.audiocapture" AND (eventMessage CONTAINS[c] "format changed" OR eventMessage CONTAINS[c] "reconnect" OR eventMessage CONTAINS "watchdog" OR eventMessage CONTAINS "gap fill" OR eventMessage CONTAINS "Mic output rate" OR eventMessage CONTAINS "Capture st")'
+```
+
+1. **Fix disabled:** record the outcome, whatever it is. Possible results: the system track goes silent after the first switch (watchdog territory), keeps audio but plays at the wrong speed or turns choppy (`mic − system` drifts by about the rate ratio; many small `System gap fill` lines), or is fine (Core Audio coped; also a valid finding). No `Output device format changed` lines.
+2. **Fix enabled:** `Output device format changed: device N nominal 48000.0 Hz, … -> nominal 44100.0 Hz, …` then `Output device changed -- reconnecting system capture` and `Reconnect: tap format 44100.0 Hz 1 ch (was 48000.0 Hz)` for each switch (both listeners' notifications for one switch are read once, 300 ms after the first; a second reconnect follows only if the stream rate settles later than that). The system track has audio after both switches with only a short gap at each, and `mic − system` is within about ±0.1 s. `System stream watchdog: …` lines appear only if the tap stalled without a format notification.
+3. Check that stopping did not reconnect: no `reconnecting system capture` after the `Capture stopped` line, even though the mic engine restores the output rate at stop when it changed it at start (`Mic output rate request`).

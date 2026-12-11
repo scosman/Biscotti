@@ -68,7 +68,12 @@ struct OutputFormatBaseline: Equatable {
             format = newFormat
             return nil
         }
-        guard newFormat.differs(from: old) else { return nil }
+        guard newFormat.differs(from: old) else {
+            // A stream rate that became readable is adopted without a report,
+            // so a later stream-only change is compared against it.
+            if old.streamRate == nil, newFormat.streamRate != nil { format = newFormat }
+            return nil
+        }
         format = newFormat
         return Change(previous: old, current: newFormat)
     }

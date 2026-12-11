@@ -45,6 +45,14 @@ struct OutputFormatBaselineTests {
         #expect(change != nil)
         let streamAppears = baseline.observe(OutputDeviceFormat(nominalRate: 44100, streamRate: 44100))
         #expect(streamAppears == nil, "a stream rate becoming readable is not a change")
+        let streamOnly = baseline.observe(OutputDeviceFormat(nominalRate: 44100, streamRate: 24000))
+        #expect(
+            streamOnly == Change(
+                previous: OutputDeviceFormat(nominalRate: 44100, streamRate: 44100),
+                current: OutputDeviceFormat(nominalRate: 44100, streamRate: 24000)
+            ),
+            "the adopted stream rate is the baseline for a later stream-only change"
+        )
     }
 
     @Test("Repeated notifications without a change are dropped")

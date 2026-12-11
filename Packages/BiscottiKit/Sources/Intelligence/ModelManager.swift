@@ -180,7 +180,7 @@ public final class ModelManager {
         // Migration: if the selection is empty or stale, persist the resolved active
         if let resolved = activeModelID, resolved != selectedModelID {
             selectedModelID = resolved
-            try? await store.updateSettings { settings in
+            _ = try? await store.updateSettings { settings in
                 settings.selectedModelID = resolved
             }
         }
@@ -273,7 +273,7 @@ public final class ModelManager {
                 await selectModel(id: fallback.id)
             } else {
                 selectedModelID = ""
-                try? await store.updateSettings { settings in
+                _ = try? await store.updateSettings { settings in
                     settings.selectedModelID = ""
                 }
             }
@@ -289,7 +289,7 @@ public final class ModelManager {
     /// — this is a pure clear.
     public func clearSelectedModel() async {
         selectedModelID = ""
-        try? await store.updateSettings { settings in
+        _ = try? await store.updateSettings { settings in
             settings.selectedModelID = ""
         }
     }
@@ -306,7 +306,7 @@ public final class ModelManager {
         guard ModelSuitability.canRun(model, ram: ram) else { return }
 
         selectedModelID = id
-        try? await store.updateSettings { settings in
+        _ = try? await store.updateSettings { settings in
             settings.selectedModelID = id
         }
     }

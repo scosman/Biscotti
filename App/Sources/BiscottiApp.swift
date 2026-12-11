@@ -48,9 +48,9 @@ struct BiscottiApp: App {
         // This is the right primitive for a single-main-window menu-bar app.
         Window("", id: "main") {
             WindowRootView(launchState: appDelegate.launchState)
-                .frame(minWidth: 640, minHeight: 400)
+                .frame(minWidth: 1045, minHeight: 645)
         }
-        .defaultSize(width: 1000, height: 640)
+        .defaultSize(width: 1045, height: 645)
         .commands {
             // Replace the standard About menu item with one that
             // opens the custom About window (icon, version, licences).

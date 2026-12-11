@@ -646,8 +646,9 @@ struct DeleteSelectNeighborTests {
         // Summaries are newest-first: [C, B, A]
         #expect(fix.core.summaries.map(\.id) == [idC, idB, idA])
 
-        // Select B
+        // Select B, then show the list (neighbor selection is list mode)
         fix.core.select(idB)
+        fix.core.showMeetings()
         #expect(fix.core.meetingsSelection == [idB])
 
         // Delete B -> should select the NEXT element (A, since B is at index 1)
@@ -670,6 +671,7 @@ struct DeleteSelectNeighborTests {
 
         // Summaries: [B, A]. Select A (last in the list).
         fix.core.select(idA)
+        fix.core.showMeetings()
 
         // Delete A -> should select B (the one before)
         await fix.core.deleteMeeting(meetingID: idA)
@@ -687,10 +689,33 @@ struct DeleteSelectNeighborTests {
         await fix.core.reloadSummaries()
 
         fix.core.select(id)
+        fix.core.showMeetings()
         await fix.core.deleteMeeting(meetingID: id)
 
         #expect(fix.core.meetingsSelection.isEmpty)
         #expect(fix.core.route == .meetings)
+    }
+
+    @Test("delete with the list hidden goes Home, no neighbor")
+    @MainActor
+    func deleteFullWidthGoesHome() async throws {
+        let fix = try makeCoreFixture(testName: "DeleteSelect")
+        defer { fix.cleanup() }
+
+        let idA = try await fix.store.createMeeting(title: "Meeting A")
+        try await Task.sleep(for: .milliseconds(10))
+        let idB = try await fix.store.createMeeting(title: "Meeting B")
+        await fix.core.reloadSummaries()
+
+        // select() opens full-width (list hidden)
+        fix.core.select(idB)
+        #expect(!fix.core.isMeetingListVisible)
+
+        await fix.core.deleteMeeting(meetingID: idB)
+
+        #expect(fix.core.route == .home)
+        #expect(fix.core.meetingsSelection.isEmpty)
+        #expect(fix.core.summaries.map(\.id) == [idA])
     }
 
     @Test("delete in search mode selects neighbor from search results order")
@@ -777,5 +802,68 @@ struct MeetingSummariesLimitTests {
 
         let limited = try await store.meetingSummaries(limit: 2)
         #expect(limited.count == 2)
+    }
+}
+
+// MARK: - Meeting list visibility
+
+@Suite("AppCore -- meeting list visibility")
+struct MeetingListVisibilityTests {
+    @Test("select hides the list; showMeetings shows it")
+    @MainActor
+    func selectHidesShowMeetingsShows() throws {
+        let fix = try makeCoreFixture(testName: "ListVisibility")
+        defer { fix.cleanup() }
+
+        #expect(fix.core.isMeetingListVisible)
+
+        let id = UUID()
+        fix.core.select(id)
+        #expect(fix.core.route == .meetings)
+        #expect(fix.core.meetingsSelection == [id])
+        #expect(!fix.core.isMeetingListVisible)
+
+        fix.core.showMeetings()
+        #expect(fix.core.isMeetingListVisible)
+        // Selection is kept (D4)
+        #expect(fix.core.meetingsSelection == [id])
+    }
+
+    @Test("a non-empty search shows the list; clearing it keeps it")
+    @MainActor
+    func searchShowsList() throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true,
+            testName: "ListVisibility"
+        )
+        defer { fix.cleanup() }
+
+        fix.core.select(UUID())
+        #expect(!fix.core.isMeetingListVisible)
+
+        fix.core.setMeetingsQuery("budget")
+        #expect(fix.core.route == .meetings)
+        #expect(fix.core.isMeetingListVisible)
+
+        fix.core.setMeetingsQuery("")
+        #expect(fix.core.isMeetingListVisible)
+    }
+
+    @Test("setMeetingListVisible toggles without changing route or selection")
+    @MainActor
+    func toggleKeepsRouteAndSelection() throws {
+        let fix = try makeCoreFixture(testName: "ListVisibility")
+        defer { fix.cleanup() }
+
+        let id = UUID()
+        fix.core.select(id)
+
+        fix.core.setMeetingListVisible(true)
+        #expect(fix.core.isMeetingListVisible)
+        fix.core.setMeetingListVisible(false)
+        #expect(!fix.core.isMeetingListVisible)
+
+        #expect(fix.core.route == .meetings)
+        #expect(fix.core.meetingsSelection == [id])
     }
 }

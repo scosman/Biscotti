@@ -68,6 +68,41 @@ struct SettingsTests {
         #expect(result.mcpServerEnabled == true)
     }
 
+    @Test("ignoredMeetingApps defaults to empty")
+    func ignoredMeetingAppsDefaultsEmpty() async throws {
+        let store = try makeStore()
+        let result = try await store.settings()
+        #expect(result.ignoredMeetingApps.isEmpty)
+    }
+
+    @Test("ignoredMeetingApps round-trips in order through updateSettings")
+    func ignoredMeetingAppsRoundTrip() async throws {
+        let store = try makeStore()
+        try await store.updateSettings {
+            $0.ignoredMeetingApps = ["us.zoom.xos", "com.apple.Safari"]
+        }
+        let result = try await store.settings()
+        #expect(result.ignoredMeetingApps == ["us.zoom.xos", "com.apple.Safari"])
+
+        try await store.updateSettings { $0.monitorForMeetings = false }
+        let afterOtherUpdate = try await store.settings()
+        #expect(afterOtherUpdate.ignoredMeetingApps == ["us.zoom.xos", "com.apple.Safari"])
+    }
+
+    @Test("updateSettings returns the settings as saved")
+    func updateSettingsReturnsSaved() async throws {
+        let store = try makeStore()
+        try await store.updateSettings { $0.ignoredMeetingApps = ["us.zoom.xos"] }
+
+        let saved = try await store.updateSettings {
+            $0.ignoredMeetingApps.append("com.apple.Safari")
+        }
+
+        #expect(saved.ignoredMeetingApps == ["us.zoom.xos", "com.apple.Safari"])
+        let reread = try await store.settings()
+        #expect(reread == saved)
+    }
+
     @Test("selectedModelID round-trips through updateSettings")
     func selectedModelIDRoundTrip() async throws {
         let store = try makeStore()

@@ -1,6 +1,7 @@
 import AppCore
 import AudioImport
 import Calendar
+import DataStore
 import DesignSystem
 import HomeUI
 import ImportUI
@@ -13,7 +14,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The main app window: a `NavigationSplitView` with a sidebar (Home +
-/// Past Meetings + Upcoming + Settings) and a detail pane routed by
+/// Past Meetings section + Upcoming section + Settings) and a detail pane routed by
 /// `AppCore.route`. The stateful Record button lives in the toolbar.
 public struct AppShellView: View {
     @Bindable private var viewModel: AppShellViewModel
@@ -156,8 +157,12 @@ public struct AppShellView: View {
     /// Programmatic focus (⌘F / `focusSearch()`) drives the native field through
     /// `.searchFocused`, which is available on macOS 15+.
     private var mainWindow: some View {
-        NavigationSplitView {
+        // The app sidebar is always shown: a constant `.all` visibility plus
+        // removing the toolbar's sidebar toggle. The Meetings screen has its
+        // own list-pane toggle instead.
+        NavigationSplitView(columnVisibility: .constant(.all)) {
             sidebar
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             detailContent
         }
@@ -165,6 +170,7 @@ public struct AppShellView: View {
         .searchFocused($searchFieldFocused)
         .toolbar {
             homeToolbarItem
+            meetingListToggleToolbarItem
             recordToolbarItem
         }
         .onChange(of: viewModel.searchFocusToken) { _, _ in
@@ -185,16 +191,17 @@ public struct AppShellView: View {
             homeRow
                 .padding(.horizontal, Tokens.spacingSM)
 
-            // Past Meetings row
-            pastMeetingsRow
-                .padding(.horizontal, Tokens.spacingSM)
-
             Divider()
                 .padding(.vertical, Tokens.spacingSM)
 
-            // RECORDING NOW section (above Upcoming while recording)
+            // RECORDING NOW section (above Past Meetings while recording)
             if viewModel.isRecording {
                 RecordingNowSection(viewModel: viewModel)
+            }
+
+            // Past Meetings section
+            if !viewModel.pastMeetings.isEmpty {
+                PastMeetingsSidebarSection(viewModel: viewModel)
             }
 
             // Upcoming section
@@ -263,33 +270,6 @@ public struct AppShellView: View {
         .buttonStyle(.plain)
         .background(
             viewModel.route == .home
-                ? Tokens.accentWashStrong
-                : Color.clear,
-            in: RoundedRectangle(cornerRadius: 4)
-        )
-    }
-
-    private var pastMeetingsRow: some View {
-        Button {
-            viewModel.showMeetings()
-        } label: {
-            HStack(spacing: Tokens.spacingSM) {
-                Image(systemName: "clock")
-                    .foregroundStyle(
-                        viewModel.route == .meetings
-                            ? Color.sage
-                            : Tokens.secondaryText
-                    )
-                Text("Past Meetings")
-                    .font(.body)
-                Spacer()
-            }
-            .padding(.vertical, Tokens.spacingXS)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .background(
-            viewModel.route == .meetings
                 ? Tokens.accentWashStrong
                 : Color.clear,
             in: RoundedRectangle(cornerRadius: 4)
@@ -413,6 +393,26 @@ private extension AppShellView {
         }
     }
 
+    /// The Meetings list hide/show toggle, right of Home. Only on the
+    /// Meetings screen.
+    @ToolbarContentBuilder
+    var meetingListToggleToolbarItem: some ToolbarContent {
+        if viewModel.showsMeetingListToggle {
+            ToolbarItem(placement: .navigation) {
+                let label = viewModel.isMeetingListVisible
+                    ? "Hide Meeting List"
+                    : "Show Meeting List"
+                Button {
+                    viewModel.toggleMeetingList()
+                } label: {
+                    Image(systemName: "sidebar.left")
+                }
+                .help(label)
+                .accessibilityLabel(label)
+            }
+        }
+    }
+
     /// Wraps `recordButton` in a `ToolbarItem`. On macOS 26+, hides the
     /// shared (Liquid Glass) background so the custom sage/red fill renders
     /// without extra system-drawn edges.
@@ -494,6 +494,78 @@ private struct DetailContentView: View {
 }
 
 /// Extracted to keep `AppShellView` under the type-body-length limit.
+/// The past-meetings sidebar section: the most recent meetings, then a
+/// "See all" row that opens the full Meetings screen.
+private struct PastMeetingsSidebarSection: View {
+    let viewModel: AppShellViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("PAST MEETINGS")
+                .kicker()
+                .foregroundStyle(.inkSecondary)
+                .padding(.horizontal, Tokens.spacingMD)
+                .padding(.bottom, Tokens.spacingXS)
+
+            ForEach(viewModel.pastMeetings) { meeting in
+                Button {
+                    viewModel.selectMeeting(meeting.id)
+                } label: {
+                    UpcomingEventRow(
+                        title: meeting.title,
+                        timeText: viewModel.pastMeetingDateText(for: meeting),
+                        twoLine: true
+                    )
+                    .padding(.vertical, Tokens.spacingXS)
+                    .padding(.horizontal, Tokens.spacingSM)
+                }
+                .buttonStyle(.plain)
+                .background(
+                    viewModel.isPastMeetingRowHighlighted(meeting.id)
+                        ? Tokens.accentWashStrong
+                        : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 4)
+                )
+            }
+
+            if viewModel.showsSeeAllPastMeetings {
+                seeAllRow
+            }
+
+            Divider()
+                .padding(.vertical, Tokens.spacingSM)
+        }
+    }
+
+    private var seeAllRow: some View {
+        Button {
+            viewModel.showMeetings()
+        } label: {
+            HStack(spacing: Tokens.spacingXS) {
+                Text("See all")
+                    .font(.body)
+                Text("\(viewModel.pastMeetingsCount)")
+                    .font(.monoMeta)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                Spacer()
+            }
+            .foregroundStyle(.inkSecondary)
+            .padding(.vertical, Tokens.spacingXS)
+            .padding(.horizontal, Tokens.spacingSM)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(
+            viewModel.isSeeAllPastMeetingsSelected
+                ? Tokens.accentWashStrong
+                : Color.clear,
+            in: RoundedRectangle(cornerRadius: 4)
+        )
+    }
+}
+
+/// Extracted to keep `AppShellView` under the type-body-length limit.
 /// The upcoming-events sidebar section.
 private struct UpcomingSidebarSection: View {
     let viewModel: AppShellViewModel
@@ -539,17 +611,60 @@ private struct UpcomingSidebarSection: View {
 private struct MeetingsSplitView: View {
     let viewModel: AppShellViewModel
 
-    var body: some View {
-        HSplitView {
-            MeetingListView(
-                viewModel: viewModel.meetingListViewModel
-            )
-            .frame(minWidth: 126, idealWidth: 154, maxWidth: 420)
+    /// The list pane's preferred width, set by dragging the divider.
+    /// Persisted (on drag end) so it survives hiding the list and relaunching.
+    @AppStorage("meetingListWidth")
+    private var storedListWidth: Double = MeetingListPaneLayout.defaultWidth
 
-            // Stable outer container so HSplitView always sees the
-            // same structural child — prevents the divider from
-            // snapping back to idealWidth when the detail content
-            // changes (selection, .id swap, or placeholder toggle).
+    /// The live preferred width while the divider is being dragged.
+    @State private var dragListWidth: Double?
+
+    /// The list's actual rendered width, which is below the preferred
+    /// width when the window is too narrow. Drags start from this.
+    @State private var renderedListWidth: Double = MeetingListPaneLayout.defaultWidth
+
+    var body: some View {
+        // A plain HStack with our own divider instead of `HSplitView`:
+        // inserting a column into a live `HSplitView` lays it out at its
+        // minimum width, so re-showing the list came back cramped. Here the
+        // width is ours. The list is an optional first child and the detail
+        // keeps its position, so hiding/showing the list doesn't rebuild
+        // the meeting view (which would reload it and reset playback).
+        HStack(spacing: 0) {
+            if viewModel.isMeetingListVisible {
+                // Layout priority: the list takes its preferred width when
+                // there's room, and otherwise only what's left after the
+                // detail's minimum, shrinking to its own minimum before the
+                // detail gives way.
+                MeetingListView(
+                    viewModel: viewModel.meetingListViewModel
+                )
+                .frame(
+                    minWidth: MeetingListPaneLayout.minWidth,
+                    maxWidth: MeetingListPaneLayout.clamp(
+                        dragListWidth ?? storedListWidth
+                    )
+                )
+                .layoutPriority(1)
+                .onGeometryChange(for: Double.self) { proxy in
+                    Double(proxy.size.width)
+                } action: { width in
+                    renderedListWidth = width
+                }
+
+                PaneResizeDivider(
+                    renderedWidth: renderedListWidth,
+                    onDrag: { dragListWidth = $0 },
+                    onEnd: {
+                        if let width = dragListWidth {
+                            storedListWidth = width
+                        }
+                        dragListWidth = nil
+                    }
+                )
+                .zIndex(1) // drag area overlaps the detail's edge
+            }
+
             detailPane
                 .frame(minWidth: 360, maxWidth: .infinity)
                 .background(Tokens.contentBackground)
@@ -587,6 +702,67 @@ private struct MeetingsSplitView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+}
+
+/// Width limits for the Meetings list pane.
+enum MeetingListPaneLayout {
+    static let minWidth: Double = 200
+    static let maxWidth: Double = 420
+    static let defaultWidth: Double = 300
+
+    static func clamp(_ width: Double) -> Double {
+        min(max(width, minWidth), maxWidth)
+    }
+}
+
+/// The draggable divider between the Meetings list and detail: a hairline
+/// with a wider invisible grab area and the column-resize pointer. Reports
+/// the clamped preferred width while dragging and signals the drag's end.
+private struct PaneResizeDivider: View {
+    /// The list's current rendered width (the drag's starting point).
+    let renderedWidth: Double
+    let onDrag: (Double) -> Void
+    let onEnd: () -> Void
+
+    /// The list width when the current drag began.
+    @State private var dragStartWidth: Double?
+
+    var body: some View {
+        Rectangle()
+            .fill(Tokens.hairline)
+            .frame(width: 1)
+            .frame(maxHeight: .infinity)
+            .overlay {
+                Color.clear
+                    .frame(width: 9)
+                    .contentShape(Rectangle())
+                    .pointerStyle(.columnResize)
+                    .gesture(drag)
+            }
+            .accessibilityHidden(true)
+            .onDisappear {
+                // A drag cut off by the list hiding never reaches `.onEnded`.
+                if dragStartWidth != nil {
+                    dragStartWidth = nil
+                    onEnd()
+                }
+            }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { value in
+                let start = dragStartWidth ?? renderedWidth
+                dragStartWidth = start
+                onDrag(
+                    MeetingListPaneLayout.clamp(start + value.translation.width)
+                )
+            }
+            .onEnded { _ in
+                dragStartWidth = nil
+                onEnd()
+            }
     }
 }
 

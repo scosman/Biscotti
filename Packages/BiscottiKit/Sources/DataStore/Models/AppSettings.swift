@@ -34,6 +34,17 @@ import SwiftData
     /// Whether meeting-detected notifications are presented.
     public var monitorForMeetings: Bool = true
 
+    /// JSON-encoded backing store for `ignoredMeetingApps` (same Data-backed
+    /// pattern as `customVocabularyData`).
+    private var ignoredMeetingAppsData = Data()
+
+    /// Bundle IDs that never trigger a meeting-detected notification, in the
+    /// order the user added them.
+    @Transient public var ignoredMeetingApps: [String] {
+        get { (try? JSONDecoder().decode([String].self, from: ignoredMeetingAppsData)) ?? [] }
+        set { ignoredMeetingAppsData = (try? JSONEncoder().encode(newValue)) ?? Data() }
+    }
+
     /// Whether recording auto-stops when all mic users leave.
     public var stopRecordingAutomatically: Bool = true
 
@@ -127,6 +138,7 @@ import SwiftData
         globalRecordShortcutEnabled: Bool = true,
         menuBarLeadTimeSeconds: Int = 3600,
         monitorForMeetings: Bool = true,
+        ignoredMeetingApps: [String] = [],
         stopRecordingAutomatically: Bool = true,
         calendarNotificationModeRaw: String = "allMeetings",
         onboardingComplete: Bool = false,
@@ -148,6 +160,7 @@ import SwiftData
         self.globalRecordShortcutEnabled = globalRecordShortcutEnabled
         self.menuBarLeadTimeSeconds = menuBarLeadTimeSeconds
         self.monitorForMeetings = monitorForMeetings
+        ignoredMeetingAppsData = (try? JSONEncoder().encode(ignoredMeetingApps)) ?? Data()
         self.stopRecordingAutomatically = stopRecordingAutomatically
         self.calendarNotificationModeRaw = calendarNotificationModeRaw
         self.onboardingComplete = onboardingComplete

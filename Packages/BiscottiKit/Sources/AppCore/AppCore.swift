@@ -47,6 +47,12 @@ public extension Notification.Name {
         "net.scosman.biscotti.monitorForMeetingsDidChange"
     )
 
+    /// Posted after the "ignored apps" list is changed.
+    /// AppCore observes this to refresh its cached list.
+    static let ignoredMeetingAppsDidChange = Notification.Name(
+        "net.scosman.biscotti.ignoredMeetingAppsDidChange"
+    )
+
     /// Posted after the "calendar event notifications" mode is changed.
     /// AppCore observes this to refresh its cached mode and reschedule timers.
     static let calendarNotificationModeDidChange = Notification.Name(
@@ -183,6 +189,12 @@ public final class AppCore {
     /// placeholder with delete affordance.
     public private(set) var meetingsSelection: Set<UUID> = []
 
+    /// Whether the Meetings screen shows its list pane beside the detail.
+    /// Opening one meeting (`select(_:)`) hides it so the meeting fills the
+    /// pane; browsing (`showMeetings()`) and searching show it. The user can
+    /// also toggle it with `setMeetingListVisible(_:)`.
+    public private(set) var isMeetingListVisible = true
+
     /// The search query. Empty = browse mode, non-empty = search mode.
     public private(set) var meetingsQuery: String = ""
 
@@ -252,6 +264,10 @@ public final class AppCore {
     /// Cached "monitor for meetings" toggle. Gates whether detection
     /// notifications are presented (the monitor itself always runs).
     public private(set) var monitorForMeetings = true
+
+    /// Cached "ignored apps" list. A detected meeting in one of these apps
+    /// (by parent bundle ID) never presents a notification.
+    public private(set) var ignoredMeetingApps: Set<String> = []
 
     /// Cached calendar notification mode. Gates which calendar events
     /// trigger pre-meeting notifications.
@@ -712,13 +728,20 @@ public final class AppCore {
 
     /// Opens a specific meeting from OUTSIDE the list (menu bar, Home recent,
     /// stopRecording, "open this meeting"). Clears any active search, sets
-    /// a single-element selection, and routes to the Meetings screen.
+    /// a single-element selection, and routes to the Meetings screen with
+    /// the list hidden so the meeting fills the pane.
     public func select(_ meetingID: UUID) {
         cancelMeetingsSearch()
         meetingsQuery = ""
         meetingsResults = []
         meetingsSelection = [meetingID]
+        isMeetingListVisible = false
         route = .meetings
+    }
+
+    /// Shows or hides the Meetings screen's list pane (the toolbar list toggle).
+    public func setMeetingListVisible(_ visible: Bool) {
+        isMeetingListVisible = visible
     }
 
     /// Set selection from WITHIN the list (`List(selection:)` setter).
@@ -728,12 +751,13 @@ public final class AppCore {
         meetingsSelection = ids
     }
 
-    /// "Past Meetings" (sidebar) and "See all" (Home): browse mode,
-    /// KEEP selection (D4).
+    /// "See all" (sidebar Past Meetings section and Home): browse mode,
+    /// KEEP selection (D4), list visible.
     public func showMeetings() {
         cancelMeetingsSearch()
         meetingsQuery = ""
         meetingsResults = []
+        isMeetingListVisible = true
         route = .meetings
     }
 
@@ -1049,6 +1073,7 @@ extension AppCore {
     /// Updates the cached notification settings from a settings snapshot.
     func loadNotificationSettings(from settings: AppSettingsData) {
         monitorForMeetings = settings.monitorForMeetings
+        ignoredMeetingApps = Set(settings.ignoredMeetingApps)
         calendarNotificationMode = settings.calendarNotificationMode
         stopRecordingAutomatically = settings.stopRecordingAutomatically
     }
@@ -1068,6 +1093,9 @@ extension AppCore {
         notificationSettingsObserverTasks = [
             settingsObserverTask(for: .monitorForMeetingsDidChange) { [weak self] in
                 self?.monitorForMeetings = $0.monitorForMeetings
+            },
+            settingsObserverTask(for: .ignoredMeetingAppsDidChange) { [weak self] in
+                self?.ignoredMeetingApps = Set($0.ignoredMeetingApps)
             },
             settingsObserverTask(for: .calendarNotificationModeDidChange) { [weak self] in
                 self?.calendarNotificationMode = $0.calendarNotificationMode
@@ -1263,6 +1291,7 @@ extension AppCore {
             return
         }
         route = .meetings
+        isMeetingListVisible = true
         isSearchingMeetings = true
         meetingsResults = []
         let sched = scheduler
@@ -1341,6 +1370,17 @@ extension AppCore {
     }
 }
 
+// MARK: - Audio apps (Settings "Ignored Apps")
+
+public extension AppCore {
+    /// Bundle IDs of the apps using audio right now, as reported by meeting
+    /// detection (helpers resolved to their parent app, Biscotti excluded).
+    /// Feeds the Settings "Ignored Apps" picker.
+    func currentAudioAppBundleIDs() async -> [String] {
+        await detector.currentAudioAppBundleIDs()
+    }
+}
+
 // MARK: - Detection handling
 
 extension AppCore {
@@ -1370,6 +1410,14 @@ extension AppCore {
         guard monitorForMeetings else {
             detectionLogger.info(
                 "Suppressed: monitorForMeetings is off"
+            )
+            return
+        }
+
+        // Suppress if the user ignores this app
+        guard !ignoredMeetingApps.contains(app.bundleID) else {
+            detectionLogger.info(
+                "Suppressed: \(app.bundleID) is an ignored app"
             )
             return
         }
@@ -1981,13 +2029,22 @@ extension AppCore {
     ///
     /// After deletion, reloads summaries, computes the nearest neighbor
     /// in the active order (browse or search), and selects it so the
-    /// user sees the next meeting instead of a dead detail pane.
+    /// user sees the next meeting instead of a dead detail pane. When the
+    /// list is hidden (a single meeting was open full-width) there is no
+    /// list context for a neighbor, so it clears the selection and goes Home.
     public func deleteMeeting(meetingID: UUID) async {
         // Recording guard is in deleteSingleMeetingInternal; if it
         // refuses (returns false), return early so route/selection
         // stay unchanged (e.g. route stays .recording).
         let deleted = await deleteSingleMeetingInternal(meetingID: meetingID)
         guard deleted else { return }
+
+        guard isMeetingListVisible else {
+            await reloadSummaries()
+            meetingsSelection = []
+            route = .home
+            return
+        }
 
         // 4. Compute neighbor before refresh.
         let activeOrder: [UUID] = meetingsQuery.isEmpty

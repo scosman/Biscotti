@@ -293,9 +293,8 @@ private extension SettingsView {
                 viewModel: SpeechModelSheetViewModel(core: viewModel.appCore)
             )
         }
-        .onChange(of: viewModel.showSpeechModelsRequested) { _, requested in
-            if requested {
-                viewModel.showSpeechModelsRequested = false
+        .onChange(of: viewModel.showSpeechModelsRequested, initial: true) { _, _ in
+            if viewModel.consumeSpeechModelsRequest() {
                 showSpeechModels = true
             }
         }

@@ -66,9 +66,20 @@ public final class SettingsViewModel {
     /// (functional spec §5.2). Injected in tests.
     let presentSavePanel: @MainActor (String) -> URL?
 
-    /// Set to true by the sidebar upgrade prompt to open the speech model
-    /// sheet when Settings next appears. Consumed by `SettingsView.onChange`.
+    /// Set to true by the sidebar upgrade prompt or the welcome alert to
+    /// open the speech model sheet when Settings next appears. Consumed by
+    /// `SettingsView` via `consumeSpeechModelsRequest()`.
     public var showSpeechModelsRequested = false
+
+    /// Returns `true` exactly once per pending request and resets the flag.
+    /// Called by `SettingsView`'s `.onChange(initial: true)` so the sheet
+    /// opens both when Settings is already mounted *and* when it mounts
+    /// after the flag was set.
+    public func consumeSpeechModelsRequest() -> Bool {
+        guard showSpeechModelsRequested else { return false }
+        showSpeechModelsRequested = false
+        return true
+    }
 
     // MARK: - General
 

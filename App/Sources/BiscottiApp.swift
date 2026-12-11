@@ -66,7 +66,7 @@ struct BiscottiApp: App {
                     }
                 }
         }
-        .defaultSize(width: 1000, height: 640)
+        .defaultSize(width: 1045, height: 645)
         .commands {
             // Replace the standard Settings menu item with one that
             // navigates the main window to the in-window settings tab

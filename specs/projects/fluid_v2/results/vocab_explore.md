@@ -4,9 +4,12 @@ Branch: `scosman/parakeet_vocab_explore`. Fast exploration, not a spec phase. Fo
 
 ## 1. Verdict
 
-1. **The Phase 8 gate did not measure FluidAudio boosting.** A bug in our splice put 95% of the replacements on the wrong words. The 1.2% precision is mostly our bug.
-2. **After the fix, boosting is better but still net negative.** The best configuration fixes 119 missed term occurrences and makes 152 wrong replacements. No configuration and no score gate that we tested is safe to ship.
-3. **We found a second bug that users can see now:** Parakeet transcripts join numbers to the previous word ("about5"). The fix is on this branch and is ready to merge.
+1. **The Phase 8 gate did not measure FluidAudio boosting.** A bug in our splice put 95% of the replacements on the wrong words.
+2. **After the fix, ungated boosting is about break-even and slightly net negative.** An LLM judge (§7) found 165 big wins and 165 big losses (110M CTC, 30 s windows).
+3. **A simple gate makes it clearly net positive:** replace only when the TDT word probability is < 0.9 and the term has ≥ 4 characters. On 16 meetings: **127 big wins vs 49 big losses, 73 small wins vs 15 small losses.** It holds on both halves of the corpus, on 13 of 14 meetings, and on 24 of 27 terms. This is the candidate configuration to ship (§7.4). It needs one more validation on a realistic vocabulary.
+4. **We found a second bug that users can see now:** Parakeet transcripts join numbers to the previous word ("about5"). The fix is on this branch. It will be integrated after this analysis.
+
+The automatic metric in §4 is too strict. It counts close-enough form swaps and reference spelling differences as wrong. Use §7 for decisions; §4 is kept for the record.
 
 ## 2. Root cause of the Phase 8 failure: word index misalignment
 
@@ -71,7 +74,7 @@ Recall and net effect (Ultra, terms ≥ 3 characters; 473 missed occurrences in 
 
 ### 4.2 Score gates (on the 30 s default and CTC 0.6B runs)
 
-Per-replacement features that we logged: TDT word probability, rescorer original and replacement scores, term length, and whether the original words are in `common_words_en.txt`. No single gate or simple combination goes above about 60% precision with useful recall:
+With the automatic metric (the §7.3 judge view reverses this conclusion for TDT probability), per-replacement features that we logged: TDT word probability, rescorer original and replacement scores, term length, and whether the original words are in `common_words_en.txt`. No single gate or simple combination goes above about 60% precision with useful recall:
 
 - TDT min probability < 0.7: 48% (110M), 61% (0.6B, 59 kept).
 - Score margin > 3: 45% (110M).
@@ -87,21 +90,95 @@ Per-replacement features that we logged: TDT word probability, rescorer original
 - Our pin (`21da845`) already has every boosting fix. No newer boosting commits exist (2026-12-11).
 - Other approaches (NeMo GPU-PB, sherpa-onnx hotwords) bias during decoding and are not available for CoreML/FluidAudio. The #967 reporter's conclusion: the spotter proposes candidates, and a separate context model decides.
 
-## 6. Recommendations
+## 6. Recommendations (updated after §7)
 
-1. **Merge now:** the `FluidWordBuilder` digit fix (§3). It is a user-visible Parakeet bug. It touches `Packages/Transcription`, so the `tx_*` steps must be marked not-run. They are already not-run.
-2. **Keep the splice fix** (word-mode tokens) in `FluidVocabularyBooster` if boosting comes back. Raw-token mode is safe only while the two builders agree.
-3. **Do not ship CTC boosting for Parakeet yet.** The best measured configuration is still net negative, and it damages terms that are already correct.
-4. **If we want Parakeet custom vocabulary, the most promising next step** is to use the spotter as a proposer and a verifier to decide. For example, the local LLM checks each proposal in its sentence context. Proposals are rare (about 20 per meeting), so this is cheap. Before we build it, run a judge pass on the CTC 0.6B proposals to measure the upper limit.
-5. **Before any re-gate, build a realistic test vocabulary:** names, products and company terms of 4+ characters, as users enter them. Include terms the model already gets right. The `missed5` and `top10` sets are not representative.
-6. Optional: report our long-meeting data to FluidAudio #1151 (counts only).
+1. **Integrate the `FluidWordBuilder` digit fix** (§3) as a `/spec task`. It touches `Packages/Transcription`, so the `tx_*` steps must be marked not-run. They are already not-run.
+2. **Re-enable Parakeet custom vocabulary behind the gate**, as a `/spec` project or task:
+   - word-level tokens to the rescorer (the splice fix);
+   - 30 s windows;
+   - the 110M CTC model (98 MB; better net result than 0.6B at about a third of the rescore time);
+   - default thresholds;
+   - accept a replacement only if the min TDT word probability over the span is < 0.9 and the term has ≥ 4 letters or digits.
+3. **Before shipping, validate on a held-out realistic vocabulary:** names, products and company terms of 4+ characters, as users enter them. Include terms the model already gets right. Use the same judge protocol. Thresholds 0.9 and 4 come from this data. The meeting-split check (§7.4) is encouraging, but the data is not independent.
+4. Report the long-meeting findings to FluidAudio #1151 (counts only). Their built-in confident-word gate is at 0.99; our data says 0.9.
+5. A local-LLM verifier is not needed for a first version. Keep it as a later improvement for the remaining false swaps.
 
 ### 6.1 Caveats
 
-- The metric is automatic against MAI 2.5. That reference also makes errors with rare terms. A judge pass could move precision up, but probably not above 60–70%.
-- One run per configuration.
+- One judge per swap (Sonnet). On an 80-swap overlap, a second judge agreed on win/loss/tie for 71/80 (89%) and on `better` for 68/80.
+- The terms that the model already gets right were judged on a sample (60 of 327).
+- One decode run per configuration. The gate thresholds were chosen on this data.
 
-## 7. Code on this branch and how to reproduce
+## 7. LLM judge analysis (severity-weighted)
+
+### 7.1 Method
+
+- Every accepted replacement from two runs (Ultra, 30 s windows; CTC 110M and CTC 0.6B; `vocab_missed5`): 665 unique swaps. Plus a sample of 60 of 327 swaps from `vocab_top10` (terms Ultra already gets right).
+- Each swap shows the judge the term, about 30 words of baseline context with the span marked, the same text after the swap, and the reference text for ±8 s.
+- The judge decides what was said. Then it rates each version's span on the earlier `matters` scale, reworded for this test: `none` (correct), `low` (close enough: plural, tense, hyphen, compound, spelling variant), `medium` (meaning unclear or a minor fact wrong), `high` (a name, term, number or action wrong or lost, or words invented or garbled). It also labels `change_kind` and `said_term`.
+- **Big win** = baseline medium/high → boosted none/low. **Big loss** = the reverse. **Small win/loss** = low ↔ none. Weighted net uses weights none 0, low 1, medium 3, high 6.
+- 8 Sonnet judges, about 90 swaps each; 1 second judge on 80 swaps for agreement. Data: `~/STTLabData/run1/h2h-vocab-explore/` (private).
+
+### 7.2 Ungated results
+
+Rows = baseline error, columns = boosted error (none / low / medium / high):
+
+| CTC 110M (593 swaps) | none | low | medium | high |
+|---|---|---|---|---|
+| **none** | 6 | 125 | 35 | 106 |
+| **low** | 92 | 20 | 11 | 13 |
+| **medium** | 60 | 9 | 4 | 10 |
+| **high** | 88 | 8 | 1 | 5 |
+
+| Run | Big wins | Big losses | Small wins | Small losses | Weighted net |
+|---|---|---|---|---|---|
+| CTC 110M | 165 | 165 | 92 | 125 | −122 |
+| CTC 0.6B | 73 | 100 | 76 | 26 | −164 |
+| Known terms (`top10` sample, 110M) | 0 | 40 | 0 | 13 | −225 |
+
+- The judge says the term was really said at 51% of the 110M swaps (302 of 593). The automatic metric said 34%.
+- Change kinds (110M): term_fix 167, term_form 130, term_wrong 269, collateral 15, other 12.
+- For known terms, 59 of 60 swaps are false replacements.
+
+### 7.3 What separates good swaps from bad swaps
+
+110M, ungated, by feature (n / big wins / big losses / weighted net):
+
+| Feature | Bucket | n | Big wins | Big losses | Net |
+|---|---|---|---|---|---|
+| TDT min word probability | < 0.7 | 124 | 45 | 13 | +138 |
+| | 0.7–0.9 | 231 | 82 | 48 | +179 |
+| | ≥ 0.9 | 238 | 38 | 104 | −439 |
+| Term length (letters/digits) | 3 | 132 | 0 | 33 | −229 |
+| | 4 | 164 | 40 | 59 | −138 |
+| | 5 | 220 | 119 | 47 | +339 |
+| | 6+ | 77 | 6 | 26 | −94 |
+| Original words all common | — | see §4.2: weak | | | |
+
+- **TDT confidence is the strong signal.** When Parakeet was confident (≥ 0.9), the booster usually overwrote a correct word. When it was unsure, the booster usually fixed a real error.
+- **3-character terms never helped** (0 big wins). This matches FluidAudio #702.
+- The 6+ character result is mostly one term (53 swaps, net −111), so it is not a length effect.
+- Span length (1 vs 2 words) does not matter.
+
+### 7.4 Gate: TDT probability < 0.9 and term ≥ 4 characters
+
+| Run | Kept | Big wins | Big losses | Small wins | Small losses | Weighted net |
+|---|---|---|---|---|---|---|
+| CTC 110M | 293 of 593 | **127** | **49** | 73 | 15 | **+410** |
+| CTC 0.6B | 164 of 289 | 53 | 21 | 64 | 14 | +180 |
+| Known terms (`top10` sample) | 6 of 60 | 0 | 2 | 0 | 2 | −17 |
+
+Robustness (110M, gated):
+
+- First half (m01–m08): 55 big wins vs 16 big losses, net +209. Second half (m09–m16): 72 vs 33, net +201.
+- 13 of 14 meetings with gated swaps are net positive. 24 of 27 terms are net zero or positive. The 3 negative terms are −25, −18 and −11.
+- Only the judge's high-confidence labels: 107 big wins vs 34 big losses, net +388.
+- The gate removes 209 of 269 false replacements and keeps 128 of 167 real fixes.
+- Known terms: if the sample is representative, about 33 swaps across 16 meetings remain, with about 11 big losses. This is small, but it is the main residual risk.
+
+Rough recall: the gated 110M run makes about 200 wins (big and small). The automatic count of term occurrences that the baseline missed is 473, so the gate fixes about 40% of them.
+
+## 8. Code on this branch and how to reproduce
 
 - `FluidWordBuilder`: bare-boundary fix plus a test (product fix).
 - `FluidVocabularyBooster.boostExperiment` (SPI): `TokenMode.raw|word`, optional windowing, CTC variant, thresholds, count-only diagnostics, and per-replacement score events.

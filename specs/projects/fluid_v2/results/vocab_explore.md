@@ -283,3 +283,44 @@ Outcome states (Parakeet Ultra, global 31-term list, 574 judged swaps; fix/damag
 - L1: not HIGH, ≥ 4 chars, probability < 0.97, term fit > −2, original used confidently ≤ 3× elsewhere.
 
 With L2, about 12 markers per meeting (range 4–35). The low tier nearly doubles the big fixes that reach the reader (38 → 72). The cost is 69 places where a wrong alternative is shown next to the correct original.
+
+### 10.6 Scored tuning of the two-tier gate
+
+User-value weights per outcome. "User" is the user's first proposal; "tweaked" adds small fixes and damages and a small cost for markers that change nothing:
+
+| Outcome | HIGH (replace), user | HIGH, tweaked | LOW `(orig/term)`, user | LOW, tweaked |
+|---|---|---|---|---|
+| Fix, big | +6 | +6 | +3 | +3 |
+| Fix, small | 0 | +2 | 0 | +0.5 |
+| Both wrong / both OK | 0 | 0 | 0 | −0.5 |
+| Damage, small | 0 | −3 | 0 | −0.5 |
+| Damage, big | −10 | −10 | −1 | −1 |
+
+Grid search over word probability, term fit, original-word frequency and term length for each tier (about 30,000 combinations), on the global-list data (574 swaps). Checked on the earlier `missed5` data (593 swaps, a different vocabulary) and by meeting-parity cross-validation.
+
+**Tuned gate (tweaked weights):**
+
+- HIGH, replace: term ≥ 4 chars, word probability < 0.9, term fit > 0.
+- LOW, `(orig/term)`: not HIGH, term ≥ 4 chars, word probability < 0.99, term fit > −1.5, original used confidently ≤ 5× elsewhere.
+
+| Data | Tier | Swaps | Fix big | Fix small | Both wrong / OK | Damage small | Damage big |
+|---|---|---|---|---|---|---|---|
+| Global list | HIGH | 180 | 39 | 123 | 0 / 5 | 0 | 13 |
+| Global list | LOW | 194 | 40 | 90 | 3 / 4 | 3 | 54 |
+| Held-out `missed5` | HIGH | 133 | 57 | 51 | 0 / 8 | 7 | 10 |
+| Held-out `missed5` | LOW | 160 | 81 | 30 | 2 / 6 | 12 | 29 |
+
+Scores (tweaked weights; global / held-out):
+
+| Gate | Global | Held-out |
+|---|---|---|
+| Tuned | **+456** | +542 |
+| Tuned, HIGH only (no LOW tier) | +350 | +323 |
+| Earlier hand gate + LOW (L2) | +343 | +617 |
+| Tuned, HIGH term fit > −0.5 | +411 | +619 |
+| Tuned, HIGH term fit > 0.5 | +443 | +517 |
+
+- The score is flat near the optimum: small threshold changes move it by under 10%. Cross-validation by meeting parity picks similar thresholds in both folds (HIGH probability 0.85–0.9, fit −1 to 0.5; LOW probability 0.97–0.99, fit −2 to −1.5). Both folds are positive on the held-out half.
+- The LOW tier adds about +100 (global) to +220 (held-out).
+- The original-word frequency rule is not needed in HIGH once term fit > 0.
+- Markers: about 14 per meeting on the global list (range 4–28).

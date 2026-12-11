@@ -188,6 +188,9 @@ public struct AppSettingsData: Sendable, Equatable {
     public var menuBarLeadTimeSeconds: Int
     /// Whether meeting-detected notifications are presented.
     public var monitorForMeetings: Bool
+    /// Bundle IDs that never trigger a meeting-detected notification, in the
+    /// order the user added them.
+    public var ignoredMeetingApps: [String]
     /// Whether recording auto-stops when all mic users leave.
     public var stopRecordingAutomatically: Bool
     /// Which calendar events trigger pre-meeting notifications.
@@ -240,6 +243,7 @@ public struct AppSettingsData: Sendable, Equatable {
         globalRecordShortcutEnabled: Bool = true,
         menuBarLeadTimeSeconds: Int = 3600,
         monitorForMeetings: Bool = true,
+        ignoredMeetingApps: [String] = [],
         stopRecordingAutomatically: Bool = true,
         calendarNotificationMode: CalendarNotificationMode = .allMeetings,
         onboardingComplete: Bool = false,
@@ -259,6 +263,7 @@ public struct AppSettingsData: Sendable, Equatable {
         self.globalRecordShortcutEnabled = globalRecordShortcutEnabled
         self.menuBarLeadTimeSeconds = menuBarLeadTimeSeconds
         self.monitorForMeetings = monitorForMeetings
+        self.ignoredMeetingApps = ignoredMeetingApps
         self.stopRecordingAutomatically = stopRecordingAutomatically
         self.calendarNotificationMode = calendarNotificationMode
         self.onboardingComplete = onboardingComplete
@@ -632,6 +637,7 @@ public extension DataStore {
                 globalRecordShortcutEnabled: existing.globalRecordShortcutEnabled,
                 menuBarLeadTimeSeconds: existing.menuBarLeadTimeSeconds,
                 monitorForMeetings: existing.monitorForMeetings,
+                ignoredMeetingApps: existing.ignoredMeetingApps,
                 stopRecordingAutomatically: existing.stopRecordingAutomatically,
                 calendarNotificationMode: CalendarNotificationMode(raw: existing.calendarNotificationModeRaw),
                 onboardingComplete: existing.onboardingComplete,
@@ -654,7 +660,16 @@ public extension DataStore {
     }
 
     /// Reads the settings, applies a mutation, and persists the result.
-    func updateSettings(_ mutate: @Sendable (inout AppSettingsData) -> Void) throws {
+    ///
+    /// Returns the settings as saved, so a caller that edits a field
+    /// relative to its stored value (e.g. appending to a list) can adopt
+    /// the result. If the save fails, the pending changes are discarded
+    /// before the error propagates, so a later successful save cannot
+    /// persist them.
+    @discardableResult
+    func updateSettings( // swiftlint:disable:this function_body_length
+        _ mutate: @Sendable (inout AppSettingsData) -> Void
+    ) throws -> AppSettingsData {
         let descriptor = FetchDescriptor<AppSettings>()
         let model: AppSettings
         if let existing = try context.fetch(descriptor).first {
@@ -672,6 +687,7 @@ public extension DataStore {
             globalRecordShortcutEnabled: model.globalRecordShortcutEnabled,
             menuBarLeadTimeSeconds: model.menuBarLeadTimeSeconds,
             monitorForMeetings: model.monitorForMeetings,
+            ignoredMeetingApps: model.ignoredMeetingApps,
             stopRecordingAutomatically: model.stopRecordingAutomatically,
             calendarNotificationMode: CalendarNotificationMode(raw: model.calendarNotificationModeRaw),
             onboardingComplete: model.onboardingComplete,
@@ -693,6 +709,7 @@ public extension DataStore {
         model.globalRecordShortcutEnabled = dto.globalRecordShortcutEnabled
         model.menuBarLeadTimeSeconds = dto.menuBarLeadTimeSeconds
         model.monitorForMeetings = dto.monitorForMeetings
+        model.ignoredMeetingApps = dto.ignoredMeetingApps
         model.stopRecordingAutomatically = dto.stopRecordingAutomatically
         model.calendarNotificationModeRaw = dto.calendarNotificationMode.rawValue
         model.onboardingComplete = dto.onboardingComplete
@@ -705,7 +722,13 @@ public extension DataStore {
         model.mcpServerEnabled = dto.mcpServerEnabled
         model.sttEngineSelection = dto.sttEngineSelection
         model.appleSpeechLocale = dto.appleSpeechLocale
-        try save()
+        do {
+            try save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+        return dto
     }
 
     // MARK: - Calendar context

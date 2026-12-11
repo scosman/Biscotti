@@ -31,6 +31,9 @@ public struct SettingsView: View {
     /// (`SettingsMCPRow.swift`) can present the toggle-on confirmation
     /// alert (functional spec §2.1).
     @State var showMCPConfirm = false
+    /// Internal (not private) so the cross-file Ignored Apps row extension
+    /// (`SettingsIgnoredAppsRow.swift`) can present its sheet.
+    @State var showIgnoredAppsSheet = false
 
     public init(viewModel: SettingsViewModel) {
         self.viewModel = viewModel
@@ -436,6 +439,11 @@ private extension SettingsView {
                 )
                 .font(Tokens.metadataFont)
                 .foregroundStyle(Tokens.secondaryText)
+            }
+
+            // Ignored Apps (only while Monitor for Meetings is on)
+            if viewModel.monitorForMeetings {
+                ignoredAppsRow
             }
 
             // Row 2: Calendar Event Notifications

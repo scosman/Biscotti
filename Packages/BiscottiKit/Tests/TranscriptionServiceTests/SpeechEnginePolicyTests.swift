@@ -89,6 +89,47 @@ struct SpeechEnginePolicyTests {
     func systemRAMPositive() {
         #expect(SpeechEnginePolicy.systemRAMGB > 0)
     }
+
+    // MARK: - shouldShowWelcomeAlert
+
+    @Test("welcome alert shows when both welcomeShown and chosenInGeneration are behind")
+    func welcomeAlertShowsBothBehind() {
+        #expect(
+            SpeechEnginePolicy.shouldShowWelcomeAlert(
+                welcomeShown: 0, chosenInGeneration: 0
+            ) == true
+        )
+    }
+
+    @Test("welcome alert hidden when welcomeShown is current (already shown)")
+    func welcomeAlertHiddenWhenAlreadyShown() {
+        let gen = SpeechEnginePolicy.currentModelGeneration
+        #expect(
+            SpeechEnginePolicy.shouldShowWelcomeAlert(
+                welcomeShown: gen, chosenInGeneration: 0
+            ) == false
+        )
+    }
+
+    @Test("welcome alert hidden when chosenInGeneration is current (user chose)")
+    func welcomeAlertHiddenWhenUserChose() {
+        let gen = SpeechEnginePolicy.currentModelGeneration
+        #expect(
+            SpeechEnginePolicy.shouldShowWelcomeAlert(
+                welcomeShown: 0, chosenInGeneration: gen
+            ) == false
+        )
+    }
+
+    @Test("welcome alert hidden when both are current")
+    func welcomeAlertHiddenWhenBothCurrent() {
+        let gen = SpeechEnginePolicy.currentModelGeneration
+        #expect(
+            SpeechEnginePolicy.shouldShowWelcomeAlert(
+                welcomeShown: gen, chosenInGeneration: gen
+            ) == false
+        )
+    }
 }
 
 // MARK: - AppleLocalePolicy

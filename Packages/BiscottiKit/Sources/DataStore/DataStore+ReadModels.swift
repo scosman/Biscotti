@@ -225,6 +225,11 @@ public struct AppSettingsData: Sendable, Equatable {
     /// `SpeechEnginePolicy.currentModelGeneration`.
     public var sttEngineChosenInGeneration: Int
 
+    /// Generation counter for the welcome alert. Default 0 (never shown).
+    /// The alert appears when both this and `sttEngineChosenInGeneration`
+    /// are less than `SpeechEnginePolicy.currentModelGeneration`.
+    public var sttGenerationWelcomeShown: Int
+
     /// The shipped default for `customVocabularyEnabled` when the user has made
     /// no choice. Custom vocabulary is in beta, so it starts off. Flipping this
     /// to `true` turns the feature on for everyone who never touched the
@@ -257,7 +262,8 @@ public struct AppSettingsData: Sendable, Equatable {
         mcpServerEnabled: Bool = false,
         sttEngineSelection: String = "",
         appleSpeechLocale: String = "",
-        sttEngineChosenInGeneration: Int = 0
+        sttEngineChosenInGeneration: Int = 0,
+        sttGenerationWelcomeShown: Int = 0
     ) {
         self.customVocabulary = customVocabulary
         self.launchAtLogin = launchAtLogin
@@ -278,6 +284,7 @@ public struct AppSettingsData: Sendable, Equatable {
         self.sttEngineSelection = sttEngineSelection
         self.appleSpeechLocale = appleSpeechLocale
         self.sttEngineChosenInGeneration = sttEngineChosenInGeneration
+        self.sttGenerationWelcomeShown = sttGenerationWelcomeShown
     }
 }
 
@@ -651,7 +658,8 @@ public extension DataStore {
                 mcpServerEnabled: existing.mcpServerEnabled,
                 sttEngineSelection: existing.sttEngineSelection,
                 appleSpeechLocale: existing.appleSpeechLocale,
-                sttEngineChosenInGeneration: existing.sttEngineChosenInGeneration
+                sttEngineChosenInGeneration: existing.sttEngineChosenInGeneration,
+                sttGenerationWelcomeShown: existing.sttGenerationWelcomeShown
             )
         }
         // Create the singleton with defaults
@@ -688,7 +696,8 @@ public extension DataStore {
             mcpServerEnabled: model.mcpServerEnabled,
             sttEngineSelection: model.sttEngineSelection,
             appleSpeechLocale: model.appleSpeechLocale,
-            sttEngineChosenInGeneration: model.sttEngineChosenInGeneration
+            sttEngineChosenInGeneration: model.sttEngineChosenInGeneration,
+            sttGenerationWelcomeShown: model.sttGenerationWelcomeShown
         )
         mutate(&dto)
 
@@ -711,6 +720,7 @@ public extension DataStore {
         model.sttEngineSelection = dto.sttEngineSelection
         model.appleSpeechLocale = dto.appleSpeechLocale
         model.sttEngineChosenInGeneration = dto.sttEngineChosenInGeneration
+        model.sttGenerationWelcomeShown = dto.sttGenerationWelcomeShown
         try save()
     }
 

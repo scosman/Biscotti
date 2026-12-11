@@ -210,6 +210,52 @@ public final class AppShellViewModel {
         settingsViewModel.showSpeechModelsRequested = true
     }
 
+    // MARK: - Welcome alert (generation upgrade)
+
+    /// Whether the welcome alert should be presented. The alert shows
+    /// on the first main-window appearance when both
+    /// `sttGenerationWelcomeShown` and `sttEngineChosenInGeneration` are
+    /// behind the current model generation.
+    public var shouldShowWelcomeAlert: Bool {
+        core.speechEngines.showWelcomeAlert
+    }
+
+    /// Drives the welcome alert sheet presentation from AppShellView.
+    public var welcomeAlertPresented = false
+
+    /// Set once per app-launch session so we never re-check after the
+    /// alert has been shown (the persistence Task is async and may not
+    /// have completed before a second check).
+    @ObservationIgnored
+    private var welcomeAlertChecked = false
+
+    /// Call once after launch when the main window appears (not during
+    /// onboarding). If the welcome alert should show, stamps it as
+    /// shown and presents it.
+    public func checkWelcomeAlert() {
+        guard !welcomeAlertChecked else { return }
+        guard !showOnboarding else { return }
+        guard shouldShowWelcomeAlert else { return }
+        welcomeAlertChecked = true
+        welcomeAlertPresented = true
+        Task {
+            await core.speechEngines.markWelcomeAlertShown()
+        }
+    }
+
+    /// "See New Models" tapped: navigate to Settings and open the
+    /// model-choice sheet.
+    public func welcomeAlertSeeModels() {
+        welcomeAlertPresented = false
+        core.showSettings()
+        settingsViewModel.showSpeechModelsRequested = true
+    }
+
+    /// "Not Now" tapped or dismissed: close the alert.
+    public func welcomeAlertDismiss() {
+        welcomeAlertPresented = false
+    }
+
     // MARK: - Detail routing
 
     /// The current route determining which detail view to show.

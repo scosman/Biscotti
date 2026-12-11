@@ -186,6 +186,19 @@ Measured context (for reference only, not for display): Cohere about 70--75x wit
 
 **Generation rule (implemented 2026-12-10).** The prompt shows when `sttEngineChosenInGeneration < currentModelGeneration` for **any** engine (not only Whisper). Text: "New models available". Stamped to `currentModelGeneration` when the model sheet opens (`onAppear`) or when onboarding's model-download step completes. App-made writes do not stamp. **No dismiss action.** Clicking opens Settings and the model-choice sheet. Apple users see no prompt. New users get the RAM-appropriate Fluid engine by default, so no prompt. ~~A Whisper user with custom vocabulary can still upgrade to Parakeet Ultra (which supports vocabulary).~~ *Ultra no longer supports vocabulary (gate failed 2026-12-10). A Whisper user with custom vocabulary who upgrades to Ultra loses vocabulary support; the existing "Turn Off Custom Vocabulary?" alert covers this.* See `functional_spec.md` §8.6 item 4 for the full rules.
 
+**Sidebar prompt reverted to small size (2026-12-11).** The sidebar "New models available" row returns to its original small style (metaText font, spacingXS vertical padding, no explicit icon font size) now that the welcome alert carries the prominent upgrade copy.
+
+### 7.3 Welcome alert (added 2026-12-11)
+
+A native SwiftUI `.alert()` shown on the first main-window appearance after launch when the user has not yet seen the current model generation. Condition: `sttGenerationWelcomeShown < currentModelGeneration` AND `sttEngineChosenInGeneration < currentModelGeneration`. macOS renders the native alert with the app icon at the top, a bold title, body text, and standard buttons:
+
+- **Title (bold):** "More accurate, faster transcription"
+- **Body:** "New models make half the errors, or run up to 16× faster."
+- **Primary button:** "See New Models" -- navigates to Settings and opens the Speech to Text Model sheet (same action as the sidebar upgrade prompt).
+- **Secondary button:** "Not Now" (cancel role) -- closes the alert.
+
+Both buttons dismiss the alert. The `sttGenerationWelcomeShown` setting is stamped to `currentModelGeneration` when the alert is presented (not on button tap), so it shows at most once per generation regardless of how the user dismisses it. New users never see it because onboarding stamps `sttEngineChosenInGeneration = currentModelGeneration`.
+
 ---
 
 ## 8. States Checklist (for tests)

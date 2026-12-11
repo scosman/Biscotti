@@ -89,6 +89,13 @@ import SwiftData
     /// is less than the current generation.
     public var sttEngineChosenInGeneration: Int = 0
 
+    /// Generation counter for the welcome alert. Default 0 (never shown).
+    /// Set to `SpeechEnginePolicy.currentModelGeneration` the first time the
+    /// welcome alert is presented. The alert shows on the first main-window
+    /// appearance when both `sttGenerationWelcomeShown` and
+    /// `sttEngineChosenInGeneration` are less than `currentModelGeneration`.
+    public var sttGenerationWelcomeShown: Int = 0
+
     /// JSON-encoded backing store for `enabledCalendarIDs`. Uses the same
     /// Data-backed pattern as `customVocabularyData` to avoid SwiftData's
     /// `[String]` materialization issues in SPM modules.
@@ -132,7 +139,8 @@ import SwiftData
         mcpServerEnabled: Bool = false,
         sttEngineSelection: String = "",
         appleSpeechLocale: String = "",
-        sttEngineChosenInGeneration: Int = 0
+        sttEngineChosenInGeneration: Int = 0,
+        sttGenerationWelcomeShown: Int = 0
     ) {
         customVocabularyData = (try? JSONEncoder().encode(customVocabulary)) ?? Data()
         self.launchAtLogin = launchAtLogin
@@ -155,5 +163,6 @@ import SwiftData
         self.sttEngineSelection = sttEngineSelection
         self.appleSpeechLocale = appleSpeechLocale
         self.sttEngineChosenInGeneration = sttEngineChosenInGeneration
+        self.sttGenerationWelcomeShown = sttGenerationWelcomeShown
     }
 }

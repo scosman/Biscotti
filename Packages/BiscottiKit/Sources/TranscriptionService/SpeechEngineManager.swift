@@ -28,6 +28,11 @@ public final class SpeechEngineManager {
     /// persistTargetIfUnset) do NOT set it.
     public private(set) var sttEngineChosenInGeneration: Int = 0
 
+    /// Generation counter for the welcome alert. Default 0 (never shown).
+    /// Set to `currentModelGeneration` the first time the welcome alert is
+    /// presented after a generation bump.
+    public private(set) var sttGenerationWelcomeShown: Int = 0
+
     /// Current Apple Speech availability.
     public private(set) var appleAvailability: AppleSpeechAvailability = .requiresOSUpdate(
         currentMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion
@@ -182,6 +187,17 @@ public final class SpeechEngineManager {
         sttEngineChosenInGeneration < SpeechEnginePolicy.currentModelGeneration
     }
 
+    /// Whether the welcome alert should be shown on the first main-window
+    /// appearance. True when the user has not seen the welcome alert for
+    /// this generation AND has not yet seen the model choices. Delegates
+    /// to the pure predicate on ``SpeechEnginePolicy``.
+    public var showWelcomeAlert: Bool {
+        SpeechEnginePolicy.shouldShowWelcomeAlert(
+            welcomeShown: sttGenerationWelcomeShown,
+            chosenInGeneration: sttEngineChosenInGeneration
+        )
+    }
+
     // MARK: - Dependencies
 
     private let store: DataStore
@@ -306,6 +322,7 @@ public final class SpeechEngineManager {
         let settings = await (try? store.settings()) ?? AppSettingsData()
         selection = SpeechEngine(rawValue: settings.sttEngineSelection)
         sttEngineChosenInGeneration = settings.sttEngineChosenInGeneration
+        sttGenerationWelcomeShown = settings.sttGenerationWelcomeShown
     }
 
     private func refreshDownloadStates() async {
@@ -454,6 +471,21 @@ public extension SpeechEngineManager {
             }
         } catch {
             logger.error("Failed to persist sttEngineChosenInGeneration: \(error)")
+        }
+    }
+
+    /// Mark the welcome alert as shown for the current generation. Called
+    /// when the alert is presented (regardless of which button is tapped).
+    func markWelcomeAlertShown() async {
+        guard sttGenerationWelcomeShown < SpeechEnginePolicy.currentModelGeneration else { return }
+        sttGenerationWelcomeShown = SpeechEnginePolicy.currentModelGeneration
+        let gen = SpeechEnginePolicy.currentModelGeneration
+        do {
+            try await store.updateSettings { settings in
+                settings.sttGenerationWelcomeShown = gen
+            }
+        } catch {
+            logger.error("Failed to persist sttGenerationWelcomeShown: \(error)")
         }
     }
 

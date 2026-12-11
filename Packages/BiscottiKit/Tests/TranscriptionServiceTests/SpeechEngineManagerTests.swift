@@ -1028,3 +1028,112 @@ struct SpeechEngineManagerPinTests {
         #expect(fix.manager.target == .parakeet)
     }
 }
+
+// MARK: - Welcome alert
+
+@Suite("SpeechEngineManager -- welcome alert")
+@MainActor
+struct SpeechEngineManagerWelcomeAlertTests {
+    @Test("showWelcomeAlert true when both counters are 0")
+    func showWelcomeAlertBothZero() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        await fix.manager.refresh()
+
+        #expect(fix.manager.showWelcomeAlert == true)
+    }
+
+    @Test("showWelcomeAlert false when welcomeShown is current")
+    func showWelcomeAlertFalseAfterShown() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        try await fix.store.updateSettings {
+            $0.sttGenerationWelcomeShown = SpeechEnginePolicy.currentModelGeneration
+        }
+        await fix.manager.refresh()
+
+        #expect(fix.manager.showWelcomeAlert == false)
+    }
+
+    @Test("showWelcomeAlert false when chosenInGeneration is current")
+    func showWelcomeAlertFalseWhenUserChose() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        await fix.manager.refresh()
+        await fix.manager.choose(.whisper)
+
+        #expect(fix.manager.sttEngineChosenInGeneration == SpeechEnginePolicy.currentModelGeneration)
+        #expect(fix.manager.showWelcomeAlert == false)
+    }
+
+    @Test("showWelcomeAlert false for new user after onboarding (chosen stamped)")
+    func showWelcomeAlertFalseForNewUser() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        await fix.manager.refresh()
+        // Onboarding stamps the generation counter
+        await fix.manager.markModelGenerationSeen()
+
+        #expect(fix.manager.showWelcomeAlert == false)
+    }
+
+    @Test("markWelcomeAlertShown stamps sttGenerationWelcomeShown and persists")
+    func markWelcomeAlertShownStamps() async throws {
+        let fix = try makeManager(whisperPresent: true)
+
+        await fix.manager.refresh()
+        #expect(fix.manager.sttGenerationWelcomeShown == 0)
+
+        await fix.manager.markWelcomeAlertShown()
+
+        #expect(fix.manager.sttGenerationWelcomeShown == SpeechEnginePolicy.currentModelGeneration)
+        #expect(fix.manager.showWelcomeAlert == false)
+        let settings = try await fix.store.settings()
+        #expect(settings.sttGenerationWelcomeShown == SpeechEnginePolicy.currentModelGeneration)
+    }
+
+    @Test("markWelcomeAlertShown is a no-op when already current")
+    func markWelcomeAlertShownNoOpWhenCurrent() async throws {
+        let fix = try makeManager()
+
+        try await fix.store.updateSettings {
+            $0.sttGenerationWelcomeShown = SpeechEnginePolicy.currentModelGeneration
+        }
+        await fix.manager.refresh()
+
+        await fix.manager.markWelcomeAlertShown()
+
+        #expect(fix.manager.sttGenerationWelcomeShown == SpeechEnginePolicy.currentModelGeneration)
+    }
+
+    @Test("showWelcomeAlert reappears after a future generation bump")
+    func showWelcomeAlertReappearsAfterBump() {
+        let gen = SpeechEnginePolicy.currentModelGeneration
+        // User has seen the current generation alert and chose an engine.
+        #expect(
+            SpeechEnginePolicy.shouldShowWelcomeAlert(
+                welcomeShown: gen, chosenInGeneration: 0, generation: gen
+            ) == false
+        )
+        // Simulate a future bump: generation advances by 1, stored counters
+        // are still at the old value → alert should reappear.
+        #expect(
+            SpeechEnginePolicy.shouldShowWelcomeAlert(
+                welcomeShown: gen, chosenInGeneration: 0, generation: gen + 1
+            ) == true
+        )
+    }
+
+    @Test("refresh reads sttGenerationWelcomeShown from store")
+    func refreshReadsWelcomeShown() async throws {
+        let fix = try makeManager()
+
+        try await fix.store.updateSettings {
+            $0.sttGenerationWelcomeShown = 1
+        }
+
+        await fix.manager.refresh()
+
+        #expect(fix.manager.sttGenerationWelcomeShown == 1)
+    }
+}

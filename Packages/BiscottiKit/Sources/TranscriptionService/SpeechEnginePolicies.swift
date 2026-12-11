@@ -11,6 +11,20 @@ public enum SpeechEnginePolicy {
     /// Generation 1 = initial Fluid v2 launch (Cohere Nano + Parakeet Ultra).
     public static let currentModelGeneration = 1
 
+    /// Whether the welcome alert should be shown. True when the user has not
+    /// seen the alert for the current generation AND has not seen the model
+    /// choices for the current generation. Pure predicate, fully testable.
+    /// The `generation` parameter defaults to `currentModelGeneration` and
+    /// can be overridden in tests to simulate a future generation bump.
+    public static func shouldShowWelcomeAlert(
+        welcomeShown: Int,
+        chosenInGeneration: Int,
+        generation: Int = currentModelGeneration
+    ) -> Bool {
+        welcomeShown < generation
+            && chosenInGeneration < generation
+    }
+
     /// RAM-based recommendation (functional spec §8.6):
     /// Cohere for 16 GB+, Parakeet Ultra for < 16 GB.
     /// Apple and Whisper are never recommended.

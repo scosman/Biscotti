@@ -374,6 +374,10 @@
     "status": "not-run",
     "stepID": "tx_fluid_cohere_transcribe"
   },
+  "tx_fluid_parakeet_ctc_upgrade": {
+    "status": "not-run",
+    "stepID": "tx_fluid_parakeet_ctc_upgrade"
+  },
   "tx_fluid_parakeet_delete": {
     "status": "not-run",
     "stepID": "tx_fluid_parakeet_delete"
@@ -393,6 +397,10 @@
   "tx_fluid_parakeet_transcribe": {
     "status": "not-run",
     "stepID": "tx_fluid_parakeet_transcribe"
+  },
+  "tx_fluid_parakeet_vocab": {
+    "status": "not-run",
+    "stepID": "tx_fluid_parakeet_vocab"
   },
   "tx_fluid_retranscribe": {
     "status": "not-run",

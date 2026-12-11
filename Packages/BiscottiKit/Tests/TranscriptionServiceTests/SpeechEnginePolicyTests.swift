@@ -35,8 +35,28 @@ struct SpeechEnginePolicyTests {
         #expect(result == .whisper)
     }
 
-    @Test("vocabularyEngine falls back to Whisper when recommended is not capable")
-    func vocabularyEngineFallsBackToWhisper() {
+    @Test("vocabularyEngine falls back to Parakeet when recommended is not capable")
+    func vocabularyEngineFallsBackToParakeet() {
+        // Recommended is Cohere (not vocab-capable); Parakeet is capable -> Parakeet
+        let result = SpeechEnginePolicy.vocabularyEngine(
+            recommended: .cohere,
+            capable: { $0 == .whisper || $0 == .parakeet }
+        )
+        #expect(result == .parakeet)
+    }
+
+    @Test("vocabularyEngine falls back to Whisper when Parakeet cannot run")
+    func vocabularyEngineFallsBackToWhisperNoParakeet() {
+        let result = SpeechEnginePolicy.vocabularyEngine(
+            recommended: .cohere,
+            capable: { $0 == .whisper || $0 == .parakeet },
+            canRunParakeet: false
+        )
+        #expect(result == .whisper)
+    }
+
+    @Test("vocabularyEngine falls back to Whisper when no other engine is capable")
+    func vocabularyEngineFallsBackToWhisperNoneCapable() {
         let result = SpeechEnginePolicy.vocabularyEngine(
             recommended: .cohere,
             capable: { $0 == .whisper }

@@ -118,6 +118,26 @@ public extension TestScript {
                     + "segment count is plausible for the fixture length."
             ),
 
+            // MARK: - Parakeet vocabulary boosting
+
+            .humanQuestion(
+                id: "tx_fluid_parakeet_vocab",
+                prompt: "With Parakeet selected and custom vocabulary on, add a term that "
+                    + "sounds like common words (e.g. a made-up company name). Transcribe "
+                    + "the 3-speaker sample or a short recording that says the term. Does "
+                    + "the transcript show the term directly (HIGH confidence) or as "
+                    + "(original/term) where the engine was unsure (LOW confidence)? Does "
+                    + "the meeting summary read cleanly with no (A/B) markers?"
+            ),
+            .humanQuestion(
+                id: "tx_fluid_parakeet_ctc_upgrade",
+                prompt: "With Parakeet already installed and vocabulary on, delete the CTC "
+                    + "model folder (models/FluidInference/parakeet-ctc-110m-coreml/) and "
+                    + "transcribe. Does the CTC model download during the job (status "
+                    + "message: \"Downloading custom vocabulary model\") and the job "
+                    + "complete with vocabulary applied?"
+            ),
+
             // MARK: - Fluid engine re-transcribe
 
             .humanQuestion(

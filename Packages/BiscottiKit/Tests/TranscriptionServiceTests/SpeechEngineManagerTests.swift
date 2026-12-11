@@ -767,6 +767,17 @@ struct SpeechEngineManagerDerivedTests {
         #expect(fix.manager.effectiveCustomVocabulary(storedPreference: true) == false)
     }
 
+    @Test("effectiveCustomVocabulary true for Parakeet target")
+    func effectiveVocabTrueForParakeet() async throws {
+        let fix = try makeManager(parakeetPresent: true)
+
+        await fix.manager.refresh()
+        await fix.manager.choose(.parakeet)
+
+        #expect(fix.manager.effectiveCustomVocabulary(storedPreference: true) == true)
+        #expect(fix.manager.effectiveCustomVocabulary(storedPreference: false) == false)
+    }
+
     @Test("effectiveCustomVocabulary false for Cohere target")
     func effectiveVocabFalseForCohere() async throws {
         let fix = try makeManager(coherePresent: true)
@@ -876,12 +887,13 @@ struct SpeechEngineManagerDerivedTests {
         #expect(fix.manager.isVocabularyCapable(.parakeet) == true)
     }
 
-    @Test("vocabularyEngine returns whisper when recommended is not vocab-capable")
-    func vocabularyEngineIsWhisper() throws {
+    @Test("vocabularyEngine returns Parakeet when recommended is not vocab-capable")
+    func vocabularyEngineIsParakeet() throws {
         let fix = try makeManager()
 
-        // Recommended is cohere (16 GB), which is not vocab-capable -> whisper
-        #expect(fix.manager.vocabularyEngine == .whisper)
+        // Recommended is Cohere (16 GB), not vocab-capable; Parakeet is
+        // vocab-capable and always runnable on Apple Silicon -> Parakeet
+        #expect(fix.manager.vocabularyEngine == .parakeet)
     }
 
     @Test("summaryLabel for each engine")

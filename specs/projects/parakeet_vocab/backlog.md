@@ -13,3 +13,6 @@ Open items to decide or dismiss with the user in the final Backlog phase. Items 
 
 - [ ] **B4 — Non-English quality is not tested.** From fluid_v2 `results/parakeet.md` open items.
   All 16 STTLab meetings are English. Cohere and Parakeet quality on non-English meetings is not measured. Parakeet vocabulary boosting is English-only (the CTC 110M model is English-only; functional spec §3). Decide whether to add non-English test meetings, or accept the risk and close.
+
+- [ ] **B5 — Local-LLM check of the `(A/B)` prompt sentence (human run).**
+  Functional spec §8 asks to test the new `IntelligencePrompts` sentence with the local model on one transcript that has `(original/term)` markers: the summary must not contain `(…/…)` forms and should use the right term where context makes it clear. Agents cannot run the local LLM (`make test-ai` is developer-run only), so Phase 3 shipped the sentence and unit tests only. Found in the Phase 3 code review.

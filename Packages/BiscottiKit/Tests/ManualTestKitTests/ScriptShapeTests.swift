@@ -24,9 +24,9 @@ struct ScriptShapeTests {
         #expect(TestScript.audioCapture.steps.count == 17)
     }
 
-    @Test("Transcription script has exactly 20 steps")
+    @Test("Transcription script has exactly 22 steps")
     func transcriptionStepCount() {
-        #expect(TestScript.transcription.steps.count == 20)
+        #expect(TestScript.transcription.steps.count == 22)
     }
 
     /// Saved manual results must use these stable IDs.
@@ -76,6 +76,8 @@ struct ScriptShapeTests {
             "tx_fluid_parakeet_first_load",
             "tx_fluid_parakeet_transcribe",
             "tx_fluid_parakeet_output_ok",
+            "tx_fluid_parakeet_vocab",
+            "tx_fluid_parakeet_ctc_upgrade",
             "tx_fluid_retranscribe",
             "tx_fluid_cohere_delete",
             "tx_fluid_parakeet_delete"

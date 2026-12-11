@@ -174,8 +174,9 @@ struct SettingsVocabularyEngineTests {
 
         #expect(viewModel.showRequiresVocabularyEngineAlert == false)
         #expect(viewModel.customVocabularyEnabled == true)
-        // Vocabulary engine is Whisper (the only vocab-capable engine)
-        #expect(fix.speechEngines.selection == .whisper)
+        // Vocabulary engine is Parakeet (recommended=Cohere on 16 GB, not
+        // vocab-capable; Parakeet is vocab-capable and always runnable)
+        #expect(fix.speechEngines.selection == .parakeet)
     }
 
     @Test("switchToVocabularyEngine chooses when already downloaded")
@@ -185,7 +186,7 @@ struct SettingsVocabularyEngineTests {
             appleLocales: ["en_US"],
             appleEquivalent: "en_US",
             appleInstalled: ["en_US"],
-            whisperPresent: true,
+            parakeetPresent: true,
             testName: "SettingsVocabEngine"
         )
         defer { fix.cleanup() }
@@ -198,7 +199,7 @@ struct SettingsVocabularyEngineTests {
 
         await viewModel.switchToVocabularyEngine()
 
-        #expect(fix.speechEngines.selection == .whisper)
+        #expect(fix.speechEngines.selection == .parakeet)
         #expect(viewModel.customVocabularyEnabled == true)
     }
 
@@ -211,7 +212,7 @@ struct SettingsVocabularyEngineTests {
             appleLocales: ["en_US"],
             appleEquivalent: "en_US",
             appleInstalled: ["en_US"],
-            whisperPresent: true,
+            parakeetPresent: true,
             testName: "SettingsVocabEngine"
         )
         defer { fix.cleanup() }
@@ -222,7 +223,7 @@ struct SettingsVocabularyEngineTests {
         let viewModel = SettingsViewModel(core: fix.core)
         await viewModel.load()
 
-        #expect(viewModel.requiresVocabularyEngineAlertMessage.contains("Switching uses Whisper"))
+        #expect(viewModel.requiresVocabularyEngineAlertMessage.contains("Switching uses Parakeet"))
     }
 
     @Test("requiresVocabularyEngineAlertMessage when vocab engine is not ready")
@@ -242,7 +243,7 @@ struct SettingsVocabularyEngineTests {
         let viewModel = SettingsViewModel(core: fix.core)
         await viewModel.load()
 
-        #expect(viewModel.requiresVocabularyEngineAlertMessage.contains("downloads Whisper"))
+        #expect(viewModel.requiresVocabularyEngineAlertMessage.contains("downloads Parakeet"))
     }
 
     // MARK: - Dynamic alert title and button text
@@ -264,7 +265,7 @@ struct SettingsVocabularyEngineTests {
         let viewModel = SettingsViewModel(core: fix.core)
         await viewModel.load()
 
-        #expect(viewModel.requiresVocabularyEngineAlertTitle.contains("Whisper"))
+        #expect(viewModel.requiresVocabularyEngineAlertTitle.contains("Parakeet"))
     }
 
     @Test("requiresVocabularyEngineButtonText contains vocab engine name")
@@ -284,6 +285,6 @@ struct SettingsVocabularyEngineTests {
         let viewModel = SettingsViewModel(core: fix.core)
         await viewModel.load()
 
-        #expect(viewModel.requiresVocabularyEngineButtonText.contains("Switch to Whisper"))
+        #expect(viewModel.requiresVocabularyEngineButtonText.contains("Switch to Parakeet"))
     }
 }

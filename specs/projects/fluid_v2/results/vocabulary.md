@@ -167,7 +167,11 @@ The top-5-by-frequency vocabulary (easy terms) produced 0 replacements — all 8
 
 **Outcome:** Ultra ships without custom vocabulary. `SpeechEngine.parakeet.supportsCustomVocabulary = false`. The CTC model is not downloaded. The booster infrastructure (`FluidVocabularyBooster`, splice, `VocabularyBoostingSession` integration, STTLab `--vocab-json`/`--tag-suffix`/`--vocab-cbw`/`--vocab-min-similarity` CLI flags) is preserved for future threshold tuning.
 
-## 7. Paths
+## 7. Update (2026-12-11)
+
+The `parakeet_vocab` spec project (`specs/projects/parakeet_vocab/`) restored vocabulary boosting for Parakeet Ultra. The fluid_v2 failure was caused by applying the rescorer's `wordRange` (computed from raw decoder tokens) to our `FluidWordBuilder` word list. The fix: feed the rescorer one `TokenTiming` per `FluidWord`, so its `wordRange` indexes our words directly. Combined with a two-tier confidence gate (HIGH replaces, LOW writes `(original/term)`), validation passed. See `parakeet_vocab/results.md` and `parakeet_vocab/eval_method.md` for the evidence and method.
+
+## 8. Paths
 
 | Artifact | Location |
 |---|---|

@@ -354,11 +354,14 @@ public enum SpeechEngineRowBuilder {
             ? "Highest accuracy"
             : "High accuracy"
         let langTrait = langTraitForEngine(langInput, engine: engine)
+        let vocabTrait: SpeechEngineRow.Trait = engine.supportsCustomVocabulary
+            ? .init(text: "Custom vocabulary", isPro: true, help: "Works for English meetings.")
+            : .init(text: "No custom vocabulary", isPro: false)
         return [
             .init(text: accuracyText, isPro: true),
             .init(text: speedText, isPro: true),
             langTrait,
-            .init(text: "No custom vocabulary", isPro: false)
+            vocabTrait
         ]
     }
 

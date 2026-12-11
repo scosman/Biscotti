@@ -38,12 +38,18 @@ public enum SpeechEnginePolicy {
 
     /// The vocabulary-capable engine the app should offer when vocabulary
     /// needs to be enabled but the target can't use it.
-    /// Returns the recommended engine if it's vocabulary-capable, else Whisper.
+    ///
+    /// Fallback order (functional spec §7.3):
+    /// 1. The recommended engine, if it supports vocabulary.
+    /// 2. Parakeet Ultra, if this Mac can run it (always true on Apple Silicon).
+    /// 3. Whisper (always available as a last resort).
     public static func vocabularyEngine(
         recommended: SpeechEngine,
-        capable: (SpeechEngine) -> Bool
+        capable: (SpeechEngine) -> Bool,
+        canRunParakeet: Bool = true
     ) -> SpeechEngine {
         if capable(recommended) { return recommended }
+        if canRunParakeet, capable(.parakeet) { return .parakeet }
         return .whisper
     }
 

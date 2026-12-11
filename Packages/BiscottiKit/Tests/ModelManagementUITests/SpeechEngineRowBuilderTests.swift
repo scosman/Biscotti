@@ -352,6 +352,23 @@ struct SpeechEngineRowBuilderEngineTests {
         #expect(engineRow(for: .parakeet, in: snap).progress == .preparing)
     }
 
+    // MARK: - Vocabulary traits
+
+    @Test("Parakeet has custom vocabulary trait with English help text")
+    func parakeetVocabTrait() {
+        let row = engineRow(for: .parakeet, in: baseSnapshot())
+        let trait = row.traits.first(where: { $0.text == "Custom vocabulary" })
+        #expect(trait != nil)
+        #expect(trait?.isPro == true)
+        #expect(trait?.help == "Works for English meetings.")
+    }
+
+    @Test("Cohere has no custom vocabulary trait")
+    func cohereNoVocabTrait() {
+        let row = engineRow(for: .cohere, in: baseSnapshot())
+        #expect(row.traits.contains(where: { $0.text == "No custom vocabulary" && !$0.isPro }))
+    }
+
     // MARK: - Names
 
     @Test("Row names are correct")

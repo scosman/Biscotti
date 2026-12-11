@@ -44,6 +44,19 @@ public struct FakeTranscriber: Transcribing, @unchecked Sendable {
         /// Status messages to emit during `ensureModelsDownloaded`.
         public var statusMessages: [String]
 
+        /// Progress fractions to emit during `ensureModelsDownloaded`.
+        public var progressFractions: [Double] = []
+
+        /// When true, `ensureModelsDownloaded` blocks after emitting all
+        /// progress fractions. Call the stored `ensureModelsResume` to
+        /// unblock. Used to observe mid-flight `.downloading(fraction:)`.
+        public var ensureModelsShouldBlock = false
+
+        /// Resume closure stored when `ensureModelsShouldBlock` is true.
+        /// Call it to unblock `ensureModelsDownloaded`. Set from a
+        /// background thread; read from `@MainActor` test code.
+        public var ensureModelsResume: (@Sendable () -> Void)?
+
         /// When true, `processAudio` suspends on a continuation stored in
         /// `processAudioResume`. Call `processAudioResume` to let it finish.
         public var processAudioShouldBlock = false
@@ -99,13 +112,22 @@ public struct FakeTranscriber: Transcribing, @unchecked Sendable {
 
     public func ensureModelsDownloaded(
         _ components: Set<ModelComponent>,
-        status: (@Sendable (String) -> Void)?
+        status: (@Sendable (String) -> Void)?,
+        progress: (@Sendable (Double) -> Void)?
     ) async throws {
         backing.ensureModelsCalled = true
         backing.ensureModelsCallCount += 1
         backing.lastComponents = components
         for message in backing.statusMessages {
             status?(message)
+        }
+        for fraction in backing.progressFractions {
+            progress?(fraction)
+        }
+        if backing.ensureModelsShouldBlock {
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                backing.ensureModelsResume = { cont.resume() }
+            }
         }
         if let error = backing.ensureModelsError {
             throw error

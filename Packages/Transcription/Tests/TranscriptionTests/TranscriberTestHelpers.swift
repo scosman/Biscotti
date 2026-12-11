@@ -21,7 +21,8 @@ actor StubTranscriptionEngine: TranscriptionEngine {
 
     func ensureModelsDownloaded(
         components: Set<ModelComponent>,
-        status: @escaping @Sendable (String) -> Void
+        status: @escaping @Sendable (String) -> Void,
+        progress _: (@Sendable (Double) -> Void)?
     ) async throws {
         ensureModelsCallCount += 1
         lastComponents = components
@@ -85,6 +86,7 @@ final class MockXPCConnection: TranscriberXPCConnecting, @unchecked Sendable {
     var interruptionHandler: (@Sendable () -> Void)?
     var invalidationHandler: (@Sendable () -> Void)?
     var statusHandler: (@Sendable (String) -> Void)?
+    var progressHandler: (@Sendable (Double) -> Void)?
     var activateCalled = false
     var invalidateCalled = false
 
@@ -102,6 +104,10 @@ final class MockXPCConnection: TranscriberXPCConnecting, @unchecked Sendable {
 
     func setStatusHandler(_ handler: (@Sendable (String) -> Void)?) {
         statusHandler = handler
+    }
+
+    func setProgressHandler(_ handler: (@Sendable (Double) -> Void)?) {
+        progressHandler = handler
     }
 
     func activate() {

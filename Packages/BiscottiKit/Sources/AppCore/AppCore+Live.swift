@@ -261,9 +261,12 @@ private struct LiveTranscriberAdapter: Transcribing {
 
     func ensureModelsDownloaded(
         _ components: Set<ModelComponent>,
-        status: (@Sendable (String) -> Void)?
+        status: (@Sendable (String) -> Void)?,
+        progress: (@Sendable (Double) -> Void)?
     ) async throws {
-        try await transcriber.ensureModelsDownloaded(components, status: status)
+        try await transcriber.ensureModelsDownloaded(
+            components, status: status, progress: progress
+        )
     }
 
     func processAudio(

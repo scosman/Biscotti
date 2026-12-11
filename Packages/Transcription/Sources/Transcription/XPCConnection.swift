@@ -21,6 +21,10 @@ protocol TranscriberXPCConnecting: AnyObject, Sendable {
     /// model-download status messages back over the reverse XPC channel.
     func setStatusHandler(_ handler: (@Sendable (String) -> Void)?)
 
+    /// Set (or clear, with `nil`) the handler invoked when the worker streams
+    /// download progress (fraction in [0, 1]) back over the reverse XPC channel.
+    func setProgressHandler(_ handler: (@Sendable (Double) -> Void)?)
+
     /// Activate the connection (call `resume()` on `NSXPCConnection`).
     func activate()
 
@@ -39,10 +43,17 @@ final class TranscriberStatusReceiver: NSObject, TranscriberStatusReporting, @un
 
     private let lock = NSLock()
     private var handler: (@Sendable (String) -> Void)?
+    private var progressHandler: (@Sendable (Double) -> Void)?
 
     func setHandler(_ handler: (@Sendable (String) -> Void)?) {
         lock.lock()
         self.handler = handler
+        lock.unlock()
+    }
+
+    func setProgressHandler(_ handler: (@Sendable (Double) -> Void)?) {
+        lock.lock()
+        progressHandler = handler
         lock.unlock()
     }
 
@@ -52,6 +63,14 @@ final class TranscriberStatusReceiver: NSObject, TranscriberStatusReporting, @un
         let handler = handler
         lock.unlock()
         handler?(status)
+    }
+
+    func reportDownloadProgress(_ fraction: Double) {
+        Self.log.debug("client: received download progress: \(fraction)")
+        lock.lock()
+        let handler = progressHandler
+        lock.unlock()
+        handler?(fraction)
     }
 }
 
@@ -90,6 +109,10 @@ final class TranscriberXPCConnectionImpl: TranscriberXPCConnecting, @unchecked S
 
     func setStatusHandler(_ handler: (@Sendable (String) -> Void)?) {
         statusReceiver.setHandler(handler)
+    }
+
+    func setProgressHandler(_ handler: (@Sendable (Double) -> Void)?) {
+        statusReceiver.setProgressHandler(handler)
     }
 
     func activate() {

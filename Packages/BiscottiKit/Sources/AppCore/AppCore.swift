@@ -2139,7 +2139,8 @@ extension AppCore {
 private struct FallbackNoOpTranscribing: Transcribing {
     func ensureModelsDownloaded(
         _: Set<ModelComponent>,
-        status _: (@Sendable (String) -> Void)?
+        status _: (@Sendable (String) -> Void)?,
+        progress _: (@Sendable (Double) -> Void)?
     ) async throws {}
 
     func processAudio(

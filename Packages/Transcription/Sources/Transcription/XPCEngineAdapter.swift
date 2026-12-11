@@ -30,13 +30,15 @@ final class XPCEngineAdapter: TranscriptionEngine, @unchecked Sendable {
 
     func ensureModelsDownloaded(
         components: Set<ModelComponent>,
-        status _: @escaping @Sendable (String) -> Void
+        status _: @escaping @Sendable (String) -> Void,
+        progress _: (@Sendable (Double) -> Void)?
     ) async throws {
-        // Status is NOT delivered through this call's reply handler — a
-        // one-shot reply cannot stream intermediate updates. Instead the worker
-        // pushes status back over the reverse `TranscriberStatusReporting`
-        // channel, which the `Transcriber` actor wires to the caller's closure
-        // before invoking this method. Here we only await completion.
+        // Status and progress are NOT delivered through this call's reply
+        // handler — a one-shot reply cannot stream intermediate updates.
+        // Instead the worker pushes both back over the reverse
+        // `TranscriberStatusReporting` channel, which the `Transcriber` actor
+        // wires to the caller's closures before invoking this method. Here we
+        // only await completion.
         let proxy = try requireProxy()
         let requestData = try encodeDownloadRequest(XPCDownloadRequest(components: components))
 

@@ -105,24 +105,33 @@ public actor Transcriber {
     /// - Parameters:
     ///   - components: Which model components to download. Defaults to all.
     ///   - status: Optional callback receiving a human-readable status message.
+    ///   - progress: Optional callback receiving download fraction in [0, 1].
+    ///     Fires during Fluid model downloads (Cohere, Parakeet). `nil`
+    ///     disables numeric progress reporting.
     public func ensureModelsDownloaded(
         _ components: Set<ModelComponent>,
-        status: (@Sendable (String) -> Void)? = nil
+        status: (@Sendable (String) -> Void)? = nil,
+        progress: (@Sendable (Double) -> Void)? = nil
     ) async throws {
         Self.log.info("client: ensureModelsDownloaded called")
         try checkInterrupted()
         let activeEngine = ensureConnected()
         emitStatus(.downloading(progress: 0.0))
-        // For the hosted backend, status arrives over the reverse XPC channel
-        // rather than through the engine call, so route it via the connection.
-        // For .inProcess this is a no-op (xpcConnection is nil) and the engine
-        // calls the closure directly.
+        // For the hosted backend, status and progress arrive over the reverse
+        // XPC channel rather than through the engine call, so route them via
+        // the connection. For .inProcess this is a no-op (xpcConnection is nil)
+        // and the engine calls the closures directly.
         xpcConnection?.setStatusHandler(status)
-        defer { xpcConnection?.setStatusHandler(nil) }
+        xpcConnection?.setProgressHandler(progress)
+        defer {
+            xpcConnection?.setStatusHandler(nil)
+            xpcConnection?.setProgressHandler(nil)
+        }
         do {
             try await activeEngine.ensureModelsDownloaded(
                 components: components,
-                status: status ?? { _ in }
+                status: status ?? { _ in },
+                progress: progress
             )
             emitStatus(.ready)
         } catch {

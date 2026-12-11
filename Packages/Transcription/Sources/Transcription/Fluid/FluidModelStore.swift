@@ -86,16 +86,23 @@ public enum FluidModelStore {
     /// Downloads the model if not already present. Returns `true` when a fresh
     /// download occurred, `false` when the model was already on disk.
     ///
+    /// **Progress contract:** each `ensureDownloaded` call owns one progress
+    /// pipeline (mapper → throttle → downstream). Do not share a single
+    /// `progress` callback across concurrent calls — the mapper state is
+    /// scoped to this invocation.
+    ///
     /// - Parameters:
     ///   - model: The catalog entry to download.
     ///   - status: Callback for user-facing status messages.
+    ///   - progress: Optional callback receiving the overall mapped download
+    ///     fraction in [0, 1]. `nil` disables progress reporting.
     @discardableResult
     public static func ensureDownloaded(
         _ model: FluidModel,
-        status: @escaping @Sendable (String) -> Void
+        status: @escaping @Sendable (String) -> Void,
+        progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> Bool {
-        // Ensure revision overrides are set before any presence check or download.
-        _ = registryConfigured
+        _ = registryConfigured // ensure revision overrides before presence check
         if isPresent(model) { return false }
 
         let dir = directory(for: model)
@@ -112,12 +119,16 @@ public enum FluidModelStore {
                 )
             }
             do {
+                let handler = Self.makeParakeetProgressHandler(
+                    progress, hasFusedEncoder: version.hasFusedEncoder
+                )
                 // FluidAudio's download replaces the last path component with
                 // `folderName`; passing the final folder makes that a no-op.
                 _ = try await AsrModels.download(
                     to: dir,
                     version: version,
-                    encoderPrecision: precision
+                    encoderPrecision: precision,
+                    progressHandler: handler
                 )
             } catch {
                 throw TranscriptionError.downloadFailed(
@@ -127,13 +138,15 @@ public enum FluidModelStore {
 
         case .cohere:
             do {
+                let handler = Self.makeCohereProgressHandler(progress)
                 // ModelHub.download appends Repo.folderName ("cohere-transcribe-2.0-nano/q8")
                 // to the given directory, so pass the FluidInference/ parent.
                 let fluidInferenceDir = ModelStorage.modelsDirectory
                     .appendingPathComponent("FluidInference", isDirectory: true)
                 try await ModelHub.download(
                     .cohereTranscribe2NanoCoreml,
-                    to: fluidInferenceDir
+                    to: fluidInferenceDir,
+                    progressHandler: handler
                 )
             } catch {
                 throw TranscriptionError.downloadFailed(
@@ -145,13 +158,75 @@ public enum FluidModelStore {
         // Write revision marker
         try writeRevisionMarker(model)
 
-        // Download the CTC boosting model if supported (D10: always with the component).
-        if model.supportsVocabularyBoosting {
+        if model.supportsVocabularyBoosting { // D10: always with the component
             try await downloadBoostingModel(model)
         }
-
-        log.info("Fluid model \(model.id) download complete")
         return true
+    }
+
+    // MARK: - Progress-handler factories
+
+    /// Builds a progress handler for Parakeet's multi-component download.
+    ///
+    /// `AsrModels.download` calls `ModelHub.loadModels` once per model
+    /// component (4 for non-fused, 3 for fused). The *first* call's
+    /// `download()` fetches ALL missing files (because `effectiveModels`
+    /// is the full required set); subsequent calls hit the cache and
+    /// only compile. `ParakeetProgressMapper` weights accordingly:
+    /// most of the bar tracks the network download (call 1's raw 0→0.5),
+    /// and the compile/cache steps share the tail. The throttle then
+    /// deduplicates for XPC transport.
+    ///
+    /// - Parameter hasFusedEncoder: `true` for versions that fuse
+    ///   preprocessor + encoder (3 `loadModels` calls); `false` for separate
+    ///   preprocessor + encoder + decoder + joint (4 calls). Coupled to
+    ///   `AsrModels.download`'s internal spec list at FluidAudio rev 21da845;
+    ///   update `specCount` if FluidAudio changes the loop.
+    static func makeParakeetProgressHandler(
+        _ downstream: (@Sendable (Double) -> Void)?,
+        hasFusedEncoder: Bool
+    ) -> ProgressHandler? {
+        downstream.map { callback in
+            let specCount = hasFusedEncoder ? 3 : 4
+            let throttle = DownloadProgressThrottle(downstream: callback)
+            let mapper = ParakeetProgressMapper(
+                totalCalls: specCount, downstream: throttle.report
+            )
+            return { (progress: DownloadProgress) in
+                mapper.report(progress.fractionCompleted)
+            }
+        }
+    }
+
+    /// FluidAudio's `downloadPhaseWeight` for repo-level downloads (the
+    /// value hard-coded in `ModelHub.download` at pinned revision 21da845).
+    /// The standalone download path never calls `compiling()`/`finished()`,
+    /// so the raw fraction caps at this value. Update if FluidAudio changes
+    /// the constant.
+    static let cohereDownloadPhaseWeight = 0.5
+
+    /// Rescales a raw Cohere download fraction from the 0→`downloadPhaseWeight`
+    /// range to 0→1. `ModelHub.download` (repo-level) caps at the weight
+    /// because it never calls `finished()`.
+    static func rescaleCohereProgress(_ rawFraction: Double) -> Double {
+        min(rawFraction / cohereDownloadPhaseWeight, 1.0)
+    }
+
+    /// Builds a progress handler for Cohere's single-call repo download.
+    ///
+    /// `ModelHub.download` (repo-level) creates a `ProgressReporter` with
+    /// `downloadPhaseWeight` 0.5 and returns without calling `finished()`:
+    /// the raw fraction caps at ~0.5 when all bytes land. `rescaleCohereProgress`
+    /// maps this to 0→1. The throttle then deduplicates.
+    static func makeCohereProgressHandler(
+        _ downstream: (@Sendable (Double) -> Void)?
+    ) -> ProgressHandler? {
+        downstream.map { callback in
+            let throttle = DownloadProgressThrottle(downstream: callback)
+            return { (progress: DownloadProgress) in
+                throttle.report(rescaleCohereProgress(progress.fractionCompleted))
+            }
+        }
     }
 
     // MARK: - Delete
@@ -198,7 +273,11 @@ public enum FluidModelStore {
         )
     }
 
-    /// Download the CTC boosting model for vocabulary boosting.
+    // Download the CTC boosting model for vocabulary boosting.
+    // TODO: Wire download progress through `downloadBoostingModel` if vocabulary
+    // boosting is re-enabled. The CTC model is a separate `AsrModels.download`
+    // call (~100 MB); the overall bar should account for it alongside the primary
+    // model download. Currently unreachable (boosting gate failed 2026-12-10).
     private static func downloadBoostingModel(_ model: FluidModel) async throws {
         guard let boostDir = boostingDirectory(for: model),
               let revision = model.boostingRevision

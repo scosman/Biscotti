@@ -63,7 +63,8 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
 
     public func ensureModelsDownloaded(
         components: Set<ModelComponent>,
-        status: @escaping @Sendable (String) -> Void
+        status: @escaping @Sendable (String) -> Void,
+        progress: (@Sendable (Double) -> Void)?
     ) async throws {
         Self.log.debug("ensureModelsDownloaded: begin, components=\(components.map(\.rawValue))")
         try await checkDiskSpace(components: components)
@@ -76,10 +77,14 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
             try await downloadSpeakerKitIfNeeded(status: status)
         }
         if components.contains(.cohere) {
-            try await downloadFluidIfNeeded(model: FluidModelCatalog.cohereNano, status: status)
+            try await downloadFluidIfNeeded(
+                model: FluidModelCatalog.cohereNano, status: status, progress: progress
+            )
         }
         if components.contains(.parakeet) {
-            try await downloadFluidIfNeeded(model: FluidModelCatalog.parakeetUltra, status: status)
+            try await downloadFluidIfNeeded(
+                model: FluidModelCatalog.parakeetUltra, status: status, progress: progress
+            )
         }
         Self.log.debug("ensureModelsDownloaded: complete")
     }
@@ -537,10 +542,13 @@ private extension InProcessTranscriptionEngine {
 
     func downloadFluidIfNeeded(
         model: FluidModel,
-        status: @escaping @Sendable (String) -> Void
+        status: @escaping @Sendable (String) -> Void,
+        progress: (@Sendable (Double) -> Void)?
     ) async throws {
         do {
-            let didDownload = try await FluidModelStore.ensureDownloaded(model, status: status)
+            let didDownload = try await FluidModelStore.ensureDownloaded(
+                model, status: status, progress: progress
+            )
             if didDownload {
                 // Warm up: load then unload so the Neural Engine compile is cached.
                 status("Preparing speech-to-text model")

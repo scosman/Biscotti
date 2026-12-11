@@ -77,7 +77,7 @@ Each word reaching SpeakerKit must have:
 ### 4.5 Model files and downloads
 - Fluid models live in Biscotti's existing models folder, beside the Whisper and Speaker ID models, so the existing download and delete UI covers them.
 - **Pinning:** exact FluidAudio version (initially `0.18.6`) and pinned model revisions. A FluidAudio or model upgrade is treated like a model change and needs at least a quick STTLab re-run before it ships.
-- Downloads show **indeterminate** progress, like Whisper's (architecture A1: no XPC change).
+- Downloads show **determinate** progress for Fluid engines (Cohere, Parakeet): FluidAudio's byte-weighted `DownloadProgress.fractionCompleted` is mapped (not forwarded raw): `ParakeetProgressMapper` re-bases Parakeet's 4 (or 3, fused) sequential per-call signals into one weighted 0→1 curve (network phase ≈85 % of the bar), and `rescaleCohereProgress` rescales Cohere's single-call fraction from its 0→0.5 cap to 0→1, before `DownloadProgressThrottle` (>= 1 % delta, monotonic, clamped to [0, 1]) dedupes for XPC. The mapped fraction is forwarded through the XPC boundary via `TranscriberStatusReporting.reportDownloadProgress(_:)` and displayed in the UI's `EngineDownloadState.downloading(fraction:)`. Whisper remains indeterminate. *(Updated 2026-12-10, originally indeterminate/A1.)*
 - The Fluid model is a new download component (`ModelComponent`), separate from Whisper and Speaker ID. Speaker ID is still required for every engine.
 
 ### 4.6 Lifecycle

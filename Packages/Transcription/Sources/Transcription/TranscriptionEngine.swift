@@ -7,17 +7,22 @@ public protocol TranscriptionEngine: Sendable {
     /// Download models if not already cached.
     ///
     /// The `status` callback receives a human-readable message for each download
-    /// stage (e.g. "Downloading speech-to-text model"). There is no numeric
-    /// percentage: the underlying SDK only exposes file-count-weighted progress,
-    /// which is misleading for a repo with one multi-GB file among small ones.
+    /// stage (e.g. "Downloading speech-to-text model"). The `progress` callback
+    /// receives an overall mapped fraction in [0, 1] during Fluid model downloads
+    /// (Cohere, Parakeet). The fraction is mapped from FluidAudio's per-call
+    /// signals into one monotonic 0→1 value per engine download (not raw byte
+    /// counts). Whisper and Speaker ID downloads do not report numeric progress.
     ///
     /// - Parameters:
     ///   - components: Which model components to download. Defaults to all.
     ///   - status: Status callback for download stages.
+    ///   - progress: Optional callback receiving overall download fraction in
+    ///     [0, 1]. `nil` disables numeric progress reporting.
     /// - Throws: `TranscriptionError.insufficientDisk` or `.downloadFailed`.
     func ensureModelsDownloaded(
         components: Set<ModelComponent>,
-        status: @escaping @Sendable (String) -> Void
+        status: @escaping @Sendable (String) -> Void,
+        progress: (@Sendable (Double) -> Void)?
     ) async throws
 
     /// Process audio files and return a diarized transcript.

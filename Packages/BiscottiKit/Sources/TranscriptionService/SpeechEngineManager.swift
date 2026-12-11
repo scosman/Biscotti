@@ -509,21 +509,30 @@ public extension SpeechEngineManager {
     }
 
     /// Downloads a Fluid engine model (Cohere or Parakeet). Transitions
-    /// through `.downloading` → `.preparing` (warm-up) → `.downloaded`.
+    /// through `.downloading(fraction:)` → `.preparing` (warm-up) → `.downloaded`.
     internal func downloadFluidModel(engine: SpeechEngine) async {
         let component: ModelComponent = engine == .cohere ? .cohere : .parakeet
         setFluidState(engine, .downloading(fraction: nil))
         do {
             try await transcriber.ensureModelsDownloaded(
-                [component]
-            ) { [weak self] message in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    if message == preparingModelStatus {
-                        setFluidState(engine, .preparing)
+                [component],
+                status: { [weak self] message in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        if message == preparingModelStatus {
+                            setFluidState(engine, .preparing)
+                        }
+                    }
+                },
+                progress: { [weak self] fraction in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        if case .downloading = downloadState(for: engine) {
+                            setFluidState(engine, .downloading(fraction: fraction))
+                        }
                     }
                 }
-            }
+            )
             setFluidState(engine, .downloaded)
         } catch is CancellationError {
             setFluidState(engine, .notDownloaded)

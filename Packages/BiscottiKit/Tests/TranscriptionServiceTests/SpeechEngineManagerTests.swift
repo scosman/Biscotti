@@ -429,6 +429,97 @@ struct SpeechEngineManagerDownloadTests {
         // After download completes, state is downloaded (preparing was transient)
         #expect(fix.manager.cohere == .downloaded)
     }
+
+    @Test("download Cohere observes mid-flight determinate progress")
+    func downloadCohereWithProgress() async throws {
+        let fix = try makeManager()
+        fix.engine.backing.progressFractions = [0.25, 0.5, 0.75]
+        fix.engine.backing.ensureModelsShouldBlock = true
+
+        await fix.manager.refresh()
+
+        // Start download concurrently so we can observe mid-flight state.
+        let task = Task { @MainActor in
+            await fix.manager.download(.cohere)
+        }
+
+        // Wait for the fake to block (it has emitted all fractions and
+        // is waiting for the resume signal).
+        while fix.engine.backing.ensureModelsResume == nil {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        // Let MainActor drain the fire-and-forget progress-update tasks.
+        try await Task.sleep(for: .milliseconds(50))
+
+        // Mid-flight: state should reflect the last emitted fraction.
+        if case let .downloading(fraction) = fix.manager.cohere {
+            #expect(fraction == 0.75, "Expected last emitted fraction 0.75, got \(String(describing: fraction))")
+        } else {
+            Issue.record("Expected .downloading, got \(fix.manager.cohere)")
+        }
+
+        // Unblock and await completion.
+        fix.engine.backing.ensureModelsResume?()
+        await task.value
+        #expect(fix.manager.cohere == .downloaded)
+    }
+
+    @Test("download Parakeet observes mid-flight determinate progress")
+    func downloadParakeetWithProgress() async throws {
+        let fix = try makeManager()
+        fix.engine.backing.progressFractions = [0.1, 0.5]
+        fix.engine.backing.ensureModelsShouldBlock = true
+
+        await fix.manager.refresh()
+
+        let task = Task { @MainActor in
+            await fix.manager.download(.parakeet)
+        }
+
+        while fix.engine.backing.ensureModelsResume == nil {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+
+        if case let .downloading(fraction) = fix.manager.parakeet {
+            #expect(fraction == 0.5, "Expected last emitted fraction 0.5, got \(String(describing: fraction))")
+        } else {
+            Issue.record("Expected .downloading, got \(fix.manager.parakeet)")
+        }
+
+        fix.engine.backing.ensureModelsResume?()
+        await task.value
+        #expect(fix.manager.parakeet == .downloaded)
+    }
+
+    @Test("download Whisper does not use progress (stays indeterminate)")
+    func downloadWhisperNoProgress() async throws {
+        let fix = try makeManager()
+        fix.engine.backing.ensureModelsShouldBlock = true
+
+        await fix.manager.refresh()
+
+        let task = Task { @MainActor in
+            await fix.manager.download(.whisper)
+        }
+
+        while fix.engine.backing.ensureModelsResume == nil {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+
+        // Whisper download: no progress fractions emitted → stays indeterminate.
+        if case let .downloading(fraction) = fix.manager.whisper {
+            #expect(fraction == nil, "Expected nil fraction for Whisper, got \(String(describing: fraction))")
+        } else {
+            Issue.record("Expected .downloading, got \(fix.manager.whisper)")
+        }
+
+        fix.engine.backing.ensureModelsResume?()
+        await task.value
+        #expect(fix.manager.whisper == .downloaded)
+    }
 }
 
 // MARK: - Delete

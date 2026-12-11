@@ -706,9 +706,9 @@ struct AppShellRecordingMeetingTitleTests {
 
 @Suite("AppShellViewModel -- upcoming display cap")
 struct AppShellUpcomingCapTests {
-    @Test("upcomingEvents capped at 6")
+    @Test("upcomingEvents capped at 4")
     @MainActor
-    func upcomingEventsCappedAt6() async throws {
+    func upcomingEventsCappedAt4() async throws {
         let now = Date()
         let dtos = (0 ..< 9).map { idx -> EKEventDTO in
             let start: TimeInterval = Double(idx + 1) * 600
@@ -750,15 +750,105 @@ struct AppShellUpcomingCapTests {
         }
         await fix.core.onLaunch()
 
-        // Core should have more than 6 upcoming
-        #expect(fix.core.displayedUpcoming.count > 6)
+        // Core should have more than 4 upcoming
+        #expect(fix.core.displayedUpcoming.count > 4)
 
         let shellVM = AppShellViewModel(core: fix.core)
-        // Sidebar caps at 6
-        #expect(shellVM.upcomingEvents.count == 6)
-        // Preserves order (first 6)
+        // Sidebar caps at 4
+        #expect(shellVM.upcomingEvents.count == 4)
+        // Preserves order (first 4)
         #expect(shellVM.upcomingEvents.first?.title == "Cap Event 0")
-        #expect(shellVM.upcomingEvents.last?.title == "Cap Event 5")
+        #expect(shellVM.upcomingEvents.last?.title == "Cap Event 3")
+    }
+}
+
+// MARK: - Past meetings sidebar section tests
+
+@Suite("AppShellViewModel -- past meetings sidebar section")
+struct AppShellPastMeetingsTests {
+    @Test("pastMeetings capped at 4, newest-first")
+    @MainActor
+    func pastMeetingsCapAndOrder() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellPastMeetings")
+        defer { fix.cleanup() }
+
+        for idx in 0 ..< 6 {
+            _ = try await fix.createMeetingWithAudio(title: "Meeting \(idx)")
+        }
+        await fix.core.reloadSummaries()
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        let expected = ["Meeting 5", "Meeting 4", "Meeting 3", "Meeting 2"]
+        #expect(shellVM.pastMeetings.map(\.title) == expected)
+    }
+
+    @Test("pastMeetings is empty when there are no meetings")
+    @MainActor
+    func pastMeetingsEmpty() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellPastMeetings")
+        defer { fix.cleanup() }
+
+        await fix.core.reloadSummaries()
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        #expect(shellVM.pastMeetings.isEmpty)
+    }
+
+    @Test("derivePastMeetings excludes the meeting being recorded")
+    func derivePastMeetingsExcludesRecording() {
+        let summaries = (0 ..< 6).map { idx in
+            MeetingSummary(
+                id: UUID(),
+                title: "M\(idx)",
+                date: Date(timeIntervalSince1970: Double(1000 - idx)),
+                hasTranscript: false
+            )
+        }
+        let result = AppShellViewModel.derivePastMeetings(
+            summaries: summaries,
+            recordingMeetingID: summaries[0].id
+        )
+        #expect(result.map(\.title) == ["M1", "M2", "M3", "M4"])
+    }
+
+    @Test("past-meeting row highlights full-width; See all highlights the list")
+    @MainActor
+    func sidebarHighlightFollowsListVisibility() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellPastMeetings")
+        defer { fix.cleanup() }
+
+        let first = try await fix.createMeetingWithAudio(title: "First")
+        let second = try await fix.createMeetingWithAudio(title: "Second")
+        await fix.core.reloadSummaries()
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        #expect(!shellVM.isSeeAllPastMeetingsSelected)
+
+        // Opening one meeting: full-width, its row highlighted.
+        shellVM.selectMeeting(first)
+        #expect(shellVM.route == .meetings)
+        #expect(shellVM.meetingsSelection == [first])
+        #expect(!shellVM.isMeetingListVisible)
+        #expect(shellVM.isPastMeetingRowHighlighted(first))
+        #expect(!shellVM.isPastMeetingRowHighlighted(second))
+        #expect(!shellVM.isSeeAllPastMeetingsSelected)
+
+        // Expanding the list moves the highlight to See all.
+        shellVM.toggleMeetingList()
+        #expect(shellVM.isMeetingListVisible)
+        #expect(!shellVM.isPastMeetingRowHighlighted(first))
+        #expect(shellVM.isSeeAllPastMeetingsSelected)
+
+        // See all keeps the list visible and the selection.
+        shellVM.selectMeeting(second)
+        shellVM.showMeetings()
+        #expect(shellVM.isMeetingListVisible)
+        #expect(shellVM.meetingsSelection == [second])
+        #expect(shellVM.isSeeAllPastMeetingsSelected)
+
+        shellVM.showHome()
+        #expect(!shellVM.isSeeAllPastMeetingsSelected)
+        #expect(!shellVM.isPastMeetingRowHighlighted(second))
     }
 }
 
@@ -835,5 +925,67 @@ struct AppShellImportSidebarTests {
         await entered()
         #expect(shellVM.isImportConverting == true)
         resume()
+    }
+}
+
+// MARK: - Meeting list pane width
+
+@Suite("MeetingListPaneLayout")
+struct MeetingListPaneLayoutTests {
+    @Test("clamp keeps the list width within its limits")
+    func clampWidth() {
+        #expect(MeetingListPaneLayout.clamp(50) == MeetingListPaneLayout.minWidth)
+        #expect(MeetingListPaneLayout.clamp(5000) == MeetingListPaneLayout.maxWidth)
+        #expect(MeetingListPaneLayout.clamp(320) == 320)
+        let fallback = MeetingListPaneLayout.defaultWidth
+        #expect(MeetingListPaneLayout.clamp(fallback) == fallback)
+    }
+}
+
+// MARK: - Toolbar list toggle + See all count
+
+@Suite("AppShellViewModel -- list toggle and See all")
+struct AppShellListToggleTests {
+    @Test("list toggle shows only on Meetings and flips visibility")
+    @MainActor
+    func toolbarToggle() throws {
+        let fix = try makeCoreFixture(testName: "AppShellListToggle")
+        defer { fix.cleanup() }
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        #expect(!shellVM.showsMeetingListToggle)
+
+        shellVM.selectMeeting(UUID())
+        #expect(shellVM.showsMeetingListToggle)
+        #expect(!shellVM.isMeetingListVisible)
+
+        shellVM.toggleMeetingList()
+        #expect(shellVM.isMeetingListVisible)
+        shellVM.toggleMeetingList()
+        #expect(!shellVM.isMeetingListVisible)
+
+        shellVM.showHome()
+        #expect(!shellVM.showsMeetingListToggle)
+    }
+
+    @Test("See all shows the total count, only above 4 meetings")
+    @MainActor
+    func seeAllCount() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellSeeAll")
+        defer { fix.cleanup() }
+
+        for idx in 0 ..< 4 {
+            _ = try await fix.createMeetingWithAudio(title: "Meeting \(idx)")
+        }
+        await fix.core.reloadSummaries()
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        #expect(shellVM.pastMeetingsCount == 4)
+        #expect(!shellVM.showsSeeAllPastMeetings)
+
+        _ = try await fix.createMeetingWithAudio(title: "Meeting 4")
+        await fix.core.reloadSummaries()
+        #expect(shellVM.pastMeetingsCount == 5)
+        #expect(shellVM.showsSeeAllPastMeetings)
     }
 }

@@ -37,6 +37,16 @@ struct OutputFormatBaselineTests {
         #expect(change == Change(previous: format(48000), current: format(48000, stream: 24000)))
     }
 
+    @Test("A device without a readable stream rate is still watched by its nominal rate")
+    func nominalRateAloneIsEnough() {
+        var baseline = OutputFormatBaseline()
+        _ = baseline.follow(deviceID: Self.speakers, format: OutputDeviceFormat(nominalRate: 48000, streamRate: nil))
+        let change = baseline.observe(OutputDeviceFormat(nominalRate: 44100, streamRate: nil))
+        #expect(change != nil)
+        let streamAppears = baseline.observe(OutputDeviceFormat(nominalRate: 44100, streamRate: 44100))
+        #expect(streamAppears == nil, "a stream rate becoming readable is not a change")
+    }
+
     @Test("Repeated notifications without a change are dropped")
     func sameFormatIsDropped() {
         var baseline = watchingSpeakers()

@@ -185,42 +185,6 @@ enum CoreAudioHelpers {
         )
     }
 
-    /// Whether any process other than `excludedPID` is running audio output.
-    /// Reads only each process's output state, and its PID when running.
-    static func isAnyProcessRunningOutput(excluding excludedPID: pid_t) -> Bool {
-        let processIDs = getPropertyArray(
-            objectID: AudioObjectID(kAudioObjectSystemObject),
-            address: AudioObjectPropertyAddress(
-                mSelector: kAudioHardwarePropertyProcessObjectList,
-                mScope: kAudioObjectPropertyScopeGlobal,
-                mElement: kAudioObjectPropertyElementMain
-            ),
-            type: AudioObjectID.self
-        )
-        return processIDs.contains { objectID in
-            let runningOutput: UInt32 = getPropertyData(
-                objectID: objectID,
-                address: AudioObjectPropertyAddress(
-                    mSelector: kAudioProcessPropertyIsRunningOutput,
-                    mScope: kAudioObjectPropertyScopeGlobal,
-                    mElement: kAudioObjectPropertyElementMain
-                ),
-                type: UInt32.self
-            ) ?? 0
-            guard runningOutput != 0 else { return false }
-            let pid: pid_t? = getPropertyData(
-                objectID: objectID,
-                address: AudioObjectPropertyAddress(
-                    mSelector: kAudioProcessPropertyPID,
-                    mScope: kAudioObjectPropertyScopeGlobal,
-                    mElement: kAudioObjectPropertyElementMain
-                ),
-                type: pid_t.self
-            )
-            return pid != excludedPID
-        }
-    }
-
     // MARK: - Single-Process I/O State
 
     static func processIOState(for processID: AudioObjectID) -> (isRunningInput: Bool, isRunningOutput: Bool) {

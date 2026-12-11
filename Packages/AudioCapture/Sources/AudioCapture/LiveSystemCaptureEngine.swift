@@ -43,14 +43,6 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
     /// Writer-thread only; replaced for each new file.
     private var formatConverter = SystemFormatConverter()
 
-    /// Buffer-flow timestamps for the recorder's stall watchdog. The IOProc
-    /// stamps every buffer; the writer thread stamps non-zero ones.
-    private let healthTracker = StreamHealthTracker()
-
-    var streamHealth: StreamHealth {
-        healthTracker.snapshot
-    }
-
     // MARK: - Two-track alignment
 
     /// Host-clock seconds of the mic's first delivered sample -- the
@@ -133,7 +125,6 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
         systemStartWall = CACurrentMediaTime()
         didWriteLeadingSilence = false
         gapFillWriter.reset()
-        healthTracker.reset()
 
         do {
             try tapHardware.create(self)
@@ -330,12 +321,19 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
     /// Writes one tap buffer, converted to the client format, plus any
     /// silence that must come before it. Writer-thread only; internal so
     /// tests can feed synthetic tap buffers through the real write path.
-    func processEntry(_ entry: AudioRingBuffer.Entry) {
+    func processEntry(_ entry: AudioRingBuffer.Entry) { // swiftlint:disable:this function_body_length
         let frameCount = Int(entry.frameCount)
         let channelCount = Int(max(entry.channelCount, 1))
         let sampleCount = frameCount * channelCount
 
-        inspectSamples(entry, frameCount: frameCount, sampleCount: sampleCount)
+        // Feed samples to permission checker during initial ~2 s window.
+        if permissionChecker.isWithinCheckWindow {
+            entry.data.withMemoryRebound(to: Float.self, capacity: sampleCount) { samples in
+                let bufferPointer = UnsafeBufferPointer(start: samples, count: sampleCount)
+                let duration = Double(frameCount) / tapSampleRate
+                permissionChecker.ingestSamples(bufferPointer, duration: duration)
+            }
+        }
 
         guard let file = audioFile else { return }
 
@@ -391,22 +389,6 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
         if writeStatus != noErr {
             logger.error("ExtAudioFileWrite failed: \(writeStatus, privacy: .public)")
             recordWriteError(writeStatus)
-        }
-    }
-
-    /// Feeds the permission checker (first ~2 s only) and the stall
-    /// watchdog. A zero-filled buffer looks like a live tap to the IOProc,
-    /// so audibility is judged here, off the real-time thread.
-    private func inspectSamples(_ entry: AudioRingBuffer.Entry, frameCount: Int, sampleCount: Int) {
-        entry.data.withMemoryRebound(to: Float.self, capacity: sampleCount) { samples in
-            let bufferPointer = UnsafeBufferPointer(start: samples, count: sampleCount)
-            if permissionChecker.isWithinCheckWindow {
-                let duration = Double(frameCount) / tapSampleRate
-                permissionChecker.ingestSamples(bufferPointer, duration: duration)
-            }
-            if StreamHealthTracker.containsNonZero(bufferPointer) {
-                healthTracker.recordNonZero(hostNanos: AudioConvertHostTimeToNanos(entry.hostTime))
-            }
         }
     }
 
@@ -475,7 +457,6 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
 
     private func startIOProc() throws {
         let ring = ringBuffer
-        let health = healthTracker
 
         var procID: AudioDeviceIOProcID?
         let status = AudioDeviceCreateIOProcIDWithBlock(
@@ -496,9 +477,6 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
                 channelCount: firstBuffer.mNumberChannels
             )
             guard frameCount > 0 else { return }
-
-            // Liveness stamp for the stall watchdog (atomic store, RT-safe).
-            health.recordBuffer(hostTime: inInputTime.pointee.mHostTime)
 
             // Pass the frame's host time so the writer can align the system
             // track against the mic's first-frame anchor.

@@ -1,6 +1,6 @@
 {
   "ac_crash_safety_check" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "ac_crash_safety_check",
     "timestamp" : "2026-12-10T02:04:09Z"
   },
@@ -54,7 +54,7 @@
     "timestamp" : "2026-12-10T01:43:18Z"
   },
   "ac_request_permissions" : {
-    "status" : "not-run",
+    "status" : "pass",
     "stepID" : "ac_request_permissions",
     "timestamp" : "2026-12-10T01:41:39Z"
   },

@@ -9,26 +9,29 @@ private let logger = Logger(subsystem: "net.scosman.biscotti.audiocapture", cate
 struct OutputDeviceFormat: Equatable, CustomStringConvertible {
     /// `kAudioDevicePropertyNominalSampleRate`.
     var nominalRate: Double
-    /// Sample rate of the device's output stream format.
-    var streamRate: Double
+    /// Sample rate of the device's output stream format, or nil when the
+    /// device does not report one. The nominal rate alone still works then.
+    var streamRate: Double?
 
     /// Rates are compared with a tolerance: the HAL reports exact values,
-    /// but a sub-hertz difference cannot matter to the tap.
+    /// but a sub-hertz difference cannot matter to the tap. Stream rates are
+    /// compared only when both are known.
     func differs(from other: OutputDeviceFormat) -> Bool {
-        abs(nominalRate - other.nominalRate) > 0.5 || abs(streamRate - other.streamRate) > 0.5
+        if abs(nominalRate - other.nominalRate) > 0.5 { return true }
+        guard let streamRate, let otherStreamRate = other.streamRate else { return false }
+        return abs(streamRate - otherStreamRate) > 0.5
     }
 
     var description: String {
-        "nominal \(nominalRate) Hz, stream \(streamRate) Hz"
+        "nominal \(nominalRate) Hz, stream \(streamRate.map { "\($0) Hz" } ?? "unreadable")"
     }
 
-    /// Reads the device's format, or nil if either rate cannot be read
+    /// Reads the device's format, or nil if its nominal rate cannot be read
     /// (e.g. the device is mid-transition or gone).
     static func current(for deviceID: AudioObjectID) -> OutputDeviceFormat? {
-        guard let nominal = CoreAudioHelpers.nominalSampleRate(for: deviceID),
-              let stream = CoreAudioHelpers.streamFormat(for: deviceID, scope: kAudioDevicePropertyScopeOutput)
-        else { return nil }
-        return OutputDeviceFormat(nominalRate: nominal, streamRate: stream.mSampleRate)
+        guard let nominal = CoreAudioHelpers.nominalSampleRate(for: deviceID) else { return nil }
+        let stream = CoreAudioHelpers.streamFormat(for: deviceID, scope: kAudioDevicePropertyScopeOutput)
+        return OutputDeviceFormat(nominalRate: nominal, streamRate: stream?.mSampleRate)
     }
 }
 

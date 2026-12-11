@@ -33,10 +33,6 @@ final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
         var reconnectInFlight = false
         /// `stop()` calls that arrived while a `reconnect()` was running.
         var stopsDuringReconnect = 0
-        /// `reconnect()` calls that arrived while another was running.
-        var overlappingReconnects = 0
-        /// Simulated buffer-flow timestamps surfaced via `streamHealth`.
-        var streamHealth: StreamHealth = .unknown
     }
 
     private let state = Mutex(State())
@@ -72,24 +68,6 @@ final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
         state.withLock { $0.reconnectCount }
     }
 
-    var streamHealth: StreamHealth {
-        state.withLock { $0.streamHealth }
-    }
-
-    /// Replaces the simulated buffer-flow timestamps wholesale.
-    func setStreamHealth(_ health: StreamHealth) {
-        state.withLock { $0.streamHealth = health }
-    }
-
-    /// Simulates a buffer arriving now. `audible` also stamps it as non-zero.
-    func simulateBuffer(audible: Bool) {
-        let now = hostClockNanos()
-        state.withLock {
-            $0.streamHealth.lastBufferHostNanos = now
-            if audible { $0.streamHealth.lastNonZeroHostNanos = now }
-        }
-    }
-
     var lastURL: URL? {
         state.withLock { $0.lastURL }
     }
@@ -97,20 +75,6 @@ final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
     /// `stop()` calls that arrived while a `reconnect()` was running.
     var stopsDuringReconnect: Int {
         state.withLock { $0.stopsDuringReconnect }
-    }
-
-    /// Called at the start of each `reconnect()`, before its duration.
-    /// Tests use it to see what else was running at that moment.
-    var onReconnect: (@Sendable () -> Void)?
-
-    /// Whether a `reconnect()` is running now.
-    var isReconnecting: Bool {
-        state.withLock { $0.reconnectInFlight }
-    }
-
-    /// `reconnect()` calls that arrived while another was running.
-    var overlappingReconnects: Int {
-        state.withLock { $0.overlappingReconnects }
     }
 
     /// Makes every `reconnect()` take `duration` before it finishes.
@@ -230,7 +194,6 @@ final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
     func reconnect() async throws {
         let (error, duration) = state.withLock { locked -> ((any Error)?, Duration?) in
             locked.reconnectCount += 1
-            if locked.reconnectInFlight { locked.overlappingReconnects += 1 }
             locked.reconnectInFlight = true
             if let err = locked.reconnectError {
                 if locked.reconnectFailuresRemaining > 0 {
@@ -243,7 +206,6 @@ final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
             }
             return (nil, locked.reconnectDuration)
         }
-        onReconnect?()
         if let duration {
             // A detached task is not cancelled along with the caller.
             await Task.detached { try? await Task.sleep(for: duration) }.value

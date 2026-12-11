@@ -90,7 +90,7 @@ public extension TestScript {
                     + "`reconnecting system capture` for each switch: `/usr/bin/log show --last 10m --style "
                     + "compact --info --predicate 'subsystem == \"net.scosman.biscotti.audiocapture\" AND "
                     + "(eventMessage CONTAINS[c] \"format changed\" OR eventMessage CONTAINS[c] \"reconnect\" OR "
-                    + "eventMessage CONTAINS \"watchdog\")'`."
+                    + "eventMessage CONTAINS \"Mic output rate\")'`."
             ),
             .humanQuestion(
                 id: "ac_meet_close_midcapture",

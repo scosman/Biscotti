@@ -5,9 +5,8 @@ import Foundation
 /// running recording sees a same-device output format change (GitHub #88):
 /// the default device stays the same, only its rate changes.
 enum OutputRateFlip {
-    /// How long each rate is held. Longer than the recorder's 3 s stall
-    /// window, so a tap that went silent at the new rate would also be
-    /// caught by the watchdog.
+    /// How long each rate is held: long enough to hear and measure the
+    /// system track at each rate.
     static let holdDuration: Duration = .seconds(8)
 
     struct Failure: LocalizedError {
@@ -26,7 +25,7 @@ enum OutputRateFlip {
         let original = try nominalRate(of: device)
         guard let alternate = alternateRate(to: original, available: availableRates(of: device)) else {
             throw Failure(
-                "Output device \(device) supports no rate other than \(Int(original)) Hz. "
+                "Output device \(device) reports no usable rate other than \(Int(original)) Hz. "
                     + "Pick another output, or use Audio MIDI Setup."
             )
         }
@@ -48,9 +47,11 @@ enum OutputRateFlip {
         status("Done: \(Int(original)) → \(Int(alternate)) → \(Int(original)) Hz (now \(restored)). Run Stop Recording.")
     }
 
-    /// 44.1 kHz from any other rate, otherwise 48 kHz, if the device supports it.
+    /// A rate the device supports other than `current`: 44.1 kHz from any
+    /// other rate, otherwise 48 kHz, then any other common rate it supports.
     static func alternateRate(to current: Double, available: [AudioValueRange]) -> Double? {
-        let candidates: [Double] = abs(current - 44100) < 1 ? [48000, 96000, 32000] : [44100, 48000, 96000]
+        let preferred: [Double] = abs(current - 44100) < 1 ? [48000] : [44100, 48000]
+        let candidates = preferred + [96000, 88200, 32000, 24000, 22050, 16000]
         return candidates.first { rate in
             abs(rate - current) >= 1
                 && available.contains { $0.mMinimum - 0.5 <= rate && rate <= $0.mMaximum + 0.5 }

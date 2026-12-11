@@ -288,7 +288,13 @@ public extension FluidVocabularyBooster {
         guard !words.isEmpty, !vocabulary.isEmpty else { return (words, diag) }
 
         let ctcModels = try await CtcModels.downloadAndLoad(variant: options.ctcVariant)
-        let context = CustomVocabularyContext(terms: vocabulary.map { CustomVocabularyTerm(text: $0) })
+        // "Text|alias1|alias2" adds aliases (experiment syntax).
+        let context = CustomVocabularyContext(terms: vocabulary.map { entry in
+            let parts = entry.split(separator: "|").map(String.init)
+            return CustomVocabularyTerm(
+                text: parts[0], aliases: parts.count > 1 ? Array(parts.dropFirst()) : nil
+            )
+        })
         let session = try await VocabularyBoostingSession(
             vocabulary: context, ctcModels: ctcModels, thresholds: options.thresholds
         )
@@ -382,7 +388,10 @@ public extension FluidVocabularyBooster {
             originalScore: rep.originalScore,
             replacementScore: rep.replacementScore,
             minProbability: words[range].map(\.probability).min() ?? 1,
-            termIndex: vocabulary.firstIndex { $0.lowercased() == rep.replacementWord?.lowercased() }
+            termIndex: vocabulary.firstIndex {
+                $0.split(separator: "|").first.map(String.init)?.lowercased()
+                    == rep.replacementWord?.lowercased()
+            }
         ))
         diag.replacements += 1
         if range.count > 1 { diag.multiWordSpans += 1 }

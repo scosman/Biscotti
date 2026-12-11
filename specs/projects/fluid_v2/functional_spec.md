@@ -128,6 +128,7 @@ The Fluid engine has **no custom vocabulary**. It follows Apple's rules: the job
 ### 7.3 Settings row and Re-transcribe submenu
 - **Settings → AI Enhancements → Speech to Text Model:** unchanged behaviour. It shows the target's label.
 - **Re-transcribe submenu:** an item for each Fluid model (four items total), with the same rules as the others (enabled when ready, "(current transcription)" marker, disabled reasons "(not downloaded)", "(downloading…)", "(download failed)"). The current-transcription marker reads the method id's engine (§4.3).
+- **Pipeline auto-jump rule (2026-12-10).** Supersedes `llm_features` §13.1 (auto-jump to Summary). When a pipeline run activates, the view picks a tab **once per run**: (a) **summary-only runs** (Generate / Regenerate) always go to `.summary` -- matching the existing §13.1 behaviour for manual Generate/Regenerate; (b) **transcription-driven runs** (recording, re-transcribe, retry) go to `.summary` when the summary is blank (the pipeline-status control is visible there), or `.transcript` when a summary already exists (the in-progress spinner is visible there). After that choice, later stage changes in the same run do not move the tab. When the run ends the flag resets so the next run can choose again. This prevents the bug where Re-transcribe briefly showed the Transcript tab, then jumped to Summary.
 
 ### 7.4 Custom vocabulary rules for four engines
 The Apple rules (`../apple_speech_engine/functional_spec.md` §7) generalize from "Whisper vs Apple" to **"vocabulary-capable engines vs not"**:

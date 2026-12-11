@@ -1,5 +1,4 @@
 import ArgumentParser
-import FluidAudio
 import Foundation
 import STTLabHome
 
@@ -50,18 +49,6 @@ struct FluidRunCommand: AsyncParsableCommand {
     )
     var tagSuffix: String?
 
-    @Option(
-        name: .long,
-        help: "Vocabulary boosting CBW (context biasing weight). Default: FluidAudio vocab-size default"
-    )
-    var vocabCbw: Float?
-
-    @Option(
-        name: .long,
-        help: "Vocabulary boosting min string similarity. Default: FluidAudio vocab-size default"
-    )
-    var vocabMinSimilarity: Float?
-
     @Flag(name: .long, help: "Re-run meetings that already have completed output")
     var force: Bool = false
 
@@ -73,15 +60,11 @@ struct FluidRunCommand: AsyncParsableCommand {
         if !vocab.isEmpty {
             log.log("Loaded vocabulary for \(vocab.count) meeting(s)")
         }
-        let thresholds = VocabularyBoostingSession.Thresholds(
-            cbw: vocabCbw, minSimilarity: vocabMinSimilarity
-        )
         let (_, failed, _) = try await FluidRunner.run(
             workspace: ws,
             methodID: method,
             melChunkContext: mcc,
             vocabulary: vocab,
-            vocabThresholds: thresholds,
             meetingFilter: meeting,
             force: force,
             tagSuffix: tagSuffix,

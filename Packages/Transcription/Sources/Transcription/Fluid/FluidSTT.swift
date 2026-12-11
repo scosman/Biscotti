@@ -31,7 +31,7 @@ public enum FluidSTT {
         samples: [Float],
         model: FluidModel,
         vocabulary: [String] = [],
-        vocabThresholds: VocabularyBoostingSession.Thresholds = .default,
+        gate: FluidVocabularyBooster.Gate = .production,
         status: @escaping @Sendable (String) -> Void
     ) async throws -> FluidTranscript {
         // 1. Ensure downloaded
@@ -64,9 +64,9 @@ public enum FluidSTT {
         }
 
         // 5. Word building + language labelling + vocabulary boosting
-        return try await assembleTranscript(
+        return await assembleTranscript(
             tokens: tokens, samples: samples,
-            vocabulary: vocabulary, vocabThresholds: vocabThresholds, model: model,
+            vocabulary: vocabulary, gate: gate, model: model,
             loadSeconds: decoded.loadSeconds, decodeSeconds: decoded.decodeSeconds,
             status: status
         )
@@ -174,16 +174,17 @@ public enum FluidSTT {
 
     /// Build words, detect language, optionally boost vocabulary, and assemble
     /// the final transcript.
-    private static func assembleTranscript(
+    @_spi(STTLab)
+    public static func assembleTranscript(
         tokens: [FluidToken],
         samples: [Float],
         vocabulary: [String],
-        vocabThresholds: VocabularyBoostingSession.Thresholds = .default,
+        gate: FluidVocabularyBooster.Gate = .production,
         model: FluidModel,
         loadSeconds: Double,
         decodeSeconds: Double,
         status: @escaping @Sendable (String) -> Void
-    ) async throws -> FluidTranscript {
+    ) async -> FluidTranscript {
         // swiftlint:enable function_parameter_count
         var words = FluidWordBuilder.words(from: tokens)
         log.info("Fluid \(model.id) assembled \(words.count) words from \(tokens.count) tokens")
@@ -200,27 +201,27 @@ public enum FluidSTT {
 
         // Vocabulary boosting: Parakeet only, English only, non-empty vocabulary.
         var vocabularyApplied: Bool?
-        if model.supportsVocabularyBoosting, !vocabulary.isEmpty {
-            if langCode == "en" {
-                let result = try await FluidVocabularyBooster.boost(
-                    words: words,
-                    tokens: tokens,
-                    samples: samples,
-                    vocabulary: vocabulary,
-                    model: model,
-                    thresholds: vocabThresholds,
-                    status: status
+        var boostDecisions: [FluidVocabularyBooster.Decision] = []
+        if model.supportsVocabularyBoosting {
+            let terms = FluidVocabularyBooster.filterTerms(vocabulary)
+            if terms.isEmpty || langCode != "en" {
+                if langCode != "en", !vocabulary.isEmpty {
+                    log.info("Vocabulary boosting skipped: language is \(langCode), not English")
+                }
+                vocabularyApplied = false
+            } else if let ctc = await FluidModelStore.loadBoostingModels(model, status: status) {
+                let out = await FluidVocabularyBooster.boost(
+                    words: words, samples: samples, terms: terms,
+                    ctcModels: ctc, gate: gate
                 )
-                words = result.words
-                vocabularyApplied = result.applied
+                words = out.words
+                vocabularyApplied = out.applied
+                boostDecisions = out.decisions
             } else {
-                // Non-English: boosting skipped, record vocabularyUsed = [] (functional spec §6.2).
-                log.info("Vocabulary boosting skipped: language is \(langCode), not English")
+                // CTC unavailable: log, continue without vocabulary.
+                log.warning("CTC boosting model unavailable, continuing without vocabulary")
                 vocabularyApplied = false
             }
-        } else if model.supportsVocabularyBoosting {
-            // Empty vocabulary: not applied.
-            vocabularyApplied = false
         }
         // For non-boosting models (Cohere), vocabularyApplied stays nil.
 
@@ -231,7 +232,8 @@ public enum FluidSTT {
             languageConfidence: langConfidence,
             loadSeconds: loadSeconds,
             decodeSeconds: decodeSeconds,
-            vocabularyApplied: vocabularyApplied
+            vocabularyApplied: vocabularyApplied,
+            boostDecisions: boostDecisions
         )
     }
 

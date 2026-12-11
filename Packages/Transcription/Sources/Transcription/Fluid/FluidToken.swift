@@ -70,6 +70,11 @@ public struct FluidTranscript: Sendable, Codable {
     /// (pre-Phase 8 transcripts or non-Parakeet engines).
     public var vocabularyApplied: Bool?
 
+    /// Accepted boosting decisions (STTLab diagnostics only). Empty by default;
+    /// not sent over XPC.
+    @_spi(STTLab)
+    public var boostDecisions: [FluidVocabularyBooster.Decision] = []
+
     public init(
         tokens: [FluidToken],
         words: [FluidWord],
@@ -77,7 +82,8 @@ public struct FluidTranscript: Sendable, Codable {
         languageConfidence: Double?,
         loadSeconds: Double,
         decodeSeconds: Double,
-        vocabularyApplied: Bool? = nil
+        vocabularyApplied: Bool? = nil,
+        boostDecisions: [FluidVocabularyBooster.Decision] = []
     ) {
         self.tokens = tokens
         self.words = words
@@ -86,5 +92,6 @@ public struct FluidTranscript: Sendable, Codable {
         self.loadSeconds = loadSeconds
         self.decodeSeconds = decodeSeconds
         self.vocabularyApplied = vocabularyApplied
+        self.boostDecisions = boostDecisions
     }
 }

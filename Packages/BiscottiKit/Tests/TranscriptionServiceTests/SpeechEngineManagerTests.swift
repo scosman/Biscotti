@@ -866,17 +866,17 @@ struct SpeechEngineManagerDerivedTests {
         #expect(fix.manager.isAnyDownloadInFlight == true)
     }
 
-    @Test("isVocabularyCapable returns true only for Whisper")
+    @Test("isVocabularyCapable returns true for Whisper and Parakeet")
     func vocabularyCapability() throws {
         let fix = try makeManager()
 
         #expect(fix.manager.isVocabularyCapable(.whisper) == true)
         #expect(fix.manager.isVocabularyCapable(.apple) == false)
         #expect(fix.manager.isVocabularyCapable(.cohere) == false)
-        #expect(fix.manager.isVocabularyCapable(.parakeet) == false)
+        #expect(fix.manager.isVocabularyCapable(.parakeet) == true)
     }
 
-    @Test("vocabularyEngine returns whisper (the only vocab-capable engine)")
+    @Test("vocabularyEngine returns whisper when recommended is not vocab-capable")
     func vocabularyEngineIsWhisper() throws {
         let fix = try makeManager()
 

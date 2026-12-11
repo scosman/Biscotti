@@ -42,17 +42,22 @@ public struct FluidModel: Sendable, Equatable, Identifiable {
     /// Override for the `melChunkContext` ASRConfig flag. Nil = FluidAudio default.
     let melChunkContext: Bool?
 
-    // -- Vocabulary boosting (Parakeet TDT only, Phase 8) --
+    // -- Vocabulary boosting (Parakeet TDT only) --
 
     /// Hugging Face repository for the CTC boosting model (e.g. "FluidInference/parakeet-ctc-110m-coreml").
     /// Nil for models that don't support vocabulary boosting.
     let boostingRepo: String?
 
-    /// FluidAudio's on-disk folder name for the CTC model.
+    /// FluidAudio's on-disk folder name for the CTC model. Must equal
+    /// `CtcModelVariant.ctc110m.repo.folderName` so `CtcModels.load(from:)` resolves correctly.
     let boostingFolder: String?
 
     /// Pinned revision for the CTC boosting model.
     let boostingRevision: String?
+
+    /// Estimated download size of the CTC boosting model in bytes, used for
+    /// progress weighting during the combined Parakeet + CTC download.
+    public let boostingEstimatedBytes: Int64
 
     /// Whether this model supports vocabulary boosting.
     var supportsVocabularyBoosting: Bool {
@@ -78,7 +83,8 @@ public extension FluidModel {
             melChunkContext: override,
             boostingRepo: boostingRepo,
             boostingFolder: boostingFolder,
-            boostingRevision: boostingRevision
+            boostingRevision: boostingRevision,
+            boostingEstimatedBytes: boostingEstimatedBytes
         )
     }
 }
@@ -119,15 +125,15 @@ public enum FluidModelCatalog {
             asrVersion: .ultra,
             encoderPrecision: .int8,
             melChunkContext: true, // locked with melChunkContext on (Phase 5 A/B winner)
-            // Vocabulary boosting disabled: the STTLab A/B gate failed (2026-12-10).
-            // With default thresholds, boosting degrades WER (+0.41pp) with 1.2% precision.
-            // Stricter thresholds (cbw=0, minSimilarity=0.7) also fail — see
-            // specs/projects/fluid_v2/results/vocabulary.md for the full data.
-            // The CTC model is NOT downloaded; Ultra has no custom vocabulary.
-            // The booster infrastructure is preserved for future tuning.
-            boostingRepo: nil,
-            boostingFolder: nil,
-            boostingRevision: nil
+            // CTC vocabulary boosting re-enabled after the parakeet_vocab project fixed
+            // the word-index splice bug and added a two-tier gate. See
+            // specs/projects/parakeet_vocab/results.md for the judged evaluation.
+            boostingRepo: "FluidInference/parakeet-ctc-110m-coreml",
+            // Must equal CtcModelVariant.ctc110m.repo.folderName so CtcModels.load resolves correctly.
+            boostingFolder: "parakeet-ctc-110m-coreml",
+            // Recorded from public HF API on 2026-12-11.
+            boostingRevision: "accdafd8cf8a2ff1cabe3c11e54416b405d409aa",
+            boostingEstimatedBytes: 100_000_000 // measured ~98 MB on HF
         ),
         FluidModel(
             id: TranscriptionMethod.cohereNanoV1.id,
@@ -146,7 +152,8 @@ public enum FluidModelCatalog {
             melChunkContext: nil,
             boostingRepo: nil,
             boostingFolder: nil,
-            boostingRevision: nil
+            boostingRevision: nil,
+            boostingEstimatedBytes: 0
         )
     ]
 

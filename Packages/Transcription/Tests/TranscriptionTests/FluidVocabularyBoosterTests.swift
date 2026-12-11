@@ -2,175 +2,400 @@ import Foundation
 import Testing
 @_spi(STTLab) @testable import Transcription
 
-@Suite("FluidVocabularyBooster splice tests")
-struct FluidVocabularyBoosterTests {
-    // MARK: - Helpers
+// MARK: - Filter terms
 
-    private func word(_ text: String, start: Double, end: Double, prob: Float = 0.9) -> FluidWord {
+@Suite("FluidVocabularyBooster.filterTerms")
+struct FilterTermsTests {
+    @Test("Drops terms with fewer than 4 letters and digits")
+    func dropsShortTerms() {
+        let terms = ["AI", "foo", "bar", "LangGraph", "ML", "BERT", "a--b"]
+        let result = FluidVocabularyBooster.filterTerms(terms)
+        // "AI" = 2, "foo" = 3, "bar" = 3, "ML" = 2, "BERT" = 4, "a--b" = 2
+        #expect(result == ["LangGraph", "BERT"])
+    }
+
+    @Test("Deduplicates case-insensitive, keeps first spelling")
+    func deduplicatesCaseInsensitive() {
+        let terms = ["LangGraph", "langgraph", "LANGGRAPH"]
+        let result = FluidVocabularyBooster.filterTerms(terms)
+        #expect(result == ["LangGraph"])
+    }
+
+    @Test("Keeps original casing of each term")
+    func keepsOriginalCasing() {
+        let terms = ["PyTorch", "TensorFlow"]
+        let result = FluidVocabularyBooster.filterTerms(terms)
+        #expect(result == ["PyTorch", "TensorFlow"])
+    }
+
+    @Test("Empty input returns empty")
+    func emptyInput() {
+        #expect(FluidVocabularyBooster.filterTerms([]).isEmpty)
+    }
+
+    @Test("Counts only letters and digits for length")
+    func countsLettersAndDigitsOnly() {
+        // "A-B-C" has 3 letters, should be dropped
+        // "A-B-C-D" has 4 letters, should pass
+        let terms = ["A-B-C", "A-B-C-D"]
+        let result = FluidVocabularyBooster.filterTerms(terms)
+        #expect(result == ["A-B-C-D"])
+    }
+}
+
+// MARK: - Make windows
+
+@Suite("FluidVocabularyBooster.makeWindows")
+struct MakeWindowsTests {
+    private func word(at time: Double, duration: Double = 1.0) -> FluidWord {
+        FluidWord(text: "w", start: time, end: time + duration, probability: 0.5)
+    }
+
+    @Test("Empty words returns no windows")
+    func emptyWords() {
+        let result = FluidVocabularyBooster.makeWindows(words: [])
+        #expect(result.isEmpty)
+    }
+
+    @Test("Single word returns one window")
+    func singleWord() {
+        let words = [word(at: 0)]
+        let result = FluidVocabularyBooster.makeWindows(words: words)
+        #expect(result == [0 ..< 1])
+    }
+
+    @Test("Words within 30s fit in one window")
+    func allFitInOneWindow() {
+        let words = (0 ..< 10).map { word(at: Double($0) * 2.0, duration: 1.0) }
+        let result = FluidVocabularyBooster.makeWindows(words: words)
+        #expect(result == [0 ..< 10])
+    }
+
+    @Test("Splits at largest gap in last third")
+    func splitsAtLargestGap() {
+        // 32 words at 1s each = 32s. The window must split.
+        // Words 0-29 span 30s. Word 30 starts at 30.0.
+        // The last third of [0..30] is [20..30].
+        // Insert a large gap between words 25 and 26.
+        var words: [FluidWord] = []
+        for idx in 0 ..< 32 {
+            let start = Double(idx) * 1.0 + (idx > 25 ? 2.0 : 0.0) // gap after 25
+            words.append(FluidWord(text: "w", start: start, end: start + 0.5, probability: 0.5))
+        }
+        let result = FluidVocabularyBooster.makeWindows(words: words)
+        // First window should end at or near 26 (the gap is at 25→26).
+        #expect(result.count >= 2)
+        #expect(result[0].upperBound <= 27)
+    }
+}
+
+// MARK: - Original frequency
+
+@Suite("FluidVocabularyBooster.originalFrequency")
+struct OriginalFrequencyTests {
+    private func word(_ text: String, prob: Float = 0.95) -> FluidWord {
+        FluidWord(text: text, start: 0, end: 1, probability: prob)
+    }
+
+    @Test("Counts high-confidence matches with normalized text")
+    func countsHighConfidenceMatches() {
+        let words = [
+            word("hello"), word("HELLO"), word("Hello,"),
+            word("world"), word("hello", prob: 0.5)
+        ]
+        let freq = FluidVocabularyBooster.originalFrequency(words: words)
+        // "hello" normalized = "hello". Words 0, 1, 2 ("Hello," -> "hello") have prob >= 0.9.
+        // Word 4 has prob 0.5, doesn't count.
+        #expect(freq(0 ..< 1) == 3) // "hello"
+    }
+
+    @Test("Low-confidence words not counted")
+    func lowConfidenceNotCounted() {
+        let words = [word("test", prob: 0.3), word("test", prob: 0.3)]
+        let freq = FluidVocabularyBooster.originalFrequency(words: words)
+        #expect(freq(0 ..< 1) == 0)
+    }
+
+    @Test("Multi-word span matches concatenated normalized text")
+    func multiWordSpan() {
+        let words = [word("lang"), word("graph"), word("lang"), word("graph")]
+        let freq = FluidVocabularyBooster.originalFrequency(words: words)
+        // "langgraph" appears at indices 0..2 and 2..4
+        #expect(freq(0 ..< 2) == 2)
+    }
+}
+
+// MARK: - Classify
+
+@Suite("FluidVocabularyBooster.classify")
+struct ClassifyTests {
+    private let gate = FluidVocabularyBooster.Gate.production
+
+    private func word(_ text: String, prob: Float) -> FluidWord {
+        FluidWord(text: text, start: 0, end: 1, probability: prob)
+    }
+
+    @Test("HIGH tier: probability < 0.9, fit > 0, term length >= 4")
+    func classifyHigh() {
+        let words = [word("test", prob: 0.5)]
+        let candidate = FluidVocabularyBooster.Candidate(
+            wordRange: 0 ..< 1, term: "Test", fit: 0.5, originalScore: -1.0
+        )
+        let result = FluidVocabularyBooster.classify(candidate, words: words, frequency: 0, gate: gate)
+        #expect(result?.tier == .high)
+    }
+
+    @Test("LOW tier: probability 0.9..0.99, fit > -1.5, frequency <= 5")
+    func classifyLow() {
+        let words = [word("test", prob: 0.95)]
+        let candidate = FluidVocabularyBooster.Candidate(
+            wordRange: 0 ..< 1, term: "Test", fit: -1.0, originalScore: -2.0
+        )
+        let result = FluidVocabularyBooster.classify(candidate, words: words, frequency: 3, gate: gate)
+        #expect(result?.tier == .low)
+    }
+
+    @Test("Dropped: probability >= 0.99")
+    func dropHighConfidence() {
+        let words = [word("test", prob: 0.995)]
+        let candidate = FluidVocabularyBooster.Candidate(
+            wordRange: 0 ..< 1, term: "Test", fit: 0.5, originalScore: -1.0
+        )
+        let result = FluidVocabularyBooster.classify(candidate, words: words, frequency: 0, gate: gate)
+        #expect(result == nil)
+    }
+
+    @Test("Dropped: missing fit (nil)")
+    func dropMissingFit() {
+        let words = [word("test", prob: 0.5)]
+        let candidate = FluidVocabularyBooster.Candidate(
+            wordRange: 0 ..< 1, term: "Test", fit: nil, originalScore: -1.0
+        )
+        let result = FluidVocabularyBooster.classify(candidate, words: words, frequency: 0, gate: gate)
+        #expect(result == nil)
+    }
+
+    @Test("Dropped: term shorter than 4 letters/digits")
+    func dropShortTerm() {
+        let words = [word("hi", prob: 0.5)]
+        let candidate = FluidVocabularyBooster.Candidate(
+            wordRange: 0 ..< 1, term: "Hi!", fit: 0.5, originalScore: -1.0
+        )
+        let result = FluidVocabularyBooster.classify(candidate, words: words, frequency: 0, gate: gate)
+        #expect(result == nil)
+    }
+
+    @Test("LOW dropped when frequency > 5")
+    func dropLowHighFrequency() {
+        let words = [word("test", prob: 0.95)]
+        let candidate = FluidVocabularyBooster.Candidate(
+            wordRange: 0 ..< 1, term: "Test", fit: -1.0, originalScore: -2.0
+        )
+        let result = FluidVocabularyBooster.classify(candidate, words: words, frequency: 6, gate: gate)
+        #expect(result == nil)
+    }
+
+    @Test("HIGH threshold edge: probability exactly 0.9 is not HIGH")
+    func highThresholdEdge() {
+        let words = [word("test", prob: 0.9)]
+        let candidate = FluidVocabularyBooster.Candidate(
+            wordRange: 0 ..< 1, term: "Test", fit: 0.5, originalScore: -1.0
+        )
+        let result = FluidVocabularyBooster.classify(candidate, words: words, frequency: 0, gate: gate)
+        // prob == 0.9 (not < 0.9), so not HIGH, but could be LOW
+        #expect(result?.tier == .low)
+    }
+
+    @Test("HIGH threshold edge: fit exactly 0 is not HIGH (must be > 0)")
+    func highFitEdge() {
+        let words = [word("test", prob: 0.5)]
+        let candidate = FluidVocabularyBooster.Candidate(
+            wordRange: 0 ..< 1, term: "Test", fit: 0, originalScore: -1.0
+        )
+        let result = FluidVocabularyBooster.classify(candidate, words: words, frequency: 0, gate: gate)
+        // fit == 0 (not > 0), so not HIGH, but could be LOW
+        #expect(result?.tier == .low)
+    }
+}
+
+// MARK: - Resolve overlaps
+
+@Suite("FluidVocabularyBooster.resolveOverlaps")
+struct ResolveOverlapsTests {
+    private func decision(range: Range<Int>, tier: FluidVocabularyBooster.Tier = .high) -> FluidVocabularyBooster.Decision {
+        FluidVocabularyBooster.Decision(
+            candidate: FluidVocabularyBooster.Candidate(
+                wordRange: range, term: "T", fit: 0.5, originalScore: -1.0
+            ),
+            tier: tier,
+            minProbability: 0.5,
+            originalFrequency: 0
+        )
+    }
+
+    @Test("Non-overlapping decisions are all kept")
+    func nonOverlapping() {
+        let decisions = [decision(range: 0 ..< 2), decision(range: 3 ..< 5)]
+        let result = FluidVocabularyBooster.resolveOverlaps(decisions)
+        #expect(result.count == 2)
+    }
+
+    @Test("First wins on overlap")
+    func firstWins() {
+        let decisions = [decision(range: 0 ..< 3), decision(range: 2 ..< 5)]
+        let result = FluidVocabularyBooster.resolveOverlaps(decisions)
+        #expect(result.count == 1)
+        #expect(result[0].candidate.wordRange == 0 ..< 3)
+    }
+
+    @Test("Adjacent (non-overlapping) are kept")
+    func adjacent() {
+        let decisions = [decision(range: 0 ..< 2), decision(range: 2 ..< 4)]
+        let result = FluidVocabularyBooster.resolveOverlaps(decisions)
+        #expect(result.count == 2)
+    }
+}
+
+// MARK: - Apply decisions
+
+@Suite("FluidVocabularyBooster.apply")
+struct ApplyTests {
+    private func word(_ text: String, start: Double = 0, end: Double = 1, prob: Float = 0.5) -> FluidWord {
         FluidWord(text: text, start: start, end: end, probability: prob)
     }
 
-    // MARK: - splice
-
-    @Test("Empty replacements returns original words unchanged")
-    func emptyReplacements() {
-        let words = [word("hello", start: 0, end: 1), word("world", start: 1, end: 2)]
-        let result = FluidVocabularyBooster.splice(words: words, replacements: [])
-        #expect(result == words)
+    private func highDecision(range: Range<Int>, term: String) -> FluidVocabularyBooster.Decision {
+        FluidVocabularyBooster.Decision(
+            candidate: FluidVocabularyBooster.Candidate(
+                wordRange: range, term: term, fit: 0.5, originalScore: -1.0
+            ),
+            tier: .high,
+            minProbability: 0.5,
+            originalFrequency: 0
+        )
     }
 
-    @Test("Empty words returns empty")
-    func emptyWords() {
-        let replacement = FluidVocabularyBooster.Replacement(
-            wordRange: 0 ..< 1, text: "NVIDIA"
+    private func lowDecision(range: Range<Int>, term: String) -> FluidVocabularyBooster.Decision {
+        FluidVocabularyBooster.Decision(
+            candidate: FluidVocabularyBooster.Candidate(
+                wordRange: range, term: term, fit: -0.5, originalScore: -1.0
+            ),
+            tier: .low,
+            minProbability: 0.5,
+            originalFrequency: 2
         )
-        let result = FluidVocabularyBooster.splice(words: [], replacements: [replacement])
-        #expect(result.isEmpty)
     }
 
-    @Test("Single word replacement preserves timing")
-    func singleReplacement() {
-        let words = [
-            word("hello", start: 0, end: 1),
-            word("nvidia", start: 1, end: 2, prob: 0.8),
-            word("rocks", start: 2, end: 3)
-        ]
-        let replacement = FluidVocabularyBooster.Replacement(
-            wordRange: 1 ..< 2, text: "NVIDIA"
-        )
-        let result = FluidVocabularyBooster.splice(words: words, replacements: [replacement])
-        #expect(result.count == 3)
-        #expect(result[0].text == "hello")
-        #expect(result[1].text == "NVIDIA")
-        #expect(result[1].start == 1.0)
-        #expect(result[1].end == 2.0)
-        #expect(result[1].probability == 0.8)
-        #expect(result[2].text == "rocks")
-    }
-
-    @Test("Multi-word replacement merges range timing")
-    func multiWordReplacement() {
-        let words = [
-            word("in", start: 1.0, end: 1.5, prob: 0.7),
-            word("video", start: 1.5, end: 2.0, prob: 0.9)
-        ]
-        let replacement = FluidVocabularyBooster.Replacement(
-            wordRange: 0 ..< 2, text: "NVIDIA"
-        )
-        let result = FluidVocabularyBooster.splice(words: words, replacements: [replacement])
+    @Test("HIGH with trailing punctuation preserves it")
+    func highTrailingPunctuation() {
+        let words = [word("fresco.", start: 1, end: 2, prob: 0.4)]
+        let decisions = [highDecision(range: 0 ..< 1, term: "Fresko")]
+        let result = FluidVocabularyBooster.apply(decisions, to: words)
         #expect(result.count == 1)
-        #expect(result[0].text == "NVIDIA")
-        #expect(result[0].start == 1.0)
-        #expect(result[0].end == 2.0)
-        // Probability = minimum of replaced words
-        #expect(result[0].probability == 0.7)
+        #expect(result[0].text == "Fresko.")
     }
 
-    @Test("Replacement text with multiple words distributes time by character count")
-    func multiWordReplacementText() {
-        let words = [
-            word("tensor", start: 0, end: 3, prob: 0.8)
-        ]
-        let replacement = FluidVocabularyBooster.Replacement(
-            wordRange: 0 ..< 1, text: "Tensor RT"
-        )
-        let result = FluidVocabularyBooster.splice(words: words, replacements: [replacement])
+    @Test("HIGH with leading punctuation preserves it")
+    func highLeadingPunctuation() {
+        let words = [word("\"fresco", start: 1, end: 2, prob: 0.4)]
+        let decisions = [highDecision(range: 0 ..< 1, term: "Fresko")]
+        let result = FluidVocabularyBooster.apply(decisions, to: words)
+        #expect(result.count == 1)
+        #expect(result[0].text == "\"Fresko")
+    }
+
+    @Test("HIGH multi-word term distributes time by character count")
+    func highMultiWordTerm() {
+        let words = [word("lanegraph,", start: 0, end: 3, prob: 0.4)]
+        let decisions = [highDecision(range: 0 ..< 1, term: "Lane Graph")]
+        let result = FluidVocabularyBooster.apply(decisions, to: words)
+        // "Lane" (4 chars) + " " + "Graph," (6 chars) = 10 chars total
+        // But splitReplacementText splits on space: "Lane" and "Graph,"
         #expect(result.count == 2)
-        #expect(result[0].text == "Tensor")
-        #expect(result[1].text == "RT")
-        // "Tensor" = 6 chars, "RT" = 2 chars, total = 8
-        // "Tensor": 6/8 * 3.0 = 2.25
-        let expectedSplit = 6.0 / 8.0 * 3.0
-        #expect(result[0].start == 0.0)
-        #expect(abs(result[0].end - expectedSplit) < 0.001)
-        #expect(abs(result[1].start - expectedSplit) < 0.001)
-        #expect(result[1].end == 3.0)
+        #expect(result[0].text == "Lane")
+        #expect(result[1].text == "Graph,")
     }
 
-    @Test("Multiple non-overlapping replacements applied in order")
-    func multipleReplacements() {
+    @Test("LOW marker text is (original/term) format")
+    func lowMarkerText() {
+        let words = [word("fresco.", start: 1, end: 2, prob: 0.4)]
+        let decisions = [lowDecision(range: 0 ..< 1, term: "Fresko")]
+        let result = FluidVocabularyBooster.apply(decisions, to: words)
+        #expect(result.count == 1)
+        #expect(result[0].text == "(fresco/Fresko).")
+    }
+
+    @Test("LOW spans the whole original range timing")
+    func lowSpanTiming() {
+        let words = [
+            word("gonna", start: 1, end: 2, prob: 0.4),
+            word("get", start: 2, end: 3, prob: 0.6)
+        ]
+        let decisions = [lowDecision(range: 0 ..< 2, term: "Gonaget")]
+        let result = FluidVocabularyBooster.apply(decisions, to: words)
+        #expect(result.count == 1)
+        #expect(result[0].text == "(gonna get/Gonaget)")
+        #expect(result[0].start == 1.0)
+        #expect(result[0].end == 3.0)
+    }
+
+    @Test("Probability minimum over the replaced span")
+    func probabilityMinimum() {
+        let words = [
+            word("a", start: 0, end: 1, prob: 0.8),
+            word("b", start: 1, end: 2, prob: 0.3)
+        ]
+        let decisions = [highDecision(range: 0 ..< 2, term: "AB")]
+        let result = FluidVocabularyBooster.apply(decisions, to: words)
+        #expect(result[0].probability == 0.3)
+    }
+
+    @Test("Several decisions applied correctly")
+    func severalDecisions() {
         let words = [
             word("a", start: 0, end: 1),
-            word("nvidia", start: 1, end: 2, prob: 0.6),
+            word("nvidia", start: 1, end: 2, prob: 0.4),
             word("b", start: 2, end: 3),
-            word("pytorch", start: 3, end: 4, prob: 0.5),
-            word("c", start: 4, end: 5)
+            word("pytorch,", start: 3, end: 4, prob: 0.95)
         ]
-        let replacements = [
-            FluidVocabularyBooster.Replacement(wordRange: 1 ..< 2, text: "NVIDIA"),
-            FluidVocabularyBooster.Replacement(wordRange: 3 ..< 4, text: "PyTorch")
+        let decisions = [
+            highDecision(range: 1 ..< 2, term: "NVIDIA"),
+            lowDecision(range: 3 ..< 4, term: "PyTorch")
         ]
-        let result = FluidVocabularyBooster.splice(words: words, replacements: replacements)
-        #expect(result.count == 5)
+        let result = FluidVocabularyBooster.apply(decisions, to: words)
+        #expect(result.count == 4)
         #expect(result[0].text == "a")
         #expect(result[1].text == "NVIDIA")
         #expect(result[2].text == "b")
-        #expect(result[3].text == "PyTorch")
-        #expect(result[4].text == "c")
+        #expect(result[3].text == "(pytorch/PyTorch),")
     }
 
-    @Test("Replacement at start of word list")
-    func replacementAtStart() {
-        let words = [
-            word("nvidia", start: 0, end: 1, prob: 0.7),
-            word("hello", start: 1, end: 2)
-        ]
-        let replacement = FluidVocabularyBooster.Replacement(
-            wordRange: 0 ..< 1, text: "NVIDIA"
-        )
-        let result = FluidVocabularyBooster.splice(words: words, replacements: [replacement])
-        #expect(result.count == 2)
-        #expect(result[0].text == "NVIDIA")
-        #expect(result[1].text == "hello")
-    }
-
-    @Test("Replacement at end of word list")
-    func replacementAtEnd() {
-        let words = [
-            word("hello", start: 0, end: 1),
-            word("nvidia", start: 1, end: 2, prob: 0.7)
-        ]
-        let replacement = FluidVocabularyBooster.Replacement(
-            wordRange: 1 ..< 2, text: "NVIDIA"
-        )
-        let result = FluidVocabularyBooster.splice(words: words, replacements: [replacement])
-        #expect(result.count == 2)
-        #expect(result[0].text == "hello")
-        #expect(result[1].text == "NVIDIA")
-    }
-
-    @Test("Out-of-range replacement is skipped")
-    func outOfRangeSkipped() {
-        let words = [word("hello", start: 0, end: 1)]
-        let replacement = FluidVocabularyBooster.Replacement(
-            wordRange: 0 ..< 5, text: "NVIDIA"
-        )
-        let result = FluidVocabularyBooster.splice(words: words, replacements: [replacement])
+    @Test("Out-of-range decision is skipped")
+    func outOfRangeGuard() {
+        let words = [word("hello")]
+        let decisions = [highDecision(range: 0 ..< 5, term: "NVIDIA")]
+        let result = FluidVocabularyBooster.apply(decisions, to: words)
         #expect(result == words)
     }
 
-    // MARK: - splitReplacementText
-
-    @Test("Single word gets full time range")
-    func splitSingleWord() {
-        let result = FluidVocabularyBooster.splitReplacementText(
-            "NVIDIA", start: 1.0, end: 2.0, probability: 0.8
-        )
-        #expect(result.count == 1)
-        #expect(result[0].text == "NVIDIA")
-        #expect(result[0].start == 1.0)
-        #expect(result[0].end == 2.0)
-        #expect(result[0].probability == 0.8)
+    @Test("Empty decisions returns original words")
+    func emptyDecisions() {
+        let words = [word("hello")]
+        let result = FluidVocabularyBooster.apply([], to: words)
+        #expect(result == words)
     }
 
-    @Test("Empty text returns empty array")
-    func splitEmptyText() {
-        let result = FluidVocabularyBooster.splitReplacementText(
-            "", start: 0, end: 1, probability: 0.9
-        )
-        #expect(result.isEmpty)
+    @Test("LOW with leading and trailing punctuation")
+    func lowLeadingAndTrailingPunctuation() {
+        let words = [word("\"fresco,\"", start: 1, end: 2, prob: 0.4)]
+        let decisions = [lowDecision(range: 0 ..< 1, term: "Fresko")]
+        let result = FluidVocabularyBooster.apply(decisions, to: words)
+        #expect(result.count == 1)
+        #expect(result[0].text == "\"(fresco/Fresko),\"")
     }
 }
+
+// MARK: - SpeechEngine vocabulary capability
 
 @Suite("SpeechEngine vocabulary capability")
 struct SpeechEngineVocabularyTests {
@@ -179,9 +404,9 @@ struct SpeechEngineVocabularyTests {
         #expect(SpeechEngine.whisper.supportsCustomVocabulary == true)
     }
 
-    @Test("Parakeet does not support custom vocabulary — gate failed (2026-12-10)")
-    func parakeetNoSupport() {
-        #expect(SpeechEngine.parakeet.supportsCustomVocabulary == false)
+    @Test("Parakeet supports custom vocabulary (two-tier gate)")
+    func parakeetSupports() {
+        #expect(SpeechEngine.parakeet.supportsCustomVocabulary == true)
     }
 
     @Test("Apple does not support custom vocabulary")
@@ -194,6 +419,8 @@ struct SpeechEngineVocabularyTests {
         #expect(SpeechEngine.cohere.supportsCustomVocabulary == false)
     }
 }
+
+// MARK: - TranscriptResult vocabularyApplied field
 
 @Suite("TranscriptResult vocabularyApplied field")
 struct TranscriptResultVocabularyTests {
@@ -241,5 +468,66 @@ struct TranscriptResultVocabularyTests {
         let modifiedData = try JSONSerialization.data(withJSONObject: json)
         let decoded = try JSONDecoder().decode(TranscriptResult.self, from: modifiedData)
         #expect(decoded.vocabularyApplied == nil)
+    }
+}
+
+// MARK: - Gate.off (STTLab)
+
+@Suite("FluidVocabularyBooster.Gate.off")
+struct GateOffTests {
+    @Test("Gate.off classifies everything as HIGH")
+    func gateOffAllHigh() {
+        let words = [FluidWord(text: "test", start: 0, end: 1, probability: 0.999)]
+        let candidate = FluidVocabularyBooster.Candidate(
+            wordRange: 0 ..< 1, term: "T", fit: -10, originalScore: -1.0
+        )
+        let result = FluidVocabularyBooster.classify(
+            candidate, words: words, frequency: 100, gate: .off
+        )
+        #expect(result?.tier == .high)
+    }
+
+    @Test("Gate.off classifies nil-fit candidate as HIGH")
+    func gateOffNilFitIsHigh() {
+        let words = [FluidWord(text: "test", start: 0, end: 1, probability: 0.999)]
+        let candidate = FluidVocabularyBooster.Candidate(
+            wordRange: 0 ..< 1, term: "Test", fit: nil, originalScore: -1.0
+        )
+        let result = FluidVocabularyBooster.classify(
+            candidate, words: words, frequency: 100, gate: .off
+        )
+        #expect(result?.tier == .high)
+    }
+}
+
+// MARK: - FluidModel boosting fields
+
+@Suite("FluidModel boosting catalog")
+struct FluidModelBoostingTests {
+    @Test("Parakeet Ultra has boosting fields set")
+    func parakeetUltraHasBoosting() {
+        let model = FluidModelCatalog.parakeetUltra
+        #expect(model.supportsVocabularyBoosting == true)
+        #expect(model.boostingRepo == "FluidInference/parakeet-ctc-110m-coreml")
+        #expect(model.boostingFolder == "parakeet-ctc-110m-coreml")
+        #expect(model.boostingRevision != nil)
+        #expect(model.boostingEstimatedBytes == 100_000_000)
+    }
+
+    @Test("Cohere has no boosting")
+    func cohereNoBoosting() {
+        let model = FluidModelCatalog.cohereNano
+        #expect(model.supportsVocabularyBoosting == false)
+        #expect(model.boostingEstimatedBytes == 0)
+    }
+
+    @Test("with(melChunkContext:) carries boosting fields")
+    func melChunkContextCarriesBoosting() {
+        let model = FluidModelCatalog.parakeetUltra
+        let variant = model.with(melChunkContext: false)
+        #expect(variant.boostingRepo == model.boostingRepo)
+        #expect(variant.boostingFolder == model.boostingFolder)
+        #expect(variant.boostingRevision == model.boostingRevision)
+        #expect(variant.boostingEstimatedBytes == model.boostingEstimatedBytes)
     }
 }

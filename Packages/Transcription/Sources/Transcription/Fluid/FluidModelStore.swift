@@ -60,22 +60,19 @@ public enum FluidModelStore {
               storedRevision.trimmingCharacters(in: .whitespacesAndNewlines) == model.revision
         else { return false }
 
-        // Family-specific model check
+        // Family-specific model check (primary files only; the CTC boosting
+        // model is checked separately via boostingModelPresent and fetched
+        // lazily at transcription time for existing installs).
         switch model.family {
         case .parakeetTDT:
             guard let version = model.asrVersion,
                   let precision = model.encoderPrecision
             else { return false }
-            guard AsrModels.modelsExist(
+            return AsrModels.modelsExist(
                 at: dir,
                 version: version,
                 encoderPrecision: precision
-            ) else { return false }
-            // Check CTC boosting model if the model supports it (D10: always downloaded together).
-            if model.supportsVocabularyBoosting {
-                guard boostingModelPresent(model) else { return false }
-            }
-            return true
+            )
         case .cohere:
             return cohereModelsExist(at: dir)
         }
@@ -109,6 +106,36 @@ public enum FluidModelStore {
         log.info("Downloading Fluid model \(model.id) to \(dir.path)")
         status("Downloading speech-to-text model")
 
+        // Map primary download progress to [0, primaryWeight].
+        let primaryWeight = Self.primaryProgressWeight(for: model)
+        let scaledProgress: (@Sendable (Double) -> Void)? = progress.map { callback in
+            { @Sendable (fraction: Double) in callback(primaryWeight * fraction) }
+        }
+        try await downloadPrimaryModel(model, to: dir, progress: scaledProgress)
+
+        // Write revision marker
+        try writeRevisionMarker(model)
+
+        // Download the CTC boosting model for vocabulary boosting if supported.
+        // If this fails, a retry will see isPresent == true (primary is complete)
+        // and skip the whole download. The CTC model self-heals lazily at the
+        // next transcription job via loadBoostingModels/ensureBoostingModel.
+        if model.supportsVocabularyBoosting {
+            // CTC progress mapped to the tail of the overall bar.
+            let ctcProgress: (@Sendable (Double) -> Void)? = progress.map { callback in
+                { @Sendable (fraction: Double) in callback(primaryWeight + (1 - primaryWeight) * fraction) }
+            }
+            try await ensureBoostingModel(model, progress: ctcProgress)
+        }
+        return true
+    }
+
+    /// Download the primary ASR model files for the given catalog entry.
+    private static func downloadPrimaryModel(
+        _ model: FluidModel,
+        to dir: URL,
+        progress: (@Sendable (Double) -> Void)?
+    ) async throws {
         switch model.family {
         case .parakeetTDT:
             guard let version = model.asrVersion,
@@ -154,14 +181,6 @@ public enum FluidModelStore {
                 )
             }
         }
-
-        // Write revision marker
-        try writeRevisionMarker(model)
-
-        if model.supportsVocabularyBoosting { // D10: always with the component
-            try await downloadBoostingModel(model)
-        }
-        return true
     }
 
     // MARK: - Progress-handler factories
@@ -229,6 +248,17 @@ public enum FluidModelStore {
         }
     }
 
+    // MARK: - Progress weighting
+
+    /// Fraction of the overall download progress bar allocated to the primary
+    /// model (vs the CTC boosting model). When the model has no boosting
+    /// component, the primary gets the full bar.
+    static func primaryProgressWeight(for model: FluidModel) -> Double {
+        guard model.supportsVocabularyBoosting, model.boostingEstimatedBytes > 0 else { return 1.0 }
+        let total = Double(model.estimatedDownloadBytes + model.boostingEstimatedBytes)
+        return Double(model.estimatedDownloadBytes) / total
+    }
+
     // MARK: - Delete
 
     /// Removes the model's directory and any CTC boosting model from disk.
@@ -254,8 +284,8 @@ public enum FluidModelStore {
         try model.revision.write(to: revisionFile, atomically: true, encoding: .utf8)
     }
 
-    /// Whether the CTC boosting model is present on disk with the correct revision.
-    private static func boostingModelPresent(_ model: FluidModel) -> Bool {
+    /// Whether the CTC boosting model files are present on disk with the correct revision.
+    public static func boostingModelPresent(_ model: FluidModel) -> Bool {
         guard let boostDir = boostingDirectory(for: model),
               let revision = model.boostingRevision
         else { return false }
@@ -267,18 +297,18 @@ public enum FluidModelStore {
               stored.trimmingCharacters(in: .whitespacesAndNewlines) == revision
         else { return false }
 
-        // Check for the CTC audio encoder model
-        return FileManager.default.fileExists(
-            atPath: boostDir.appendingPathComponent("AudioEncoder.mlmodelc").path
-        )
+        // Use FluidAudio's own completeness check (MelSpectrogram + AudioEncoder + vocab + tokenizer).
+        return CtcModels.modelsExist(at: boostDir)
     }
 
-    // Download the CTC boosting model for vocabulary boosting.
-    // TODO: Wire download progress through `downloadBoostingModel` if vocabulary
-    // boosting is re-enabled. The CTC model is a separate `AsrModels.download`
-    // call (~100 MB); the overall bar should account for it alongside the primary
-    // model download. Currently unreachable (boosting gate failed 2026-12-10).
-    private static func downloadBoostingModel(_ model: FluidModel) async throws {
+    /// Download the CTC boosting model if not already present.
+    ///
+    /// Uses `CtcModels.download(to:, variant: .ctc110m)` which downloads from the
+    /// correct HuggingFace repo (`FluidInference/parakeet-ctc-110m-coreml`).
+    static func ensureBoostingModel(
+        _ model: FluidModel,
+        progress: (@Sendable (Double) -> Void)? = nil
+    ) async throws {
         guard let boostDir = boostingDirectory(for: model),
               let revision = model.boostingRevision
         else { return }
@@ -286,12 +316,16 @@ public enum FluidModelStore {
 
         log.info("Downloading CTC boosting model for \(model.id)")
         do {
-            // AsrModels.download(to:) takes the final target directory (same
-            // convention as the primary-model call above). Pass boostDir directly.
-            _ = try await AsrModels.download(
+            let handler: ProgressHandler? = progress.map { callback in
+                let throttle = DownloadProgressThrottle(downstream: callback)
+                return { (dlProgress: DownloadProgress) in
+                    throttle.report(dlProgress.fractionCompleted)
+                }
+            }
+            _ = try await CtcModels.download(
                 to: boostDir,
-                version: .tdtCtc110m,
-                encoderPrecision: .int8
+                variant: .ctc110m,
+                progressHandler: handler
             )
         } catch {
             throw TranscriptionError.downloadFailed(
@@ -306,6 +340,29 @@ public enum FluidModelStore {
         let revisionFile = boostDir.appendingPathComponent(revisionFileName)
         try revision.write(to: revisionFile, atomically: true, encoding: .utf8)
         log.info("CTC boosting model download complete")
+    }
+
+    /// Load the CTC boosting models, downloading if needed. Returns nil on failure.
+    ///
+    /// Called from `FluidSTT.assembleTranscript` when vocabulary boosting is active.
+    /// A failure here means the job runs without vocabulary (never a user error).
+    @_spi(STTLab)
+    public static func loadBoostingModels(
+        _ model: FluidModel,
+        status: @escaping @Sendable (String) -> Void
+    ) async -> CtcModels? {
+        guard let boostDir = boostingDirectory(for: model) else {
+            log.warning("No boosting directory for \(model.id)")
+            return nil
+        }
+        do {
+            status("Downloading custom vocabulary model")
+            try await ensureBoostingModel(model)
+            return try await CtcModels.load(from: boostDir, variant: .ctc110m)
+        } catch {
+            log.error("CTC boosting model load failed: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     /// Check whether the Cohere Transcribe 2.0 Nano model files are present.

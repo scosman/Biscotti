@@ -11,12 +11,11 @@ public enum SpeechEngine: String, Codable, Sendable, CaseIterable {
     }
 
     /// Whether this engine supports custom vocabulary biasing.
-    /// Only Whisper supports custom vocabulary (via prompt tokens).
-    /// Parakeet's CTC vocabulary boosting failed the STTLab A/B gate
-    /// (2026-12-10) — see specs/projects/fluid_v2/results/vocabulary.md.
+    /// Whisper uses prompt tokens; Parakeet uses CTC vocabulary boosting
+    /// with a two-tier gate (specs/projects/parakeet_vocab/).
     /// Apple and Cohere have no vocabulary support.
     public var supportsCustomVocabulary: Bool {
-        self == .whisper
+        self == .whisper || self == .parakeet
     }
 }
 

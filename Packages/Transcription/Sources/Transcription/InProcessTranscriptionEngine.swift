@@ -514,7 +514,7 @@ private extension InProcessTranscriptionEngine {
             requiredBytes += FluidModelCatalog.cohereNano.estimatedDownloadBytes
         }
         if components.contains(.parakeet), !FluidModelStore.isPresent(FluidModelCatalog.parakeetUltra) {
-            requiredBytes += FluidModelCatalog.parakeetUltra.estimatedDownloadBytes
+            requiredBytes += FluidModelCatalog.parakeetUltra.estimatedDownloadBytes + FluidModelCatalog.parakeetUltra.boostingEstimatedBytes
         }
         guard requiredBytes > 0 else { return }
 

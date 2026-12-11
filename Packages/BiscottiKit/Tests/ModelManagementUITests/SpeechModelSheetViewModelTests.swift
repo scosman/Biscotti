@@ -349,12 +349,13 @@ struct SpeechModelSheetDeleteTests {
         #expect(viewModel.turnOffVocabularyMessage.contains("Cohere Nano"))
     }
 
-    @Test("turnOffVocabularyMessage uses pending engine name for Parakeet")
-    func turnOffVocabMessageParakeet() async throws {
+    @Test("tapDownload for Parakeet skips vocabulary guard (Parakeet supports vocabulary)")
+    func tapDownloadParakeetSkipsVocabGuard() async throws {
         let (fix, viewModel) = try await makeVocabOnFixture()
         defer { fix.cleanup() }
         viewModel.tapDownload(.parakeet)
-        #expect(viewModel.turnOffVocabularyMessage.contains("Parakeet"))
+        // Parakeet supports custom vocabulary, so the alert is not shown.
+        #expect(viewModel.showTurnOffVocabulary == false)
     }
 
     @Test("turnOffVocabularyMessage fallback when no pending action")

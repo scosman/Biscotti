@@ -1,4 +1,3 @@
-import FluidAudio
 import Foundation
 import STTLabCore
 @_spi(STTLab) import Transcription
@@ -24,7 +23,6 @@ public enum FluidRunner {
         methodID: String,
         melChunkContext: Bool? = nil,
         vocabulary: [String: [String]] = [:],
-        vocabThresholds: VocabularyBoostingSession.Thresholds = .default,
         meetingFilter: [String] = [],
         force: Bool = false,
         tagSuffix: String? = nil,
@@ -97,7 +95,6 @@ public enum FluidRunner {
                     samples: samples,
                     model: model,
                     vocabulary: meetingVocab,
-                    vocabThresholds: vocabThresholds,
                     status: { msg in log.log("  \(mid): \(msg)") }
                 )
 

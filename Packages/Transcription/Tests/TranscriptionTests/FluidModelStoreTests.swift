@@ -220,13 +220,14 @@ struct FluidModelStoreTests {
         }
     }
 
-    // MARK: - Boosting directory (Phase 8)
+    // MARK: - Boosting directory and presence
 
-    @Test("boostingDirectory returns nil for Parakeet Ultra — gate failed (2026-12-10)")
-    func boostingDirectoryNilForParakeet() {
+    @Test("boostingDirectory returns a URL for Parakeet Ultra (vocabulary re-enabled)")
+    func boostingDirectoryForParakeet() {
         let model = FluidModelCatalog.parakeetUltra
         let dir = FluidModelStore.boostingDirectory(for: model)
-        #expect(dir == nil)
+        #expect(dir != nil)
+        #expect(dir?.path.hasSuffix("parakeet-ctc-110m-coreml") == true)
     }
 
     @Test("boostingDirectory returns nil for Cohere")
@@ -236,28 +237,87 @@ struct FluidModelStoreTests {
         #expect(dir == nil)
     }
 
-    @Test("boostingDirectory returns a URL for a model with boosting fields")
-    func boostingDirectoryWithBoostingFields() throws {
-        // Test the boostingDirectory logic with a synthetic model that has boosting
-        // fields set (the production catalog no longer has one after the gate failure).
-        let model = FluidModel(
-            id: "test-boost",
-            family: .parakeetTDT,
-            repo: "Test/test",
-            folderName: "test",
-            revision: "abc123",
-            estimatedDownloadBytes: 100,
-            languages: ["en"],
-            asrVersion: .ultra,
-            encoderPrecision: .int8,
-            melChunkContext: nil,
-            boostingRepo: "Test/test-ctc",
-            boostingFolder: "test-ctc",
-            boostingRevision: "def456"
-        )
-        let dir = FluidModelStore.boostingDirectory(for: model)
-        #expect(dir != nil)
-        #expect(try #require(dir?.path.contains("FluidInference")))
-        #expect(try #require(dir?.path.hasSuffix("test-ctc")))
+    @Test("isPresent is decoupled from CTC — Parakeet present without CTC model")
+    func isPresentDecoupledFromCTC() throws {
+        // This test verifies the decoupling *path*, not the full positive case:
+        // without real model files neither `isPresent` nor `boostingModelPresent`
+        // can return true (AsrModels.modelsExist / CtcModels.modelsExist need
+        // actual .mlmodelc bundles). What it *does* prove is that having boosting
+        // fields set on the catalog entry doesn't cause isPresent to crash or
+        // return a spurious result when the CTC directory is absent — the old
+        // coupled check would have required CTC presence for isPresent to pass.
+        let base = try Self.makeTempBase()
+        defer { Self.cleanup(base) }
+
+        try ModelStorage.$overrideBase.withValue(base) {
+            let model = FluidModelCatalog.parakeetUltra
+            #expect(FluidModelStore.isPresent(model) == false)
+            #expect(FluidModelStore.boostingModelPresent(model) == false)
+        }
+    }
+
+    @Test("boostingModelPresent returns false when directory is missing")
+    func boostingModelPresentMissing() throws {
+        let base = try Self.makeTempBase()
+        defer { Self.cleanup(base) }
+
+        try ModelStorage.$overrideBase.withValue(base) {
+            let model = FluidModelCatalog.parakeetUltra
+            #expect(FluidModelStore.boostingModelPresent(model) == false)
+        }
+    }
+
+    @Test("boostingModelPresent returns false when revision marker is missing")
+    func boostingModelPresentNoRevision() throws {
+        let base = try Self.makeTempBase()
+        defer { Self.cleanup(base) }
+
+        try ModelStorage.$overrideBase.withValue(base) {
+            let model = FluidModelCatalog.parakeetUltra
+            guard let boostDir = FluidModelStore.boostingDirectory(for: model) else {
+                Issue.record("Expected boosting directory")
+                return
+            }
+            try FileManager.default.createDirectory(
+                at: boostDir, withIntermediateDirectories: true
+            )
+            #expect(FluidModelStore.boostingModelPresent(model) == false)
+        }
+    }
+
+    @Test("delete removes the boosting directory along with primary")
+    func deleteRemovesBoosting() throws {
+        let base = try Self.makeTempBase()
+        defer { Self.cleanup(base) }
+
+        try ModelStorage.$overrideBase.withValue(base) {
+            let model = FluidModelCatalog.parakeetUltra
+            let dir = FluidModelStore.directory(for: model)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if let boostDir = FluidModelStore.boostingDirectory(for: model) {
+                try FileManager.default.createDirectory(
+                    at: boostDir, withIntermediateDirectories: true
+                )
+                #expect(FileManager.default.fileExists(atPath: boostDir.path))
+                try FluidModelStore.delete(model)
+                #expect(!FileManager.default.fileExists(atPath: boostDir.path))
+            }
+        }
+    }
+
+    @Test("primaryProgressWeight accounts for CTC")
+    func primaryProgressWeight() {
+        let model = FluidModelCatalog.parakeetUltra
+        let weight = FluidModelStore.primaryProgressWeight(for: model)
+        // 650M / (650M + 100M) ~= 0.8667
+        #expect(weight > 0.85)
+        #expect(weight < 0.9)
+    }
+
+    @Test("primaryProgressWeight is 1.0 for non-boosting models")
+    func primaryProgressWeightNoBoosting() {
+        let model = FluidModelCatalog.cohereNano
+        let weight = FluidModelStore.primaryProgressWeight(for: model)
+        #expect(weight == 1.0)
     }
 }

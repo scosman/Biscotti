@@ -358,7 +358,7 @@ public final class SpeechEngineManager {
         let available = diskProbe() ?? .max
         diskMap[.whisper] = available >= Self.whisperDiskMinimumBytes
         diskMap[.cohere] = available >= FluidModelCatalog.cohereNano.estimatedDownloadBytes
-        diskMap[.parakeet] = available >= FluidModelCatalog.parakeetUltra.estimatedDownloadBytes
+        diskMap[.parakeet] = available >= FluidModelCatalog.parakeetUltra.estimatedDownloadBytes + FluidModelCatalog.parakeetUltra.boostingEstimatedBytes
         diskMap[.apple] = true
     }
 }

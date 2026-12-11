@@ -6,7 +6,7 @@ private let logger = Logger(subsystem: "net.scosman.biscotti.audiocapture", cate
 
 /// The parts of the default output device's format that the system tap
 /// depends on: the tap runs at the output's rate.
-struct OutputDeviceFormat: Equatable, Sendable, CustomStringConvertible {
+struct OutputDeviceFormat: Equatable, CustomStringConvertible {
     /// `kAudioDevicePropertyNominalSampleRate`.
     var nominalRate: Double
     /// Sample rate of the device's output stream format.

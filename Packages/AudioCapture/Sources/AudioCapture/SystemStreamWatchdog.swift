@@ -80,7 +80,7 @@ public enum SystemStreamWatchdog {
     ///     silence is what the tap delivers when nothing plays (an in-person
     ///     meeting), so it counts as a stall only while something does.
     /// - Returns: the stall kind, or `nil` while the stream looks healthy.
-    static func evaluate(
+    static func evaluate( // swiftlint:disable:this function_parameter_count
         system: StreamHealth,
         mic: StreamHealth,
         armedAtNanos: UInt64,

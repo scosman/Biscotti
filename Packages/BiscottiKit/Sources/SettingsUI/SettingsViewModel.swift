@@ -91,6 +91,15 @@ public final class SettingsViewModel {
     /// Whether meeting-detected notifications are presented.
     public private(set) var monitorForMeetings: Bool = true
 
+    /// Bundle IDs that never trigger a meeting-detected notification, in the
+    /// order added. Internal setter: written by the ignored-apps extension.
+    public internal(set) var ignoredMeetingApps: [String] = []
+
+    /// Apps using audio right now that are not already ignored — the
+    /// "Add App to Ignore List" choices. Refreshed while the Ignored Apps
+    /// sheet is open.
+    public internal(set) var addableAudioApps: [String] = []
+
     /// Which calendar events trigger pre-meeting notifications.
     public private(set) var calendarNotificationMode: CalendarNotificationMode = .allMeetings
 
@@ -449,6 +458,7 @@ public final class SettingsViewModel {
                 seconds: settings.menuBarLeadTimeSeconds
             )
             monitorForMeetings = settings.monitorForMeetings
+            ignoredMeetingApps = settings.ignoredMeetingApps
             calendarNotificationMode = settings.calendarNotificationMode
             stopRecordingAutomatically = settings.stopRecordingAutomatically
             mcpServerEnabled = settings.mcpServerEnabled

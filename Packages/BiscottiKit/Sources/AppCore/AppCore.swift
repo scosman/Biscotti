@@ -47,6 +47,12 @@ public extension Notification.Name {
         "net.scosman.biscotti.monitorForMeetingsDidChange"
     )
 
+    /// Posted after the "ignored apps" list is changed.
+    /// AppCore observes this to refresh its cached list.
+    static let ignoredMeetingAppsDidChange = Notification.Name(
+        "net.scosman.biscotti.ignoredMeetingAppsDidChange"
+    )
+
     /// Posted after the "calendar event notifications" mode is changed.
     /// AppCore observes this to refresh its cached mode and reschedule timers.
     static let calendarNotificationModeDidChange = Notification.Name(
@@ -252,6 +258,10 @@ public final class AppCore {
     /// Cached "monitor for meetings" toggle. Gates whether detection
     /// notifications are presented (the monitor itself always runs).
     public private(set) var monitorForMeetings = true
+
+    /// Cached "ignored apps" list. A detected meeting in one of these apps
+    /// (by parent bundle ID) never presents a notification.
+    public private(set) var ignoredMeetingApps: Set<String> = []
 
     /// Cached calendar notification mode. Gates which calendar events
     /// trigger pre-meeting notifications.
@@ -1045,6 +1055,7 @@ extension AppCore {
     /// Updates the cached notification settings from a settings snapshot.
     func loadNotificationSettings(from settings: AppSettingsData) {
         monitorForMeetings = settings.monitorForMeetings
+        ignoredMeetingApps = Set(settings.ignoredMeetingApps)
         calendarNotificationMode = settings.calendarNotificationMode
         stopRecordingAutomatically = settings.stopRecordingAutomatically
     }
@@ -1064,6 +1075,9 @@ extension AppCore {
         notificationSettingsObserverTasks = [
             settingsObserverTask(for: .monitorForMeetingsDidChange) { [weak self] in
                 self?.monitorForMeetings = $0.monitorForMeetings
+            },
+            settingsObserverTask(for: .ignoredMeetingAppsDidChange) { [weak self] in
+                self?.ignoredMeetingApps = Set($0.ignoredMeetingApps)
             },
             settingsObserverTask(for: .calendarNotificationModeDidChange) { [weak self] in
                 self?.calendarNotificationMode = $0.calendarNotificationMode
@@ -1337,6 +1351,17 @@ extension AppCore {
     }
 }
 
+// MARK: - Audio apps (Settings "Ignored Apps")
+
+public extension AppCore {
+    /// Bundle IDs of the apps using audio right now, as reported by meeting
+    /// detection (helpers resolved to their parent app, Biscotti excluded).
+    /// Feeds the Settings "Ignored Apps" picker.
+    func currentAudioAppBundleIDs() async -> [String] {
+        await detector.currentAudioAppBundleIDs()
+    }
+}
+
 // MARK: - Detection handling
 
 extension AppCore {
@@ -1366,6 +1391,14 @@ extension AppCore {
         guard monitorForMeetings else {
             detectionLogger.info(
                 "Suppressed: monitorForMeetings is off"
+            )
+            return
+        }
+
+        // Suppress if the user ignores this app
+        guard !ignoredMeetingApps.contains(app.bundleID) else {
+            detectionLogger.info(
+                "Suppressed: \(app.bundleID) is an ignored app"
             )
             return
         }

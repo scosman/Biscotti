@@ -204,6 +204,17 @@ public final class MeetingDetector {
         return nonSelfMicUsers.isEmpty
     }
 
+    /// Reads the activity state now and returns the apps using audio (see
+    /// `AudioApps.bundleIDs`). Works whether or not the detector is running.
+    public func currentAudioAppBundleIDs() async -> [String] {
+        let snapshot = await source.currentSnapshot()
+        return AudioApps.bundleIDs(
+            in: snapshot,
+            selfBundlePrefix: selfBundlePrefix,
+            catalog: catalog
+        )
+    }
+
     /// Stop observing. Emits `.stopped` for any active/pending-stop apps
     /// and finishes the event stream.
     public func stop() {

@@ -150,6 +150,142 @@ struct DetectionNotificationGatingTests {
     }
 }
 
+// MARK: - Detection gating (ignoredMeetingApps)
+
+@Suite("AppCore -- ignored apps gating")
+struct IgnoredAppsGatingTests {
+    private func adHocRequestCount(_ fix: CoreFixture) -> Int {
+        fix.fakeNotificationCenter.addedRequests.count(where: {
+            $0.content.categoryIdentifier == "biscotti.ad-hoc-detected"
+        })
+    }
+
+    @Test("an ignored app using the mic presents no notification")
+    @MainActor
+    func ignoredAppSuppressed() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true,
+            useImmediateDetectorClock: true,
+            testName: "IgnoredApps"
+        )
+        defer { fix.cleanup() }
+
+        try await fix.store.updateSettings { settings in
+            settings.onboardingComplete = true
+            settings.ignoredMeetingApps = ["us.zoom.xos"]
+        }
+        await fix.core.onLaunch()
+        #expect(fix.core.ignoredMeetingApps == ["us.zoom.xos"])
+
+        fix.fakeActivitySource.emit([
+            makeAudioProcess(bundleID: "us.zoom.xos", input: true, output: true)
+        ])
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(fix.core.runState == .idle)
+        #expect(adHocRequestCount(fix) == 0)
+    }
+
+    @Test("a non-ignored app still notifies while another app is ignored")
+    @MainActor
+    func nonIgnoredAppNotifies() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true,
+            useImmediateDetectorClock: true,
+            testName: "IgnoredApps"
+        )
+        defer { fix.cleanup() }
+
+        try await fix.store.updateSettings { settings in
+            settings.onboardingComplete = true
+            settings.ignoredMeetingApps = ["com.google.Chrome"]
+        }
+        await fix.core.onLaunch()
+
+        fix.fakeActivitySource.emit([
+            makeAudioProcess(bundleID: "us.zoom.xos", input: true, output: true)
+        ])
+
+        try await pollUntil { fix.core.runState == .detectedPending }
+        #expect(fix.core.runState == .detectedPending)
+        #expect(adHocRequestCount(fix) == 1)
+    }
+
+    @Test("ignoring the parent app suppresses its helper process")
+    @MainActor
+    func ignoredParentSuppressesHelper() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true,
+            useImmediateDetectorClock: true,
+            testName: "IgnoredApps"
+        )
+        defer { fix.cleanup() }
+
+        try await fix.store.updateSettings { settings in
+            settings.onboardingComplete = true
+            settings.ignoredMeetingApps = ["com.apple.Safari"]
+        }
+        await fix.core.onLaunch()
+
+        fix.fakeActivitySource.emit([
+            makeAudioProcess(bundleID: "com.apple.WebKit.GPU", input: true, output: true)
+        ])
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(fix.core.runState == .idle)
+        #expect(adHocRequestCount(fix) == 0)
+    }
+
+    @Test("a list change takes effect without a relaunch")
+    @MainActor
+    func listChangeAppliesLive() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true,
+            useImmediateDetectorClock: true,
+            testName: "IgnoredApps"
+        )
+        defer { fix.cleanup() }
+
+        try await fix.store.updateSettings { settings in
+            settings.onboardingComplete = true
+        }
+        await fix.core.onLaunch()
+        #expect(fix.core.ignoredMeetingApps.isEmpty)
+
+        try await fix.store.updateSettings { settings in
+            settings.ignoredMeetingApps = ["us.zoom.xos"]
+        }
+        NotificationCenter.default.post(name: .ignoredMeetingAppsDidChange, object: nil)
+        try await pollUntil { fix.core.ignoredMeetingApps == ["us.zoom.xos"] }
+        #expect(fix.core.ignoredMeetingApps == ["us.zoom.xos"])
+
+        fix.fakeActivitySource.emit([
+            makeAudioProcess(bundleID: "us.zoom.xos", input: true, output: true)
+        ])
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(fix.core.runState == .idle)
+        #expect(adHocRequestCount(fix) == 0)
+    }
+
+    @Test("currentAudioAppBundleIDs lists the apps using audio now")
+    @MainActor
+    func currentAudioApps() async throws {
+        let fix = try makeCoreFixture(testName: "IgnoredApps")
+        defer { fix.cleanup() }
+
+        fix.fakeActivitySource.setCurrentWithoutNotification([
+            makeAudioProcess(bundleID: "com.apple.WebKit.GPU", input: false, output: true, pid: 1),
+            makeAudioProcess(bundleID: "us.zoom.xos", input: true, output: false, pid: 2),
+            makeAudioProcess(bundleID: "net.scosman.biscotti", input: true, output: true, pid: 3)
+        ])
+
+        let result = await fix.core.currentAudioAppBundleIDs()
+
+        #expect(result == ["com.apple.Safari", "us.zoom.xos"])
+    }
+}
+
 // MARK: - Auto-stop gating (stopRecordingAutomatically)
 
 @Suite("AppCore -- auto-stop gating")

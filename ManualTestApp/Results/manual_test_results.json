@@ -5,43 +5,51 @@
     "timestamp" : "2026-12-10T02:04:09Z"
   },
   "ac_device_sample_rate" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "ac_device_sample_rate",
     "timestamp" : "2026-12-10T02:19:49Z"
   },
   "ac_files_exist" : {
     "note" : "Both .aac files exist with sane sizes",
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "ac_files_exist",
     "timestamp" : "2026-12-10T01:42:39Z"
   },
   "ac_meet_close_midcapture" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "ac_meet_close_midcapture",
     "timestamp" : "2026-12-10T01:45:37Z"
   },
   "ac_meet_open_midcapture" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "ac_meet_open_midcapture",
     "timestamp" : "2026-12-10T01:46:21Z"
   },
   "ac_mega_timing" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "ac_mega_timing",
     "timestamp" : "2026-12-10T01:51:09Z"
   },
   "ac_mega_voice" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "ac_mega_voice",
     "timestamp" : "2026-12-10T01:51:00Z"
   },
+  "ac_output_rate_flip" : {
+    "status" : "not-run",
+    "stepID" : "ac_output_rate_flip"
+  },
+  "ac_output_rate_recovery" : {
+    "status" : "not-run",
+    "stepID" : "ac_output_rate_recovery"
+  },
   "ac_playback_mic" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "ac_playback_mic",
     "timestamp" : "2026-12-10T01:43:16Z"
   },
   "ac_playback_system" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "ac_playback_system",
     "timestamp" : "2026-12-10T01:43:18Z"
   },
@@ -51,17 +59,17 @@
     "timestamp" : "2026-12-10T01:41:39Z"
   },
   "ac_route_change" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "ac_route_change",
     "timestamp" : "2026-12-10T01:44:20Z"
   },
   "ac_start_recording" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "ac_start_recording",
     "timestamp" : "2026-12-10T02:03:19Z"
   },
   "ac_stop_recording" : {
-    "status" : "pass",
+    "status" : "not-run",
     "stepID" : "ac_stop_recording",
     "timestamp" : "2026-12-10T02:03:59Z"
   },

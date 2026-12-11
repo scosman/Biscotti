@@ -19,9 +19,9 @@ struct ScriptShapeTests {
         #expect(script.id == "transcription")
     }
 
-    @Test("Audio Capture script has exactly 17 steps")
+    @Test("Audio Capture script has exactly 20 steps")
     func audioCaptureStepCount() {
-        #expect(TestScript.audioCapture.steps.count == 17)
+        #expect(TestScript.audioCapture.steps.count == 20)
     }
 
     @Test("Transcription script has exactly 9 steps")
@@ -44,6 +44,9 @@ struct ScriptShapeTests {
             "ac_playback_system",
             "ac_route_change",
             "ac_device_sample_rate",
+            "ac_output_rate_setup",
+            "ac_output_rate_flip",
+            "ac_output_rate_recovery",
             "ac_meet_close_midcapture",
             "ac_meet_open_midcapture",
             "ac_mega_setup",

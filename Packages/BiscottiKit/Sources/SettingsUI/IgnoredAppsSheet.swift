@@ -64,7 +64,7 @@ struct IgnoredAppsSheet: View {
             if !viewModel.addableAudioApps.isEmpty {
                 InsetDivider()
             }
-            listMessage("Play audio from an app to see it here")
+            listMessage("Any app using the microphone or speakers appears here.")
         }
     }
 

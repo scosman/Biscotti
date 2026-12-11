@@ -262,3 +262,24 @@ In the maybe band, the original is more often right, but 26 big errors have the 
 The CTC session is engine-independent, so it runs on Cohere's word timings too. On a sample of 450 of 1,142 swaps: 29 big wins, 335 big losses, net −1,697. Cohere already gets most of these terms right, so the booster mostly damages them.
 
 **Every Cohere word has confidence 0** (clamped to 0.01) in our output, so no probability gate can work. The best gate without probability (term fit > −1, original not a common word) is about break-even (+7). **Not viable for Cohere** unless Cohere word confidence is fixed. This is a separate bug: `CohereAdapter` does not get confidences.
+
+### 10.5 Two-tier gate: replace vs. show both
+
+Proposal from the user: a high-confidence swap replaces the word. A lower-confidence swap writes both forms as plain text in the existing word, `(original/term)`. Everything else is dropped. A low-tier "damage" leaves the original visible, so it costs much less than a high-tier damage, and a low-tier "fix" still gives the reader and the LLM the right word.
+
+Outcome states (Parakeet Ultra, global 31-term list, 574 judged swaps; fix/damage big = medium/high ↔ none/low):
+
+| Tier | Swaps | Fix big | Fix small | Both wrong | Both OK | Damage small | Damage big |
+|---|---|---|---|---|---|---|---|
+| No gate (all) | 574 | 87 | 239 | 6 | 11 | 18 | 213 |
+| HIGH → replace | 211 | 38 | 141 | 2 | 6 | 1 | 23 |
+| LOW (L2) → `(orig/term)` | 194 | 34 | 78 | 2 | 4 | 7 | 69 |
+| Dropped (with L2) | 169 | 15 | 20 | 2 | 1 | 10 | 121 |
+| LOW (L1, stricter) → `(orig/term)` | 113 | 21 | 48 | 1 | 3 | 5 | 35 |
+| Dropped (with L1) | 250 | 28 | 50 | 3 | 2 | 12 | 155 |
+
+- HIGH: probability < 0.9, ≥ 4 chars, term fit > −1, original used confidently ≤ 1× elsewhere.
+- L2: not HIGH, ≥ 4 chars, probability < 0.97, term fit > −3.
+- L1: not HIGH, ≥ 4 chars, probability < 0.97, term fit > −2, original used confidently ≤ 3× elsewhere.
+
+With L2, about 12 markers per meeting (range 4–35). The low tier nearly doubles the big fixes that reach the reader (38 → 72). The cost is 69 places where a wrong alternative is shown next to the correct original.

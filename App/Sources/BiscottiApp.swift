@@ -50,7 +50,7 @@ struct BiscottiApp: App {
         // This is the right primitive for a single-main-window menu-bar app.
         Window("", id: "main") {
             WindowRootView(launchState: appDelegate.launchState)
-                .frame(minWidth: 640, minHeight: 400)
+                .frame(minWidth: 1045, minHeight: 645)
                 .onReceive(NotificationCenter.default.publisher(
                     for: NSWindow.willCloseNotification
                 )) { notification in

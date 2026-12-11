@@ -95,6 +95,7 @@ All builds, tests, and checks go through the `Makefile`. Humans, CI, the pre-com
 | Target | Does | Gating? |
 |---|---|---|
 | `make bootstrap` | Install dev tools via Homebrew (`brew bundle`) + fetch pinned SwiftLint | — |
+| `make tools` | Fetch only the pinned SwiftLint/SwiftFormat into `.tools/` (no Homebrew; picks macOS or Linux assets) | — |
 | `make generate` | Generate `App/Biscotti.xcodeproj` from `App/project.yml` (XcodeGen) | — |
 | `make build` | `swift build` all SPM packages | — |
 | `make test` | `swift test` across packages | Yes |
@@ -137,7 +138,7 @@ Run `make hooks` once to enable the opt-in hook. It runs `make precommit-checks`
 
 The `precommit_checks` run must be the **last thing before the commit** — if you touch any code after it, re-run it first. Humans and CI are unaffected and commit normally.
 
-**Exception — Linux VM agents:** on a Linux VM there is no Swift toolchain, so `hooks-mcp` / `make precommit-checks` cannot run. There the agent may skip step 1 and commit directly with `git commit --no-verify`; lint and tests run in the PR's CI instead.
+**Exception — Linux VM agents (e.g. Claude Code cloud sessions):** on Linux there is no Swift toolchain and the packages need Apple SDKs (SwiftData, AppKit/SwiftUI, AVFoundation/CoreAudio, `os`, CoreML), so `hooks-mcp`, `make build`/`test`/`precommit-checks` cannot run. The style gate *does* run: `Tools/cloud-setup.sh` (run by the cloud environment's setup script, idempotent, ~3 s) fetches the pinned **Linux** SwiftLint/SwiftFormat into `.tools/` via `make tools`. Before committing, run `make format` then `make lint` directly in Bash; once lint is green, commit with `git commit --no-verify`. Build and tests run in the PR's CI. Linux SwiftLint is the self-contained `swiftlint-static`, which skips SourceKit-backed rules (today only `statement_position`, also covered by SwiftFormat) and prints a warning saying so; CI on macOS runs the full rule set.
 
 ---
 

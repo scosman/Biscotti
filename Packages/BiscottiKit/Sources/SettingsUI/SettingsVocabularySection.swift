@@ -38,27 +38,21 @@ extension SettingsView {
                 }
             }
         } header: {
-            HStack {
-                Text(Self.sectionTitles[4])
-                Spacer()
-                Text(Self.customVocabularyHeaderCaption)
-                    .font(Tokens.metadataFont)
-                    .foregroundStyle(Tokens.secondaryText)
-            }
+            Text(Self.sectionTitles[4])
         }
         .sheet(isPresented: $showVocabularyListSheet) {
             VocabularyListSheet(viewModel: viewModel)
         }
         .alert(
-            "Requires Whisper Transcription",
-            isPresented: $viewModel.showRequiresWhisperAlert
+            viewModel.requiresVocabularyEngineAlertTitle,
+            isPresented: $viewModel.showRequiresVocabularyEngineAlert
         ) {
             Button("Cancel", role: .cancel) {}
-            Button("Switch to Whisper") {
-                Task { await viewModel.switchToWhisperForVocabulary() }
+            Button(viewModel.requiresVocabularyEngineButtonText) {
+                Task { await viewModel.switchToVocabularyEngine() }
             }
         } message: {
-            Text(viewModel.requiresWhisperAlertMessage)
+            Text(viewModel.requiresVocabularyEngineAlertMessage)
         }
     }
 

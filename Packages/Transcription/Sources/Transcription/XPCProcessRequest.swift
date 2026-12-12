@@ -38,9 +38,9 @@ public struct XPCDownloadRequest: Codable {
         self.components = Array(components).sorted { $0.rawValue < $1.rawValue }
     }
 
-    /// Decode as a set. Empty/invalid → `.all`.
+    /// Decode as a set. Empty/invalid → `.required(for: .whisper)` (backward-compatible default).
     public var componentSet: Set<ModelComponent> {
         let set = Set(components)
-        return set.isEmpty ? .all : set
+        return set.isEmpty ? .required(for: .whisper) : set
     }
 }

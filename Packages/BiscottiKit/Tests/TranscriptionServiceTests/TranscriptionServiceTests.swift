@@ -574,7 +574,8 @@ private struct ReentrantShutdownFakeTranscriber: Transcribing, @unchecked Sendab
 
     func ensureModelsDownloaded(
         _: Set<ModelComponent>,
-        status _: (@Sendable (String) -> Void)?
+        status _: (@Sendable (String) -> Void)?,
+        progress _: (@Sendable (Double) -> Void)?
     ) async throws {
         backing.ensureModelsCallCount += 1
     }
@@ -650,7 +651,8 @@ private struct BlockingFakeTranscriber: Transcribing, @unchecked Sendable {
 
     func ensureModelsDownloaded(
         _: Set<ModelComponent>,
-        status _: (@Sendable (String) -> Void)?
+        status _: (@Sendable (String) -> Void)?,
+        progress _: (@Sendable (Double) -> Void)?
     ) async throws {
         // no-op
     }
@@ -954,7 +956,8 @@ private struct BlockingOnDownloadFakeTranscriber: Transcribing, @unchecked Senda
 
     func ensureModelsDownloaded(
         _: Set<ModelComponent>,
-        status: (@Sendable (String) -> Void)?
+        status: (@Sendable (String) -> Void)?,
+        progress _: (@Sendable (Double) -> Void)?
     ) async throws {
         status?("Downloading speech-to-text model")
         // Poll until unblocked.

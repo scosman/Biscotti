@@ -80,24 +80,29 @@ final class TranscriberService: NSObject, TranscriberServiceProtocol, @unchecked
         ) {
             downloadRequest.componentSet
         } else {
-            .all
+            .required(for: .whisper)
         }
 
         let engine = engine
         // Grab the client's status callback proxy now (on the XPC queue) and
         // box it so it can cross into the @Sendable Task. NSXPC proxies are
         // thread-safe; the box documents the unchecked assumption. Status
-        // calls are fire-and-forget (no reply), so a dropped update is harmless.
+        // and progress calls are fire-and-forget (no reply), so a dropped
+        // update is harmless.
         let statusBox = UncheckedSendableBox(
             connection?.remoteObjectProxy as? TranscriberStatusReporting
         )
         Task {
             do {
                 try await engine.ensureModelsDownloaded(
-                    components: components
-                ) { status in
-                    statusBox.value?.reportDownloadStatus(status)
-                }
+                    components: components,
+                    status: { status in
+                        statusBox.value?.reportDownloadStatus(status)
+                    },
+                    progress: { fraction in
+                        statusBox.value?.reportDownloadProgress(fraction)
+                    }
+                )
                 reply(nil)
             } catch {
                 reply(TranscriptionNSErrorBridge.nsError(from: error))

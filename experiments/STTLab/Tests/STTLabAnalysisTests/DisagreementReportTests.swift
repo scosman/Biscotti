@@ -31,7 +31,7 @@ struct DisagreementReportTests {
 
         let entries = DisagreementReportBuilder.buildEntries(
             regions: regions, meetingID: "m01", hasReference: true,
-            referenceWords: nil, appleWords: nil, whisperWords: nil
+            referenceWords: nil, challengerWords: nil, whisperWords: nil
         )
 
         // Second region is earlier -> gets d0001.
@@ -45,7 +45,7 @@ struct DisagreementReportTests {
     func deterministicFingerprint() {
         let entry = DisagreementEntry(
             id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-            time: "0:01", apple: "cat", whisper: "dog", reference: "cat",
+            time: "0:01", challenger: "cat", whisper: "dog", reference: "cat",
             contextBefore: "before", contextAfter: "after"
         )
         let fp1 = DisagreementReportFile.computeFingerprint([entry])
@@ -58,12 +58,12 @@ struct DisagreementReportTests {
     func fingerprintChanges() {
         let e1 = DisagreementEntry(
             id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-            time: "0:01", apple: "cat", whisper: "dog", reference: "cat",
+            time: "0:01", challenger: "cat", whisper: "dog", reference: "cat",
             contextBefore: "", contextAfter: ""
         )
         let e2 = DisagreementEntry(
             id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-            time: "0:01", apple: "bird", whisper: "dog", reference: "bird",
+            time: "0:01", challenger: "bird", whisper: "dog", reference: "bird",
             contextBefore: "", contextAfter: ""
         )
         let fp1 = DisagreementReportFile.computeFingerprint([e1])
@@ -75,7 +75,7 @@ struct DisagreementReportTests {
     func reportFileRoundTrip() throws {
         let entry = DisagreementEntry(
             id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-            time: "0:01", apple: "cat", whisper: "dog", reference: "cat",
+            time: "0:01", challenger: "cat", whisper: "dog", reference: "cat",
             contextBefore: "before text", contextAfter: "after text"
         )
         let report = DisagreementReportFile(
@@ -111,7 +111,7 @@ struct DisagreementReportTests {
     func noReferenceNull() throws {
         let entry = DisagreementEntry(
             id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-            time: "0:01", apple: "cat", whisper: "dog", reference: nil,
+            time: "0:01", challenger: "cat", whisper: "dog", reference: nil,
             contextBefore: "", contextAfter: ""
         )
         let encoder = JSONEncoder()
@@ -131,7 +131,7 @@ struct DisagreementReportTests {
         let entries = [
             DisagreementEntry(
                 id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-                time: "0:01", apple: "cat", whisper: "dog", reference: "cat",
+                time: "0:01", challenger: "cat", whisper: "dog", reference: "cat",
                 contextBefore: "", contextAfter: ""
             ),
         ]
@@ -147,7 +147,7 @@ struct DisagreementReportTests {
         #expect(result.judged)
         #expect(result.fingerprintMatch)
         #expect(result.decisions.count == 1)
-        #expect(result.decisions[0].decision == .appleWins)
+        #expect(result.decisions[0].decision == .challengerWins)
         #expect(result.decisions[0].severity == .high)
         #expect(result.warnings.isEmpty)
     }
@@ -157,7 +157,7 @@ struct DisagreementReportTests {
         let entries = [
             DisagreementEntry(
                 id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-                time: "0:01", apple: "a", whisper: "b", reference: nil,
+                time: "0:01", challenger: "a", whisper: "b", reference: nil,
                 contextBefore: "", contextAfter: ""
             ),
         ]
@@ -170,7 +170,7 @@ struct DisagreementReportTests {
             decisionData: data, reportEntries: entries,
             reportFingerprint: "fp", meetingID: "m01"
         )
-        #expect(result.decisions[0].decision == .appleWins)
+        #expect(result.decisions[0].decision == .challengerWins)
         #expect(result.decisions[0].severity == .high)
     }
 
@@ -179,7 +179,7 @@ struct DisagreementReportTests {
         let entries = [
             DisagreementEntry(
                 id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-                time: "0:01", apple: "a", whisper: "b", reference: nil,
+                time: "0:01", challenger: "a", whisper: "b", reference: nil,
                 contextBefore: "", contextAfter: ""
             ),
         ]
@@ -200,7 +200,7 @@ struct DisagreementReportTests {
         let entries = [
             DisagreementEntry(
                 id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-                time: "0:01", apple: "a", whisper: "b", reference: nil,
+                time: "0:01", challenger: "a", whisper: "b", reference: nil,
                 contextBefore: "", contextAfter: ""
             ),
         ]
@@ -222,7 +222,7 @@ struct DisagreementReportTests {
         let entries = [
             DisagreementEntry(
                 id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-                time: "0:01", apple: "a", whisper: "b", reference: nil,
+                time: "0:01", challenger: "a", whisper: "b", reference: nil,
                 contextBefore: "", contextAfter: ""
             ),
         ]
@@ -247,12 +247,12 @@ struct DisagreementReportTests {
         let entries = [
             DisagreementEntry(
                 id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-                time: "0:01", apple: "a", whisper: "b", reference: nil,
+                time: "0:01", challenger: "a", whisper: "b", reference: nil,
                 contextBefore: "", contextAfter: ""
             ),
             DisagreementEntry(
                 id: "m01-d0002", startSeconds: 3.0, endSeconds: 4.0,
-                time: "0:03", apple: "c", whisper: "d", reference: nil,
+                time: "0:03", challenger: "c", whisper: "d", reference: nil,
                 contextBefore: "", contextAfter: ""
             ),
         ]
@@ -269,7 +269,7 @@ struct DisagreementReportTests {
             reportFingerprint: "fp", meetingID: "m01"
         )
         #expect(result.decisions.count == 2)
-        #expect(result.decisions[0].decision == .appleWins)
+        #expect(result.decisions[0].decision == .challengerWins)
         #expect(result.decisions[1].decision == .undecided)
     }
 
@@ -278,7 +278,7 @@ struct DisagreementReportTests {
         let entries = [
             DisagreementEntry(
                 id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-                time: "0:01", apple: "a", whisper: "b", reference: nil,
+                time: "0:01", challenger: "a", whisper: "b", reference: nil,
                 contextBefore: "", contextAfter: ""
             ),
         ]
@@ -293,7 +293,7 @@ struct DisagreementReportTests {
         )
         #expect(result.judged)
         #expect(!result.fingerprintMatch)
-        #expect(result.decisions[0].decision == .appleWins)
+        #expect(result.decisions[0].decision == .challengerWins)
         #expect(result.warnings.contains { $0.contains("fingerprint") })
     }
 
@@ -302,7 +302,7 @@ struct DisagreementReportTests {
         let entries = [
             DisagreementEntry(
                 id: "m01-d0001", startSeconds: 1.0, endSeconds: 2.0,
-                time: "0:01", apple: "a", whisper: "b", reference: nil,
+                time: "0:01", challenger: "a", whisper: "b", reference: nil,
                 contextBefore: "", contextAfter: ""
             ),
         ]
@@ -322,17 +322,17 @@ struct DisagreementReportTests {
         var model = ReportModel(bundleID: "test")
         model.llmJudgement = LLMJudgement(
             meetingsJudged: 2, meetingsNotJudged: 0,
-            appleWins: SeverityCounts(low: 5, med: 2, high: 1),
+            challengerWins: SeverityCounts(low: 5, med: 2, high: 1),
             whisperWins: SeverityCounts(low: 3, med: 1, high: 0),
             bothAcceptable: 10, unknown: 2
         )
 
         var mm = MeetingMetrics(meetingID: "m01", durationSeconds: 600)
-        mm.appleStatus = "completed"
+        mm.challengerStatus = "completed"
         mm.whisperStatus = "completed"
         mm.referenceStatus = "completed"
         mm.llmCounts = MeetingLLMCounts(
-            judged: true, appleWins: 4, whisperWins: 2,
+            judged: true, challengerWins: 4, whisperWins: 2,
             bothAcceptable: 5
         )
         model.meetings = [mm]
@@ -341,7 +341,7 @@ struct DisagreementReportTests {
 
         #expect(md.contains("### LLM Judgement"))
         #expect(md.contains("Meetings judged: 2"))
-        #expect(md.contains("| Apple wins |"))
+        #expect(md.contains("| Challenger wins |"))
         #expect(md.contains("| Whisper wins |"))
         #expect(md.contains("| Both acceptable |"))
     }
@@ -350,7 +350,7 @@ struct DisagreementReportTests {
     func noLLMData() {
         var model = ReportModel(bundleID: "test")
         var mm = MeetingMetrics(meetingID: "m01", durationSeconds: 600)
-        mm.appleStatus = "completed"
+        mm.challengerStatus = "completed"
         mm.whisperStatus = "completed"
         mm.referenceStatus = "completed"
         model.meetings = [mm]
@@ -365,18 +365,18 @@ struct DisagreementReportTests {
         var model = ReportModel(bundleID: "test")
         model.llmJudgement = LLMJudgement(
             meetingsJudged: 1,
-            appleWins: SeverityCounts(high: 1),
+            challengerWins: SeverityCounts(high: 1),
             mistakesThatMatter: [
                 MistakeEntry(
                     meetingID: "m01", time: "1:30",
-                    decision: "apple_wins", severity: "high",
-                    appleText: "the correct text", whisperText: "the wrong text",
+                    decision: "challenger_wins", severity: "high",
+                    challengerText: "the correct text", whisperText: "the wrong text",
                     referenceText: "the correct text"
                 ),
             ]
         )
         var mm = MeetingMetrics(meetingID: "m01", durationSeconds: 600)
-        mm.appleStatus = "completed"
+        mm.challengerStatus = "completed"
         mm.whisperStatus = "completed"
         mm.referenceStatus = "completed"
         model.meetings = [mm]
@@ -484,7 +484,7 @@ struct FlagsExcerptTests {
             EngineWord(text: "hello", start: 1, end: 2, segmentIndex: 0),
             EngineWord(text: "world", start: 50, end: 51, segmentIndex: 0),
         ]
-        let apple = EngineTranscript(engine: .apple, words: appleWords, displayText: "hello world")
+        let apple = EngineTranscript(engine: .challenger, words: appleWords, displayText: "hello world")
 
         // Whisper has words inside the gap (including "Thank you." repetitions).
         let whisperWords: [EngineWord] = (0..<6).map {
@@ -501,7 +501,7 @@ struct FlagsExcerptTests {
         let reference = EngineTranscript(engine: .reference, words: refWords, displayText: "...")
 
         let flags = Flags.checkDroppedStretches(
-            transcripts: [(.apple, apple), (.whisper, whisper), (.reference, reference)],
+            transcripts: [(.challenger, apple), (.whisper, whisper), (.reference, reference)],
             audioDuration: 60
         )
 

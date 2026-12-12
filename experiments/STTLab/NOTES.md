@@ -181,6 +181,93 @@ When the experiment is done:
 
 ---
 
+## Fluid Models
+
+Run Fluid models through the production `Packages/Transcription` engine on the
+existing run 1 workspace. All commands use `--workspace ~/STTLabData/run1`.
+
+**Lock decision (2026-12-09):** both Cohere Nano and Parakeet Ultra are locked.
+Final method IDs: `cohere-nano-v1` and `parakeet-ultra-v2` (Ultra with
+`melChunkContext` on). Parakeet v3 and Nemotron are not locked; their method IDs
+(`parakeet-ultra-v1`, `parakeet-v3-v1`) and adapter leftovers were deleted.
+
+**Vocabulary boosting (2026-12-10):** gate failed. Ultra ships without custom
+vocabulary (1.2% precision on the STTLab A/B). The booster infrastructure is
+preserved for future threshold tuning. See `specs/projects/fluid_v2/results/vocabulary.md`.
+
+FluidAudio is pinned to `FluidInference/FluidAudio` revision `21da845` (a
+`// TODO` in `Packages/Transcription/Package.swift` tracks re-pinning to a
+tagged release when one ships).
+
+**Stage 2 (Parakeet + Nemotron probe)**
+
+```bash
+export WS=~/STTLabData/run1
+
+# 1. Cold and warm load times for Ultra.
+swift run -c release --package-path experiments/STTLab sttlab fluid load --workspace "$WS" --method parakeet-ultra-v2
+swift run -c release --package-path experiments/STTLab sttlab fluid load --workspace "$WS" --method parakeet-ultra-v2
+
+# 2. Run Ultra (melChunkContext on is the locked setting).
+swift run -c release --package-path experiments/STTLab sttlab fluid run --workspace "$WS" --method parakeet-ultra-v2
+
+# 3. Build FluidAudioCLI and run the Nemotron probe.
+experiments/STTLab/scripts/build_fluidaudiocli.sh
+swift run -c release --package-path experiments/STTLab sttlab fluid nemotron-probe --workspace "$WS" \
+    --cli "$(swift build -c release --package-path experiments/STTLab/build/FluidAudio --show-bin-path)/fluidaudiocli"
+```
+
+**Stage 3 (Cohere Nano)**
+
+```bash
+# Cold and warm load.
+swift run -c release --package-path experiments/STTLab sttlab fluid load --workspace "$WS" --method cohere-nano-v1
+swift run -c release --package-path experiments/STTLab sttlab fluid load --workspace "$WS" --method cohere-nano-v1
+
+# Run all 16 meetings.
+swift run -c release --package-path experiments/STTLab sttlab fluid run --workspace "$WS" --method cohere-nano-v1
+```
+
+**Analysis and judging (stages 2--4)**
+
+```bash
+# Analyze each run.
+for tag in parakeet-ultra-v2+mcc-on cohere-nano-v1; do
+    swift run -c release --package-path experiments/STTLab sttlab analyze prep \
+        --workspace "$WS" --challenger "fluid:$tag" --analysis-dir "$WS/analysis-$tag"
+done
+
+# Judge (split, run LLM agents, merge -- reuse with --from).
+# See scripts/judge/ for the workflow.
+
+# Final analysis.
+for tag in parakeet-ultra-v2+mcc-on cohere-nano-v1; do
+    swift run -c release --package-path experiments/STTLab sttlab analyze final \
+        --workspace "$WS" --challenger "fluid:$tag" --analysis-dir "$WS/analysis-$tag"
+done
+```
+
+**Stage 5 (vocabulary boosting A/B)**
+
+```bash
+# Run with vocabulary (top-5 missed terms per meeting).
+swift run -c release --package-path experiments/STTLab sttlab fluid run \
+    --workspace "$WS" --method parakeet-ultra-v2 --mel-chunk-context on \
+    --vocab-json ~/STTLabData/run1/h2h-vocab-boost/vocab_missed5.json \
+    --tag-suffix missed5
+
+# Analyze.
+swift run -c release --package-path experiments/STTLab sttlab analyze prep \
+    --workspace "$WS" --challenger "fluid:parakeet-ultra-v2+mcc-on+missed5" \
+    --analysis-dir "$WS/report-ultra-v2-missed5"
+```
+
+Results: `specs/projects/fluid_v2/results/overview.md` (pass/fail and summary),
+`parakeet.md` (full candidate comparison), `vocabulary.md` (boosting gate),
+`segmenting.md` (segment parameter tuning).
+
+---
+
 ## Findings
 
 Run 1 (2026-10-23, 16 meetings, 13.4 h): see

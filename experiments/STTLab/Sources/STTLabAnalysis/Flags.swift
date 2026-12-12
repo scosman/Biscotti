@@ -13,24 +13,26 @@ public struct GapExcerpt: Codable, Sendable, Equatable {
 /// A flag raised on a meeting's analysis results.
 public enum MeetingFlag: Codable, Sendable, Equatable {
     /// Both WERs exist, the smaller > 0.02, and larger/smaller > 2.
-    case werRatio(appleWER: Double, whisperWER: Double)
+    case werRatio(challengerWER: Double, whisperWER: Double)
     /// An engine dropped a stretch of >= 30s where other engines have words.
     case droppedStretch(engine: EngineID, gapStart: Double, gapEnd: Double,
                         otherExcerpts: [GapExcerpt])
     /// An engine completed but produced zero words.
     case emptyResult(engine: EngineID)
+    /// An engine's transcript contains a run of words repeated consecutively.
+    case repeatedRun(engine: EngineID, runLength: Int, repeatCount: Int, at: Double)
 }
 
 /// Detects flags on a set of engine transcripts for a single meeting.
 public enum Flags {
 
     /// Check for WER ratio flag.
-    public static func checkWERRatio(appleWER: Double?, whisperWER: Double?) -> MeetingFlag? {
-        guard let a = appleWER, let w = whisperWER else { return nil }
+    public static func checkWERRatio(challengerWER: Double?, whisperWER: Double?) -> MeetingFlag? {
+        guard let a = challengerWER, let w = whisperWER else { return nil }
         let smaller = min(a, w)
         let larger = max(a, w)
         guard smaller > 0.02, larger / smaller > 2 else { return nil }
-        return .werRatio(appleWER: a, whisperWER: w)
+        return .werRatio(challengerWER: a, whisperWER: w)
     }
 
     /// Check for empty result flags.
@@ -113,6 +115,50 @@ public enum Flags {
         }
 
         return flags
+    }
+
+    /// Check for repeated runs: a sequence of >= 8 words that repeats
+    /// consecutively >= 3 times. Returns the first (earliest) occurrence per engine.
+    public static func checkRepeatedRuns(
+        transcripts: [(EngineID, EngineTranscript)]
+    ) -> [MeetingFlag] {
+        var flags: [MeetingFlag] = []
+        for (engine, transcript) in transcripts {
+            if let flag = detectRepeatedRun(engine: engine, words: transcript.words) {
+                flags.append(flag)
+            }
+        }
+        return flags
+    }
+
+    /// Scan words for the earliest run of length 8..min(count/3,50) repeated >= 3 times.
+    static func detectRepeatedRun(engine: EngineID, words: [EngineWord]) -> MeetingFlag? {
+        let texts = words.map { $0.text.lowercased() }
+        let count = texts.count
+        let maxRunLength = min(count / 3, 50)
+        guard maxRunLength >= 8 else { return nil }
+
+        for i in 0..<count {
+            for runLen in 8...maxRunLength {
+                guard i + runLen * 3 <= count else { break }
+
+                var repeatCount = 1
+                var j = i + runLen
+                while j + runLen <= count {
+                    let matches = (0..<runLen).allSatisfy { texts[i + $0] == texts[j + $0] }
+                    guard matches else { break }
+                    repeatCount += 1
+                    j += runLen
+                }
+
+                if repeatCount >= 3 {
+                    let at = words[i].start ?? 0
+                    return .repeatedRun(engine: engine, runLength: runLen,
+                                        repeatCount: repeatCount, at: at)
+                }
+            }
+        }
+        return nil
     }
 
     /// Find gaps of at least `minGap` seconds between consecutive timed words.

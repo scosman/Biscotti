@@ -61,6 +61,23 @@ public struct AppShellView: View {
         } message: {
             Text(viewModel.linkError?.message ?? "")
         }
+        // Welcome alert (model generation upgrade) — native .alert,
+        // same style as the "Apple Speech requires macOS 26" alert
+        // (app icon at top, bold title, body, buttons).
+        .alert(
+            "More accurate, faster transcription",
+            isPresented: $viewModel.welcomeAlertPresented
+        ) {
+            Button("Not Now", role: .cancel) {
+                viewModel.welcomeAlertDismiss()
+            }
+            Button("See New Models") {
+                viewModel.welcomeAlertSeeModels()
+            }
+            .keyboardShortcut(.defaultAction)
+        } message: {
+            Text("New models make half the errors, or run up to 16\u{00D7} faster.")
+        }
         // Two-way sync between the search field and AppCore's query.
         // Harmless during onboarding (no field is shown).
         .onChange(of: searchText) { _, newValue in
@@ -82,7 +99,10 @@ public struct AppShellView: View {
                 viewModel.onboardingViewModel.resetForReplay()
             }
         }
-        .task { await viewModel.onLaunch() }
+        .task {
+            await viewModel.onLaunch()
+            viewModel.checkWelcomeAlert()
+        }
         .fileImporter(
             isPresented: $showImportPanel,
             allowedContentTypes: ImportFileClassifier.allowedContentTypes,
@@ -203,6 +223,13 @@ public struct AppShellView: View {
                     .padding(.bottom, 2)
             }
 
+            // Upgrade prompt for Whisper users who never chose intentionally
+            if viewModel.showUpgradePrompt {
+                upgradePromptRow
+                    .padding(.horizontal, Tokens.spacingSM)
+                    .padding(.bottom, 2)
+            }
+
             // Settings (pinned bottom)
             settingsRow
                 .padding(.horizontal, Tokens.spacingSM)
@@ -253,7 +280,18 @@ public struct AppShellView: View {
         UpcomingSidebarSection(viewModel: viewModel)
     }
 
-    private var settingsRow: some View {
+    // MARK: - Detail pane
+
+    private var detailContent: some View {
+        DetailContentView(viewModel: viewModel)
+    }
+}
+
+// MARK: - Toolbar content
+
+/// Extracted to keep `AppShellView` under the type-body-length limit.
+private extension AppShellView {
+    var settingsRow: some View {
         Button {
             viewModel.showSettings()
         } label: {
@@ -286,17 +324,6 @@ public struct AppShellView: View {
         )
     }
 
-    // MARK: - Detail pane
-
-    private var detailContent: some View {
-        DetailContentView(viewModel: viewModel)
-    }
-}
-
-// MARK: - Toolbar content
-
-/// Extracted to keep `AppShellView` under the type-body-length limit.
-private extension AppShellView {
     var importedRow: some View {
         Button {
             viewModel.showImport()
@@ -326,6 +353,31 @@ private extension AppShellView {
                 : Color.clear,
             in: RoundedRectangle(cornerRadius: 4)
         )
+    }
+
+    /// Sidebar row telling the user about new model choices. No dismiss action
+    /// — clicking opens Settings and the model-choice sheet. The prompt appears
+    /// whenever `sttEngineChosenInGeneration < currentModelGeneration`
+    /// (functional spec SS8.6 item 4, ui_design SS7.2). Small (metaText) size
+    /// — the welcome alert carries the prominent upgrade copy.
+    var upgradePromptRow: some View {
+        Button {
+            viewModel.handleUpgradePromptTapped()
+        } label: {
+            HStack(spacing: Tokens.spacingSM) {
+                Image(systemName: "arrow.up.circle")
+                    .foregroundStyle(.sage)
+                Text("New models available")
+                    .font(Tokens.metaText)
+                    .foregroundStyle(.inkSecondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+            }
+            .padding(.vertical, Tokens.spacingXS)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ToolbarContentBuilder

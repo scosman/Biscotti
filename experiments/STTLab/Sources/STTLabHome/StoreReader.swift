@@ -54,6 +54,30 @@ public enum StoreReader {
     /// The Biscotti app's bundle identifier.
     private static let appBundleID = "net.scosman.biscotti"
 
+    /// Copy the Biscotti store to a scratch directory and open it.
+    ///
+    /// The caller owns the scratch directory. Delete it when done
+    /// (or use the auto-cleanup overload via `loadCandidates`).
+    public static func openScratchStore(
+        storeRoot: URL,
+        scratch: URL,
+        log: RunLog
+    ) throws -> DataStore {
+        let fm = FileManager.default
+        try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
+
+        let storeFiles = ["Biscotti.store", "Biscotti.store-wal", "Biscotti.store-shm"]
+        for name in storeFiles {
+            let src = storeRoot.appendingPathComponent(name)
+            if fm.fileExists(atPath: src.path) {
+                try fm.copyItem(at: src, to: scratch.appendingPathComponent(name))
+            }
+        }
+
+        log.log("Copied store to scratch: \(scratch.path)")
+        return try DataStore(storage: .onDisk(scratch))
+    }
+
     /// Load eligible meeting candidates from the Biscotti store.
     ///
     /// The store is copied to a scratch directory to avoid locking the production
@@ -68,26 +92,8 @@ public enum StoreReader {
             log.log("WARNING: Biscotti is running. Quit it for a consistent snapshot.")
         }
 
-        // Copy store files to scratch.
-        let fm = FileManager.default
-        try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
-        defer {
-            try? fm.removeItem(at: scratch)
-        }
-
-        let storeFiles = ["Biscotti.store", "Biscotti.store-wal", "Biscotti.store-shm"]
-        for name in storeFiles {
-            let src = storeRoot.appendingPathComponent(name)
-            if fm.fileExists(atPath: src.path) {
-                let dst = scratch.appendingPathComponent(name)
-                try fm.copyItem(at: src, to: dst)
-            }
-        }
-
-        log.log("Copied store to scratch: \(scratch.path)")
-
-        // Open the snapshot read-only.
-        let store = try DataStore(storage: .onDisk(scratch))
+        let store = try openScratchStore(storeRoot: storeRoot, scratch: scratch, log: log)
+        defer { try? FileManager.default.removeItem(at: scratch) }
 
         // Project meetings to Sendable values on the actor.
         let projected: [ProjectedMeeting] = try await store.read { s in

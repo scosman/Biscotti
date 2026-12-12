@@ -158,19 +158,19 @@ public enum TieBreak {
     /// Compute disagreement regions and classify each against the reference.
     ///
     /// - Parameters:
-    ///   - appleTokens: Normalized tokens from Apple.
+    ///   - challengerTokens: Normalized tokens from the challenger engine.
     ///   - whisperTokens: Normalized tokens from Whisper.
     ///   - refTokens: Normalized tokens from the reference.
-    ///   - appleWords: Source engine words (for display text and times).
+    ///   - challengerWords: Source engine words (for display text and times).
     ///   - whisperWords: Source engine words (for display text and times).
     ///   - refWords: Source engine words (for display text).
     /// - Returns: The regions with classifications, and aggregate counts.
     public static func analyze(
-        appleTokens: [NormToken], whisperTokens: [NormToken], refTokens: [NormToken],
-        appleWords: [EngineWord], whisperWords: [EngineWord], refWords: [EngineWord]
+        challengerTokens: [NormToken], whisperTokens: [NormToken], refTokens: [NormToken],
+        challengerWords: [EngineWord], whisperWords: [EngineWord], refWords: [EngineWord]
     ) -> (regions: [DisagreementRegion], counts: TieBreakCounts) {
 
-        let aTexts = appleTokens.map(\.text)
+        let aTexts = challengerTokens.map(\.text)
         let wTexts = whisperTokens.map(\.text)
         let rTexts = refTokens.map(\.text)
 
@@ -236,12 +236,12 @@ public enum TieBreak {
             let regionSize = max(a1 - a0, w1 - w0)
 
             // Display texts from source words.
-            let aDisplay = displayText(tokens: appleTokens, range: a0..<a1, words: appleWords)
+            let aDisplay = displayText(tokens: challengerTokens, range: a0..<a1, words: challengerWords)
             let wDisplay = displayText(tokens: whisperTokens, range: w0..<w1, words: whisperWords)
             let rDisplay = displayText(tokens: refTokens, range: refSpan, words: refWords)
 
             // Time spans.
-            let aTimes = timeSpan(tokens: appleTokens, range: a0..<a1, words: appleWords)
+            let aTimes = timeSpan(tokens: challengerTokens, range: a0..<a1, words: challengerWords)
             let wTimes = timeSpan(tokens: whisperTokens, range: w0..<w1, words: whisperWords)
             let rTimes = timeSpan(tokens: refTokens, range: refSpan, words: refWords)
 

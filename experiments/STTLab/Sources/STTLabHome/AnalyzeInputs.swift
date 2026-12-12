@@ -9,12 +9,13 @@ public struct MeetingInputs: Sendable {
     public var meetingID: String
     public var meta: MeetingMeta
 
-    public var apple: EngineTranscript?
+    public var challenger: EngineTranscript?
     public var whisper: EngineTranscript?
     public var reference: EngineTranscript?
 
     public var appleRunStats: RunStats?
     public var appleResult: AppleMeetingResult?
+    public var fluidOutput: FluidRunOutput?
     public var whisperOutput: WhisperOutput?
     public var diarizationOutput: DiarizationOutput?
     public var referenceStatus: ReferenceStatus?
@@ -27,9 +28,26 @@ public struct MeetingInputs: Sendable {
 public enum AnalyzeInputs {
 
     /// Load all meeting inputs from the workspace and results directories.
+    ///
+    /// Uses Apple results as the challenger (backward-compatible default).
     public static func load(
         workspace: URL,
         resultsDir: URL,
+        manifest: BundleManifest,
+        metas: [MeetingMeta]
+    ) throws -> [MeetingInputs] {
+        try load(
+            workspace: workspace,
+            challengerSource: .apple(resultsDir: resultsDir),
+            manifest: manifest,
+            metas: metas
+        )
+    }
+
+    /// Load all meeting inputs with an explicit challenger source.
+    public static func load(
+        workspace: URL,
+        challengerSource: ChallengerSource,
         manifest: BundleManifest,
         metas: [MeetingMeta]
     ) throws -> [MeetingInputs] {
@@ -41,22 +59,36 @@ public enum AnalyzeInputs {
             guard let meta = metas.first(where: { $0.meetingID == mid }) else { continue }
             var inputs = MeetingInputs(meetingID: mid, meta: meta)
 
-            // Apple results (from runner).
-            let appleURL = resultsDir
-                .appendingPathComponent("meetings/\(mid)/apple.json")
-            if let appleResult: AppleMeetingResult = try? JSONFiles.read(from: appleURL) {
-                inputs.appleResult = appleResult
-                if appleResult.status == .completed {
-                    let (words, stats) = AppleWordGrouper.group(
-                        results: appleResult.results,
-                        audioDuration: meta.durationSeconds
-                    )
-                    let displayText = appleResult.results.map(\.text).joined(separator: " ")
-                    inputs.apple = EngineTranscript(
-                        engine: .apple, words: words,
-                        displayText: displayText
-                    )
-                    inputs.appleRunStats = stats
+            // Challenger data depends on source type.
+            switch challengerSource {
+            case let .apple(resultsDir):
+                let appleURL = resultsDir
+                    .appendingPathComponent("meetings/\(mid)/apple.json")
+                if let appleResult: AppleMeetingResult = try? JSONFiles.read(from: appleURL) {
+                    inputs.appleResult = appleResult
+                    if appleResult.status == .completed {
+                        let (words, stats) = AppleWordGrouper.group(
+                            results: appleResult.results,
+                            audioDuration: meta.durationSeconds
+                        )
+                        let displayText = appleResult.results.map(\.text).joined(separator: " ")
+                        inputs.challenger = EngineTranscript(
+                            engine: .challenger, words: words,
+                            displayText: displayText
+                        )
+                        inputs.appleRunStats = stats
+                    }
+                }
+
+            case let .fluid(runTag, parameters):
+                if let loaded = try ChallengerSource.loadFluidTranscript(
+                    workspace: workspace,
+                    meetingID: mid,
+                    runTag: runTag,
+                    parameters: parameters
+                ) {
+                    inputs.challenger = loaded.transcript
+                    inputs.fluidOutput = loaded.output
                 }
             }
 
@@ -275,5 +307,9 @@ extension WhisperOutput: EngineResult {
 }
 
 extension ReferenceStatus: EngineResult {
+    public var engineStatus: RunStatus { status }
+}
+
+extension FluidRunOutput: EngineResult {
     public var engineStatus: RunStatus { status }
 }

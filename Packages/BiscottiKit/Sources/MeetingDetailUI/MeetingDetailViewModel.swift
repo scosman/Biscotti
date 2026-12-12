@@ -254,8 +254,11 @@ public final class MeetingDetailViewModel {
     /// Whether the "AI Analysis & Summary" toggle is on (loaded from settings).
     public private(set) var aiAnalysisEnabled: Bool = true
 
-    /// Whether auto-jump to Summary has fired for the current pipeline
-    /// activation. Reset on `load()` so it fires once per lifecycle.
+    /// Whether auto-jump has fired for the current pipeline run. Set
+    /// true on the first activation; reset when the pipeline deactivates
+    /// (and on `load()`). This gives "once per run" semantics: each
+    /// re-transcribe / retry / recording pipeline picks a tab once,
+    /// then leaves the user's manual tab choice alone.
     private var hasAutoJumpedForPipeline: Bool = false
 
     /// The last non-nil streaming summary seen for this meeting.
@@ -1021,16 +1024,21 @@ public extension MeetingDetailViewModel {
     /// Returns nil when no versions exist.
     var currentTranscriptEngine: SpeechEngine? {
         guard let newest = versions.first else { return nil }
-        // Mirrors TranscriptionMethod.engine: apple-prefixed IDs are Apple
-        return newest.methodId.hasPrefix("apple") ? .apple : .whisper
+        return TranscriptionMethod(id: newest.methodId).engine
     }
 
     /// Menu items for the Re-transcribe engine submenu.
     var reTranscribeMenuItems: [ReTranscribeMenuItem] {
-        ReTranscribeMenuBuilder.items(
-            appleAvailability: core.speechEngines.appleAvailability,
-            apple: core.speechEngines.apple,
-            whisper: core.speechEngines.whisper,
+        let engines = core.speechEngines
+        let states: [SpeechEngine: EngineDownloadState] = [
+            .cohere: engines.cohere,
+            .parakeet: engines.parakeet,
+            .apple: engines.apple,
+            .whisper: engines.whisper
+        ]
+        return ReTranscribeMenuBuilder.items(
+            engineStates: states,
+            appleAvailability: engines.appleAvailability,
             currentEngine: currentTranscriptEngine
         )
     }
@@ -1038,13 +1046,18 @@ public extension MeetingDetailViewModel {
     /// Enqueues a re-transcription of this meeting with a specific engine
     /// (one-off override) + AI auto-enhancements. Goes through the
     /// post-processing queue like ``reTranscribe()``. Does not change the
-    /// user's engine selection.
+    /// user's engine selection. Tab selection is handled by the per-run
+    /// auto-jump in ``onPipelineActiveChange(_:)``.
     func reTranscribe(with engine: SpeechEngine) {
         let config: TranscriptionConfig = switch engine {
         case .apple:
             .apple(locale: core.speechEngines.appleLocale)
         case .whisper:
             .whisper()
+        case .cohere:
+            .cohere()
+        case .parakeet:
+            .parakeet()
         }
         core.enqueueReTranscription(meetingID: meetingID, config: config)
     }
@@ -1186,8 +1199,8 @@ extension MeetingDetailViewModel {
     func shouldOfferReTranscribe() async -> Bool {
         guard let newest = versions.first else { return false }
         guard detail?.hasAudio == true else { return false }
-        // Re-transcribe with keywords only applies to Whisper (Apple has no custom vocab)
-        guard core.speechEngines.target == .whisper else { return false }
+        // Re-transcribe with keywords only applies to vocabulary-capable engines
+        guard core.speechEngines.isVocabularyCapable(core.speechEngines.target) else { return false }
         guard let settings = try? await core.store.settings(),
               settings.customVocabularyResolved,
               settings.calendarVocabularyEnabled
@@ -1493,14 +1506,57 @@ public extension MeetingDetailViewModel {
         pipelineStages != nil
     }
 
-    /// Called when the pipeline activates or deactivates. Switches to
-    /// the Summary tab once per pipeline activation so the user sees
-    /// the stage progress and then the streaming summary.
+    /// Called when the pipeline activates or deactivates. Picks a tab
+    /// **once per pipeline run** (not once per view load):
+    ///
+    /// - **Summary-only run** (Generate / Regenerate, indicated by
+    ///   `summaryRegenRequested`): always `.summary` — the user
+    ///   triggered it from the Summary tab and expects to stay there.
+    /// - **Transcription-driven run** with blank summary → `.summary`
+    ///   (the pipeline-status control is visible there).
+    /// - **Transcription-driven run** with existing summary →
+    ///   `.transcript` (shows the in-progress spinner).
+    ///
+    /// **Reset / re-arm.** When the run ends (`active == false`) the
+    /// flag resets — but only if the meeting is not still running in the
+    /// post-processing queue. Queue-based runs have a gap between the
+    /// logical pipeline end (enhancement completes → `isPipelineActive`
+    /// false) and the queue clearing `running` (one main-actor turn
+    /// later). During that gap the flag must stay set; the view's
+    /// `.onChange(of: isRunningInQueue)` → ``onQueueEntryFinished()``
+    /// handles the deferred reset. For summary-only runs (not via
+    /// queue), `isActive` is already false and the reset fires here.
+    ///
+    /// This also guards against the queue's waiting→running promotion
+    /// gap: `startIfNeeded` removes the entry from `waiting` and sets
+    /// `running` synchronously, but the runner's Task body hasn't set
+    /// `jobStatus` yet, so `isPipelineActive` can flicker false. The
+    /// `isActive` guard keeps the flag set across that flicker.
     func onPipelineActiveChange(_ active: Bool) {
         if active, !hasAutoJumpedForPipeline {
             hasAutoJumpedForPipeline = true
-            selectedTab = .summary
+            if summaryRegenRequested {
+                // Generate / Regenerate: stay on Summary (§13.1 compat).
+                selectedTab = .summary
+            } else {
+                selectedTab = summaryText.isEmpty ? .summary : .transcript
+            }
+        } else if !active, !core.postProcessing.isActive(meetingID) {
+            hasAutoJumpedForPipeline = false
         }
+    }
+
+    /// Whether this meeting is in the queue's running slot. Observed in
+    /// the view to detect when the queue runner finishes.
+    var isRunningInQueue: Bool {
+        core.postProcessing.running?.meetingID == meetingID
+    }
+
+    /// Called when the queue finishes running this meeting (the
+    /// `running` slot clears). Resets the auto-jump flag so the next
+    /// pipeline run can choose a tab again.
+    func onQueueEntryFinished() {
+        hasAutoJumpedForPipeline = false
     }
 
     /// Navigates to Settings so the user can download the model or

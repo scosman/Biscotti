@@ -9,9 +9,14 @@ import Transcription
 public protocol Transcribing: Sendable {
     /// Download models if not already cached. The `status` callback receives
     /// human-readable messages (e.g. "Downloading speech-to-text model").
+    /// The `progress` callback receives a mapped download fraction
+    /// in [0, 1] (phase-weighted across FluidAudio's multi-call
+    /// download/compile sequence, not a raw byte count) during Fluid
+    /// model downloads (Cohere, Parakeet).
     func ensureModelsDownloaded(
         _ components: Set<ModelComponent>,
-        status: (@Sendable (String) -> Void)?
+        status: (@Sendable (String) -> Void)?,
+        progress: (@Sendable (Double) -> Void)?
     ) async throws
 
     /// Run STT + diarization on audio files. At least one of mic/system
@@ -38,10 +43,21 @@ public protocol Transcribing: Sendable {
     func shutdown() async
 }
 
+public extension Transcribing {
+    /// Convenience overload that omits the progress callback.
+    func ensureModelsDownloaded(
+        _ components: Set<ModelComponent>,
+        status: (@Sendable (String) -> Void)?
+    ) async throws {
+        try await ensureModelsDownloaded(components, status: status, progress: nil)
+    }
+}
+
 @_exported import enum Transcription.AppleSpeechAvailability
 @_exported import enum Transcription.ModelComponent
 @_exported import enum Transcription.SpeechEngine
 @_exported import struct Transcription.TranscriptionConfig
+@_exported import struct Transcription.TranscriptionMethod
 
 // Re-export Transcription types so downstream modules (AppCore, UI) can use
 // them without importing Transcription directly.

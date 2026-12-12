@@ -329,7 +329,7 @@
   "tx_ai_test_passed" : {
     "status" : "pass",
     "stepID" : "tx_ai_test_passed",
-    "timestamp" : "2026-12-10T00:59:05Z"
+    "timestamp" : "2026-12-12T05:18:02Z"
   },
   "tx_apple_install" : {
     "status" : "pass",
@@ -359,16 +359,76 @@
   "tx_clear_cache" : {
     "status" : "pass",
     "stepID" : "tx_clear_cache",
-    "timestamp" : "2026-12-10T01:27:19Z"
+    "timestamp" : "2026-12-12T04:48:40Z"
+  },
+  "tx_fluid_cohere_delete" : {
+    "status" : "pass",
+    "stepID" : "tx_fluid_cohere_delete",
+    "timestamp" : "2026-12-12T04:56:39Z"
+  },
+  "tx_fluid_cohere_download" : {
+    "status" : "pass",
+    "stepID" : "tx_fluid_cohere_download",
+    "timestamp" : "2026-12-12T04:50:48Z"
+  },
+  "tx_fluid_cohere_first_load" : {
+    "status" : "pass",
+    "stepID" : "tx_fluid_cohere_first_load",
+    "timestamp" : "2026-12-12T04:50:50Z"
+  },
+  "tx_fluid_cohere_output_ok" : {
+    "status" : "pass",
+    "stepID" : "tx_fluid_cohere_output_ok",
+    "timestamp" : "2026-12-12T04:51:32Z"
+  },
+  "tx_fluid_cohere_transcribe" : {
+    "status" : "pass",
+    "stepID" : "tx_fluid_cohere_transcribe",
+    "timestamp" : "2026-12-12T04:50:57Z"
+  },
+  "tx_fluid_parakeet_delete" : {
+    "status" : "pass",
+    "stepID" : "tx_fluid_parakeet_delete",
+    "timestamp" : "2026-12-12T04:56:40Z"
+  },
+  "tx_fluid_parakeet_download" : {
+    "status" : "pass",
+    "stepID" : "tx_fluid_parakeet_download",
+    "timestamp" : "2026-12-12T05:18:14Z"
+  },
+  "tx_fluid_parakeet_first_load" : {
+    "status" : "pass",
+    "stepID" : "tx_fluid_parakeet_first_load",
+    "timestamp" : "2026-12-12T05:18:12Z"
+  },
+  "tx_fluid_parakeet_output_ok" : {
+    "status" : "pass",
+    "stepID" : "tx_fluid_parakeet_output_ok",
+    "timestamp" : "2026-12-12T04:52:45Z"
+  },
+  "tx_fluid_parakeet_transcribe" : {
+    "status" : "pass",
+    "stepID" : "tx_fluid_parakeet_transcribe",
+    "timestamp" : "2026-12-12T04:52:39Z"
+  },
+  "tx_fluid_parakeet_vocab" : {
+    "status" : "pass",
+    "stepID" : "tx_fluid_parakeet_vocab",
+    "timestamp" : "2026-12-12T05:21:24Z"
+  },
+  "tx_fluid_parakeet_vocab_ok" : {
+    "status" : "pass",
+    "stepID" : "tx_fluid_parakeet_vocab_ok",
+    "timestamp" : "2026-12-12T05:21:52Z"
   },
   "tx_model_disk" : {
     "status" : "pass",
     "stepID" : "tx_model_disk",
-    "timestamp" : "2026-12-10T01:27:47Z"
+    "timestamp" : "2026-12-12T04:49:13Z"
   },
   "tx_model_download" : {
     "status" : "pass",
     "stepID" : "tx_model_download",
-    "timestamp" : "2026-12-10T01:27:50Z"
+    "timestamp" : "2026-12-12T04:49:13Z"
   }
 }

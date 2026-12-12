@@ -79,4 +79,37 @@ struct MethodResolutionTests {
         #expect(settings.sttModel == MethodResolver.sttModel)
         #expect(settings.diarizationStrategy == .subsegment)
     }
+
+    // MARK: - Fluid (Parakeet + Cohere)
+
+    @Test("parakeet-ultra-v2 resolves with parakeet engine")
+    func parakeetUltraResolvesCorrectly() {
+        let sixteenGB: UInt64 = 16 * 1024 * 1024 * 1024
+        let settings = MethodResolver.resolve(.parakeetUltraV2, physicalMemory: sixteenGB)
+
+        #expect(settings.engine == .parakeet)
+        #expect(settings.diarizationStrategy == .subsegment)
+        #expect(settings.enableWordTimestamps == true)
+        #expect(settings.sequentialLoading == false)
+    }
+
+    @Test("cohere-nano-v1 resolves with cohere engine")
+    func cohereNanoResolvesCorrectly() {
+        let sixteenGB: UInt64 = 16 * 1024 * 1024 * 1024
+        let settings = MethodResolver.resolve(.cohereNanoV1, physicalMemory: sixteenGB)
+
+        #expect(settings.engine == .cohere)
+        #expect(settings.diarizationStrategy == .subsegment)
+        #expect(settings.enableWordTimestamps == true)
+        #expect(settings.sequentialLoading == false)
+    }
+
+    @Test("fluid methods enable sequential loading on low RAM")
+    func fluidLowRAM() {
+        let eightGB: UInt64 = 8 * 1024 * 1024 * 1024
+        let settings = MethodResolver.resolve(.parakeetUltraV2, physicalMemory: eightGB)
+
+        #expect(settings.engine == .parakeet)
+        #expect(settings.sequentialLoading == true)
+    }
 }

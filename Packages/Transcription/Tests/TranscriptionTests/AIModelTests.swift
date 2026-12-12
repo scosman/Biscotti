@@ -1,4 +1,4 @@
-import AVFoundation
+import Foundation
 import Testing
 import Transcription
 
@@ -14,27 +14,6 @@ extension Tag {
 enum AITestGate {
     static var isEnabled: Bool {
         ProcessInfo.processInfo.environment["BISCOTTI_RUN_AI_TESTS"] == "1"
-    }
-}
-
-// MARK: - Audio duration helper
-
-/// Returns the duration of an audio file in seconds, for the no-hallucination check.
-private func audioDuration(_ url: URL) throws -> TimeInterval {
-    let file = try AVAudioFile(forReading: url)
-    let frames = AVAudioFrameCount(file.length)
-    let sampleRate = file.processingFormat.sampleRate
-    guard sampleRate > 0 else {
-        throw AudioDurationError.invalidSampleRate
-    }
-    return Double(frames) / sampleRate
-}
-
-private enum AudioDurationError: Error, CustomStringConvertible {
-    case invalidSampleRate
-
-    var description: String {
-        "Audio file has invalid sample rate (0)"
     }
 }
 
@@ -63,7 +42,7 @@ struct AIModelTestSuite {
         ))
 
         let transcriber = Transcriber(backend: .inProcess)
-        try await transcriber.ensureModelsDownloaded()
+        try await transcriber.ensureModelsDownloaded(.required(for: .whisper))
         let result = try await transcriber.processAudio(
             mic: mic, system: sys
         )
@@ -77,7 +56,7 @@ struct AIModelTestSuite {
         #expect(accEval.passed, "\(accEval.detail)")
 
         // No hallucination: no segment endTime exceeds the actual audio duration
-        let duration = try audioDuration(mic)
+        let duration = try TestAudioHelpers.audioDuration(mic)
         let maxEnd = result.segments.map(\.endTime).max() ?? 0
         #expect(
             maxEnd <= duration + 0.001,
@@ -135,7 +114,7 @@ struct AIModelTestSuite {
         #expect(speakerIDs.count >= 2, "Expected at least 2 speakers, got \(speakerIDs.count)")
 
         // No hallucination: no segment endTime exceeds audio duration
-        let duration = try audioDuration(mic)
+        let duration = try TestAudioHelpers.audioDuration(mic)
         let maxEnd = result.segments.map(\.endTime).max() ?? 0
         #expect(
             maxEnd <= duration + 0.001,
@@ -158,7 +137,7 @@ struct AIModelTestSuite {
         ))
 
         let transcriber = Transcriber(backend: .inProcess)
-        try await transcriber.ensureModelsDownloaded()
+        try await transcriber.ensureModelsDownloaded(.required(for: .whisper))
         let result = try await transcriber.processAudio(
             mic: clip, system: clip, customVocabulary: GroundTruth.vocabTerms
         )

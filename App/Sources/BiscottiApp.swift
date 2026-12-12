@@ -37,8 +37,6 @@ import UserNotifications
 /// reliable. This ensures the nil-to-set transition of
 /// `shellViewModel`/`menuBarViewModel` always invalidates the UI.
 ///
-/// - TODO: License/attribution screen for argmax-oss-swift and model
-///   licenses must be added before ship (Project 9).
 @main
 struct BiscottiApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self)
@@ -51,23 +49,15 @@ struct BiscottiApp: App {
         Window("", id: "main") {
             WindowRootView(launchState: appDelegate.launchState)
                 .frame(minWidth: 1045, minHeight: 645)
-                .onReceive(NotificationCenter.default.publisher(
-                    for: NSWindow.willCloseNotification
-                )) { notification in
-                    // Filter to real content windows; ignore sheets, panels,
-                    // alerts, and file dialogs that also post this notification.
-                    guard let window = notification.object as? NSWindow,
-                          window.level == .normal
-                    else { return }
-                    // Schedule the policy switch for the next run loop so
-                    // SwiftUI has finished tearing down the window.
-                    Task { @MainActor in
-                        appDelegate.handleWindowClosed()
-                    }
-                }
         }
         .defaultSize(width: 1045, height: 645)
         .commands {
+            // Replace the standard About menu item with one that
+            // opens the custom About window (icon, version, licences).
+            CommandGroup(replacing: .appInfo) {
+                AboutMenuItem()
+            }
+
             // Replace the standard Settings menu item with one that
             // navigates the main window to the in-window settings tab
             // instead of opening a separate Settings window.
@@ -131,6 +121,18 @@ struct BiscottiApp: App {
             MenuBarRootLabel(launchState: appDelegate.launchState)
         }
         .menuBarExtraStyle(.menu)
+
+        // About window (opened from the app menu "About Biscotti")
+        Window("About Biscotti", id: "about") {
+            AboutView()
+        }
+        .windowResizability(.contentSize)
+
+        // Licence window (opened from the About window "See Licenses")
+        Window("Third-Party Licenses", id: "licences") {
+            LicenceNoticesView()
+        }
+        .defaultSize(width: 600, height: 480)
     }
 }
 
@@ -314,6 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             self.buildCore()
             self.observeExitOnWindowCloseSetting()
             self.observeGlobalRecordShortcutSetting()
+            self.observeWindowClose()
         }
     }
 
@@ -356,6 +359,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
         // (transient) footprint back to the OS shortly after, once
         // SwiftUI has finished deallocating the views.
         MemoryPressure.relieve(after: 1, reason: "window-close")
+    }
+
+    /// Observes `NSWindow.willCloseNotification` for all windows (main,
+    /// About, Licences) and calls `handleWindowClosed()` when a normal-
+    /// level window closes. This is app-level, not per-view, so it
+    /// survives the main window's view tree being torn down.
+    @MainActor
+    private func observeWindowClose() {
+        Task { @MainActor [weak self] in
+            for await notification in NotificationCenter.default.notifications(
+                named: NSWindow.willCloseNotification
+            ) {
+                guard let self else { return }
+                // Filter to real content windows; ignore sheets, panels,
+                // alerts, and file dialogs that also post this notification.
+                guard let window = notification.object as? NSWindow,
+                      window.level == .normal
+                else { continue }
+                // Schedule the policy switch for the next run loop so
+                // SwiftUI has finished tearing down the window.
+                handleWindowClosed()
+            }
+        }
     }
 
     /// Shows the main window and switches to regular app mode
@@ -496,66 +522,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
         }
     }
 
-    // MARK: - Global record shortcut
-
-    /// Reads the "global record shortcut" setting and registers/unregisters
-    /// the Carbon hotkey accordingly.
-    @MainActor
-    private func loadGlobalRecordShortcutSetting(from appCore: AppCore) {
-        Task { @MainActor in
-            let settings = try? await appCore.store.settings()
-            let enabled = settings?.globalRecordShortcutEnabled ?? true
-            if enabled {
-                registerGlobalRecordHotKey()
-            }
-        }
-    }
-
-    /// Observes `.globalRecordShortcutDidChange` notifications and
-    /// registers/unregisters the hotkey to reflect the new setting.
-    @MainActor
-    private func observeGlobalRecordShortcutSetting() {
-        Task { @MainActor [weak self] in
-            for await _ in NotificationCenter.default.notifications(
-                named: .globalRecordShortcutDidChange
-            ) {
-                guard let self else { return }
-                let settings = try? await core?.store.settings()
-                let enabled = settings?.globalRecordShortcutEnabled ?? true
-                if enabled {
-                    registerGlobalRecordHotKey()
-                } else {
-                    unregisterGlobalRecordHotKey()
-                }
-            }
-        }
-    }
-
-    /// Creates and registers the ⌘⇧R hotkey. Idempotent — if already
-    /// registered, this is a no-op.
-    @MainActor
-    private func registerGlobalRecordHotKey() {
-        guard globalRecordHotKey == nil else { return }
-        let hotKey = GlobalHotKey(
-            keyCode: UInt32(kVK_ANSI_R),
-            modifiers: UInt32(cmdKey | shiftKey)
-        ) { [weak self] in
-            guard let self, let core else { return }
-            Task { @MainActor in
-                await core.toggleRecording()
-            }
-        }
-        hotKey.register()
-        globalRecordHotKey = hotKey
-    }
-
-    /// Unregisters and releases the global record hotkey.
-    @MainActor
-    private func unregisterGlobalRecordHotKey() {
-        globalRecordHotKey?.unregister()
-        globalRecordHotKey = nil
-    }
-
     /// Closes the main window (if one exists). Used by the custom Cmd+Q
     /// handler when the "exit on window close" setting is off.
     @MainActor
@@ -576,34 +542,91 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             }
         }
     }
+}
 
-    // MARK: - UNUserNotificationCenterDelegate
+// MARK: - Global record shortcut
 
+extension AppDelegate {
+    /// Reads the "global record shortcut" setting and registers/unregisters
+    /// the Carbon hotkey accordingly.
+    @MainActor
+    func loadGlobalRecordShortcutSetting(from appCore: AppCore) {
+        Task { @MainActor in
+            let settings = try? await appCore.store.settings()
+            let enabled = settings?.globalRecordShortcutEnabled ?? true
+            if enabled {
+                registerGlobalRecordHotKey()
+            }
+        }
+    }
+
+    /// Observes `.globalRecordShortcutDidChange` notifications and
+    /// registers/unregisters the hotkey to reflect the new setting.
+    @MainActor
+    func observeGlobalRecordShortcutSetting() {
+        Task { @MainActor [weak self] in
+            for await _ in NotificationCenter.default.notifications(
+                named: .globalRecordShortcutDidChange
+            ) {
+                guard let self else { return }
+                let settings = try? await core?.store.settings()
+                let enabled = settings?.globalRecordShortcutEnabled ?? true
+                if enabled {
+                    registerGlobalRecordHotKey()
+                } else {
+                    unregisterGlobalRecordHotKey()
+                }
+            }
+        }
+    }
+
+    /// Creates and registers the command-shift-R hotkey. Idempotent — if
+    /// already registered, this is a no-op.
+    @MainActor
+    func registerGlobalRecordHotKey() {
+        guard globalRecordHotKey == nil else { return }
+        let hotKey = GlobalHotKey(
+            keyCode: UInt32(kVK_ANSI_R),
+            modifiers: UInt32(cmdKey | shiftKey)
+        ) { [weak self] in
+            guard let self, let core else { return }
+            Task { @MainActor in
+                await core.toggleRecording()
+            }
+        }
+        hotKey.register()
+        globalRecordHotKey = hotKey
+    }
+
+    /// Unregisters and releases the global record hotkey.
+    @MainActor
+    func unregisterGlobalRecordHotKey() {
+        globalRecordHotKey?.unregister()
+        globalRecordHotKey = nil
+    }
+}
+
+// MARK: - UNUserNotificationCenterDelegate
+
+extension AppDelegate {
     @MainActor
     func userNotificationCenter(
         _: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        // Extract Sendable data from the non-Sendable response before
-        // any isolation boundary. All reads happen here, on the caller's
-        // context, then we work with plain strings/dictionaries.
         let categoryID = response.notification.request.content
             .categoryIdentifier
         let actionID = response.actionIdentifier
         let userInfo = response.notification.request.content.userInfo
 
-        // Forward the typed action to NotificationService's actions() stream.
         let recognized = notificationService?.handleResponseValues(
             categoryID: categoryID,
             actionID: actionID,
             userInfo: userInfo
         ) ?? false
 
-        // If the action was not a recognized notification category, bail.
         if !recognized { return }
 
-        // Open the call link for Record & Join (button or body-tap on a
-        // link-bearing calendar notification).
         if categoryID == "biscotti.meeting-starting-with-join",
            actionID == "biscotti.action.record-and-join"
            || actionID == UNNotificationDefaultActionIdentifier,
@@ -613,9 +636,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             NSWorkspace.shared.open(url)
         }
 
-        // Foreground Biscotti only for ad-hoc Record and Keep-Recording --
-        // never for calendar notifications (the browser/meeting app is
-        // foregrounded by the link-open instead).
         let isAdHocRecord = categoryID == "biscotti.ad-hoc-detected"
             && (actionID == "biscotti.action.record"
                 || actionID == UNNotificationDefaultActionIdentifier)
@@ -693,6 +713,21 @@ extension AppDelegate {
         showMainWindow()
         Task { @MainActor [weak self] in
             await self?.core?.apply(link)
+        }
+    }
+}
+
+// MARK: - About menu item
+
+/// Wrapper view for the "About Biscotti" command that captures `openWindow`.
+/// Used inside `CommandGroup(replacing: .appInfo)` where `@Environment`
+/// is available via SwiftUI's view resolution.
+private struct AboutMenuItem: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("About Biscotti") {
+            openWindow(id: "about")
         }
     }
 }

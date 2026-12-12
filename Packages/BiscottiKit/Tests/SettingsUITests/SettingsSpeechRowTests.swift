@@ -11,7 +11,6 @@ struct SettingsSpeechRowTests {
 
     @Test("speechTargetReady is false when target is not downloaded")
     func targetNotReady() async throws {
-        // Default fixture: Apple requires OS update, Whisper not present
         let fix = try makeCoreFixture(
             appleAvailability: .requiresOSUpdate(currentMajor: 15),
             whisperPresent: false
@@ -23,9 +22,9 @@ struct SettingsSpeechRowTests {
         #expect(viewModel.speechTargetReady == false)
     }
 
-    @Test("speechTargetReady is true when Whisper is downloaded")
-    func targetReadyWhisper() async throws {
-        let fix = try makeCoreFixture(whisperPresent: true)
+    @Test("speechTargetReady is true when target engine is downloaded")
+    func targetReadyCohere() async throws {
+        let fix = try makeCoreFixture(coherePresent: true)
         defer { fix.cleanup() }
 
         let viewModel = SettingsViewModel(core: fix.core)
@@ -37,14 +36,13 @@ struct SettingsSpeechRowTests {
 
     @Test("speechSummaryLabel forwards engine manager label")
     func summaryLabelForwards() async throws {
-        let fix = try makeCoreFixture(whisperPresent: true)
+        let fix = try makeCoreFixture(coherePresent: true)
         defer { fix.cleanup() }
 
         let viewModel = SettingsViewModel(core: fix.core)
         await fix.speechEngines.refresh()
         let label = viewModel.speechSummaryLabel
-        // Whisper summary label should contain "Whisper"
-        #expect(label.contains("Whisper"))
+        #expect(label.contains("Cohere"))
     }
 
     // MARK: - load refreshes speech engines
@@ -56,14 +54,13 @@ struct SettingsSpeechRowTests {
             appleLocales: ["en_US"],
             appleEquivalent: "en_US",
             appleInstalled: ["en_US"],
-            whisperPresent: true
+            coherePresent: true
         )
         defer { fix.cleanup() }
 
         let viewModel = SettingsViewModel(core: fix.core)
         await viewModel.load()
 
-        // After load, speechTargetReady should reflect the refreshed state
         #expect(viewModel.speechTargetReady == true)
     }
 }

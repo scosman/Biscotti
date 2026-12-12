@@ -108,7 +108,8 @@ public final class TranscriptionService {
     public func ensureModelsReady(
         status: @escaping @Sendable (String) -> Void
     ) async throws {
-        try await engine.ensureModelsDownloaded(.all, status: status)
+        let components: Set<ModelComponent> = engines?.jobComponents() ?? .required(for: .whisper)
+        try await engine.ensureModelsDownloaded(components, status: status)
     }
 
     /// Returns `true` when models are already present on disk and do NOT
@@ -118,7 +119,8 @@ public final class TranscriptionService {
     /// Unlike the removed `modelsReady()` (which called the download path),
     /// this method never triggers a download or mutates engine state.
     public func modelsArePresent() async -> Bool {
-        await engine.modelsPresent(.all)
+        let components: Set<ModelComponent> = engines?.jobComponents() ?? .required(for: .whisper)
+        return await engine.modelsPresent(components)
     }
 
     // MARK: - Private
@@ -184,9 +186,9 @@ public final class TranscriptionService {
         // Capture config at job start (user changes during the job do not apply)
         let config = configOverride ?? engines?.jobConfig() ?? .whisper()
         let components: Set<ModelComponent> = if configOverride != nil {
-            config.engine == .apple ? [.speakerID] : .all
+            .required(for: config.engine)
         } else {
-            engines?.jobComponents() ?? .all
+            engines?.jobComponents() ?? .required(for: .whisper)
         }
 
         // Start with a generic "Transcribing..." status. Download-phase
@@ -197,11 +199,12 @@ public final class TranscriptionService {
 
         guard await downloadModels(meetingID: meetingID, components: components) else { return }
 
-        // Compute vocabulary: empty for Apple (no custom vocab support), normal for Whisper
-        let vocab: [String] = if config.engine == .apple {
-            []
-        } else {
+        // Vocabulary: only sent when the engine supports it (Whisper today).
+        let vocabCapable = engines?.isVocabularyCapable(config.engine) ?? (config.engine == .whisper)
+        let vocab: [String] = if vocabCapable {
             await vocabulary.effectiveVocabulary(meetingID: meetingID)
+        } else {
+            []
         }
 
         #if DEBUG

@@ -10,10 +10,13 @@ public struct SpeechEngineSnapshot: Equatable, Sendable {
     public var target: SpeechEngine
     public var apple: EngineDownloadState
     public var whisper: EngineDownloadState
-    public var hasEnoughDiskForWhisper: Bool
+    public var cohere: EngineDownloadState
+    public var parakeet: EngineDownloadState
+    public var hasEnoughDisk: [SpeechEngine: Bool]
     public var isAnyDownloadInFlight: Bool
     public var isJobInFlight: Bool
     public var osMajor: Int
+    public var languages: [SpeechEngine: LanguageTraitInput]
 
     public init(
         availability: AppleSpeechAvailability,
@@ -21,20 +24,26 @@ public struct SpeechEngineSnapshot: Equatable, Sendable {
         target: SpeechEngine,
         apple: EngineDownloadState,
         whisper: EngineDownloadState,
-        hasEnoughDiskForWhisper: Bool,
+        cohere: EngineDownloadState,
+        parakeet: EngineDownloadState,
+        hasEnoughDisk: [SpeechEngine: Bool],
         isAnyDownloadInFlight: Bool,
         isJobInFlight: Bool,
-        osMajor: Int
+        osMajor: Int,
+        languages: [SpeechEngine: LanguageTraitInput] = [:]
     ) {
         self.availability = availability
         self.recommended = recommended
         self.target = target
         self.apple = apple
         self.whisper = whisper
-        self.hasEnoughDiskForWhisper = hasEnoughDiskForWhisper
+        self.cohere = cohere
+        self.parakeet = parakeet
+        self.hasEnoughDisk = hasEnoughDisk
         self.isAnyDownloadInFlight = isAnyDownloadInFlight
         self.isJobInFlight = isJobInFlight
         self.osMajor = osMajor
+        self.languages = languages
     }
 }
 
@@ -47,7 +56,7 @@ public struct SpeechEngineRow: Equatable, Identifiable, Sendable {
     }
 
     public enum Progress: Equatable, Sendable {
-        case none, determinate(Double), indeterminate, failed(String), insufficientDisk
+        case none, determinate(Double), indeterminate, preparing, failed(String), insufficientDisk
     }
 
     public enum Action: Equatable, Sendable {
@@ -61,12 +70,12 @@ public struct SpeechEngineRow: Equatable, Identifiable, Sendable {
     public struct Trait: Equatable, Sendable {
         public let text: String
         public let isPro: Bool
-        public let hasLocalePicker: Bool
+        public let help: String?
 
-        public init(text: String, isPro: Bool, hasLocalePicker: Bool = false) {
+        public init(text: String, isPro: Bool, help: String? = nil) {
             self.text = text
             self.isPro = isPro
-            self.hasLocalePicker = hasLocalePicker
+            self.help = help
         }
     }
 
@@ -77,6 +86,9 @@ public struct SpeechEngineRow: Equatable, Identifiable, Sendable {
     public let unavailable: Unavailable?
     public let selection: Selection
     public let traits: [Trait]
+    /// Whether to show the "Language:" locale picker below the trait grid.
+    /// True only for Apple Speech when available.
+    public let showLocaleLine: Bool
     public let technicalLine: String
     public let progress: Progress
     public let action: Action
@@ -88,6 +100,7 @@ public struct SpeechEngineRow: Equatable, Identifiable, Sendable {
         unavailable: Unavailable?,
         selection: Selection,
         traits: [Trait],
+        showLocaleLine: Bool = false,
         technicalLine: String,
         progress: Progress,
         action: Action
@@ -99,6 +112,7 @@ public struct SpeechEngineRow: Equatable, Identifiable, Sendable {
         self.unavailable = unavailable
         self.selection = selection
         self.traits = traits
+        self.showLocaleLine = showLocaleLine
         self.technicalLine = technicalLine
         self.progress = progress
         self.action = action
@@ -107,11 +121,18 @@ public struct SpeechEngineRow: Equatable, Identifiable, Sendable {
 
 // MARK: - Builder
 
-/// Pure function that builds the two sheet rows from a snapshot.
+/// Pure function that builds sheet rows from a snapshot.
 public enum SpeechEngineRowBuilder {
-    /// Returns `[apple, whisper]` rows for the sheet.
+    /// Returns rows in sheet order (cohere, parakeet, apple, whisper).
     public static func rows(_ snap: SpeechEngineSnapshot) -> [SpeechEngineRow] {
-        [appleRow(snap), whisperRow(snap)]
+        SpeechEnginePolicy.sheetOrder.map { engine in
+            switch engine {
+            case .cohere: fluidRow(.cohere, snap)
+            case .parakeet: fluidRow(.parakeet, snap)
+            case .apple: appleRow(snap)
+            case .whisper: whisperRow(snap)
+            }
+        }
     }
 
     // MARK: - Apple
@@ -120,10 +141,17 @@ public enum SpeechEngineRowBuilder {
         let unavailable = appleUnavailable(snap)
         let isReady = unavailable == nil && snap.apple == .downloaded
         let selection = appleSelection(unavailable: unavailable, isReady: isReady, snap: snap)
-        let traits = appleTraits(unavailable: unavailable, isReady: isReady, snap: snap)
+        let langInput = snap.languages[.apple]
+        // When Apple is unavailable, hide the trait grid entirely —
+        // the footer shows the unavailable message instead (user feedback).
+        let traits: [SpeechEngineRow.Trait] = unavailable == nil
+            ? appleTraits(unavailable: unavailable, isReady: isReady, langInput: langInput, snap: snap)
+            : []
         let progress = appleProgress(unavailable: unavailable, snap: snap)
         let action = appleAction(unavailable: unavailable, isReady: isReady, snap: snap)
         let techLine = appleTechnicalLine(isReady: isReady, snap: snap)
+        // Locale picker line shows only when Apple is available
+        let showLocale = unavailable == nil && snap.availability == .available
 
         return SpeechEngineRow(
             engine: .apple,
@@ -132,6 +160,7 @@ public enum SpeechEngineRowBuilder {
             unavailable: unavailable,
             selection: selection,
             traits: traits,
+            showLocaleLine: showLocale,
             technicalLine: techLine,
             progress: progress,
             action: action
@@ -161,17 +190,18 @@ public enum SpeechEngineRowBuilder {
     }
 
     private static func appleTraits(
-        unavailable: SpeechEngineRow.Unavailable?,
+        unavailable _: SpeechEngineRow.Unavailable?,
         isReady: Bool,
-        snap: SpeechEngineSnapshot
+        langInput: LanguageTraitInput?,
+        snap _: SpeechEngineSnapshot
     ) -> [SpeechEngineRow.Trait] {
         let builtInText = isReady ? "Built in, no download" : "Built into macOS"
-        let hasLocalePicker = unavailable == nil && (snap.availability == .available)
+        let langTrait = langTraitForEngine(langInput, engine: .apple)
         return [
-            .init(text: "5\u{00D7} faster", isPro: true),
-            .init(text: builtInText, isPro: true),
-            .init(text: "1 language", isPro: false, hasLocalePicker: hasLocalePicker),
-            .init(text: "No custom vocabulary", isPro: false)
+            .init(text: "Good accuracy", isPro: true),
+            .init(text: "Fast \u{2013} 65\u{00D7}", isPro: true),
+            langTrait,
+            .init(text: builtInText, isPro: true)
         ]
     }
 
@@ -216,18 +246,19 @@ public enum SpeechEngineRowBuilder {
     private static func whisperRow(_ snap: SpeechEngineSnapshot) -> SpeechEngineRow {
         let isReady = snap.whisper == .downloaded
         let selection = whisperSelection(isReady: isReady, snap: snap)
-        let traits = whisperTraits()
+        let langInput = snap.languages[.whisper]
+        let traits = whisperTraits(langInput: langInput)
         let progress = whisperProgress(isReady: isReady, snap: snap)
         let action = whisperAction(isReady: isReady, snap: snap)
 
         return SpeechEngineRow(
             engine: .whisper,
-            name: "Whisper",
+            name: SpeechEngineDisplay.name(.whisper),
             isRecommended: snap.recommended == .whisper,
             unavailable: nil,
             selection: selection,
             traits: traits,
-            technicalLine: "Whisper V3 Turbo \u{00B7} 626 MB",
+            technicalLine: SpeechEngineDisplay.technicalLine(.whisper),
             progress: progress,
             action: action
         )
@@ -242,12 +273,13 @@ public enum SpeechEngineRowBuilder {
         return .none
     }
 
-    private static func whisperTraits() -> [SpeechEngineRow.Trait] {
-        [
-            .init(text: "Better with jargon & rare words", isPro: true),
-            .init(text: "Any of 99 languages", isPro: true),
-            .init(text: "Custom vocabulary", isPro: true),
-            .init(text: "5\u{00D7} slower", isPro: false)
+    private static func whisperTraits(langInput: LanguageTraitInput?) -> [SpeechEngineRow.Trait] {
+        let langTrait = langTraitForEngine(langInput, engine: .whisper)
+        return [
+            .init(text: "High accuracy", isPro: true),
+            .init(text: "Slowest \u{2013} 15\u{00D7}", isPro: false),
+            langTrait,
+            .init(text: "Custom vocabulary", isPro: true)
         ]
     }
 
@@ -263,7 +295,8 @@ public enum SpeechEngineRowBuilder {
         default:
             break
         }
-        if !isReady, !snap.hasEnoughDiskForWhisper {
+        let hasDisk = snap.hasEnoughDisk[.whisper] ?? true
+        if !isReady, !hasDisk {
             return .insufficientDisk
         }
         return .none
@@ -273,9 +306,125 @@ public enum SpeechEngineRowBuilder {
         isReady: Bool,
         snap: SpeechEngineSnapshot
     ) -> SpeechEngineRow.Action {
+        let hasDisk = snap.hasEnoughDisk[.whisper] ?? true
         if case .downloading = snap.whisper { return .none }
         if case .failed = snap.whisper { return .retry }
-        if isReady { return .delete(enabled: !snap.isJobInFlight) }
-        return .download(enabled: !snap.isAnyDownloadInFlight && snap.hasEnoughDiskForWhisper)
+        if isReady { return .delete(enabled: true) }
+        return .download(enabled: !snap.isAnyDownloadInFlight && hasDisk)
     }
+
+    // MARK: - Fluid (Cohere / Parakeet)
+
+    private static func fluidRow(_ engine: SpeechEngine, _ snap: SpeechEngineSnapshot) -> SpeechEngineRow {
+        let state = engine == .cohere ? snap.cohere : snap.parakeet
+        let isReady = state == .downloaded
+        let selection = fluidSelection(isReady: isReady, engine: engine, snap: snap)
+        let langInput = snap.languages[engine]
+        let traits = fluidTraits(engine, langInput: langInput)
+        let hasDisk = snap.hasEnoughDisk[engine] ?? true
+        let progress = fluidProgress(state: state, hasDisk: hasDisk)
+        let action = fluidAction(state: state, isReady: isReady, hasDisk: hasDisk, snap: snap)
+
+        return SpeechEngineRow(
+            engine: engine,
+            name: SpeechEngineDisplay.name(engine),
+            isRecommended: snap.recommended == engine,
+            unavailable: nil,
+            selection: selection,
+            traits: traits,
+            technicalLine: SpeechEngineDisplay.technicalLine(engine),
+            progress: progress,
+            action: action
+        )
+    }
+
+    private static func fluidSelection(
+        isReady: Bool, engine: SpeechEngine, snap: SpeechEngineSnapshot
+    ) -> SpeechEngineRow.Selection {
+        if isReady, snap.target == engine { return .isDefault }
+        if isReady { return .choose }
+        return .none
+    }
+
+    private static func fluidTraits(_ engine: SpeechEngine, langInput: LanguageTraitInput?) -> [SpeechEngineRow.Trait] {
+        let speedText = engine == .cohere
+            ? "Fast \u{2013} 50\u{00D7}"
+            : "Very fast \u{2013} 250\u{00D7}"
+        let accuracyText = engine == .cohere
+            ? "Highest accuracy"
+            : "High accuracy"
+        let langTrait = langTraitForEngine(langInput, engine: engine)
+        let vocabTrait: SpeechEngineRow.Trait = engine.supportsCustomVocabulary
+            ? .init(text: "Custom vocabulary", isPro: true, help: "Works for English meetings.")
+            : .init(text: "No custom vocabulary", isPro: false)
+        return [
+            .init(text: accuracyText, isPro: true),
+            .init(text: speedText, isPro: true),
+            langTrait,
+            vocabTrait
+        ]
+    }
+
+    private static func fluidProgress(
+        state: EngineDownloadState, hasDisk: Bool
+    ) -> SpeechEngineRow.Progress {
+        switch state {
+        case let .downloading(fraction):
+            if let fraction { return .determinate(fraction) }
+            return .indeterminate
+        case .preparing:
+            return .preparing
+        case let .failed(message):
+            return .failed(message)
+        default:
+            break
+        }
+        if state == .notDownloaded, !hasDisk {
+            return .insufficientDisk
+        }
+        return .none
+    }
+
+    private static func fluidAction(
+        state: EngineDownloadState, isReady: Bool, hasDisk: Bool,
+        snap: SpeechEngineSnapshot
+    ) -> SpeechEngineRow.Action {
+        if case .downloading = state { return .none }
+        if case .preparing = state { return .none }
+        if case .failed = state { return .retry }
+        if isReady { return .delete(enabled: true) }
+        return .download(enabled: !snap.isAnyDownloadInFlight && hasDisk)
+    }
+}
+
+// MARK: - Language trait helper
+
+/// Builds the language trait for any engine.
+/// Falls back to a generic trait when no `LanguageTraitInput` is provided.
+private func langTraitForEngine(
+    _ input: LanguageTraitInput?,
+    engine: SpeechEngine
+) -> SpeechEngineRow.Trait {
+    guard let input else {
+        // Fallback: no language data provided
+        return switch engine {
+        case .whisper:
+            .init(text: "99 languages, auto-detection", isPro: true)
+        case .apple:
+            .init(text: "Manual selection", isPro: false)
+        case .cohere:
+            .init(text: "14 languages, auto-detection", isPro: true)
+        case .parakeet:
+            .init(text: "25 languages, auto-detection", isPro: true)
+        }
+    }
+    let text = LanguageListFormatter.traitText(input)
+    // Apple in manual mode is a tradeoff (minus marker)
+    let isPro = switch input.mode {
+    case .auto: true
+    case .manual: false
+    case .unavailable: false
+    }
+    let help = LanguageListFormatter.helpText(input)
+    return .init(text: text, isPro: isPro, help: help)
 }

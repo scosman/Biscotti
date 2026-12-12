@@ -11,6 +11,11 @@ public struct TranscriptionMethod: Sendable, Equatable, Codable {
     /// The opaque method identifier (e.g. `"v1"`).
     public let id: String
 
+    /// Create a method from its opaque identifier.
+    public init(id: String) {
+        self.id = id
+    }
+
     /// The original method: WhisperKit large-v3 (Sept 2024, 626 MB) +
     /// Pyannote v4 community-1, `.subsegment` diarization, word-timestamps on,
     /// sequential loading on low-RAM Macs, language detection off (English).
@@ -24,11 +29,20 @@ public struct TranscriptionMethod: Sendable, Equatable, Codable {
     /// from attributed-string runs; diarization uses SpeakerKit (same as Whisper).
     public static let appleV1 = TranscriptionMethod(id: "apple-v1")
 
+    /// Parakeet Ultra via FluidAudio (Parakeet TDT family, int8, melChunkContext on).
+    public static let parakeetUltraV2 = TranscriptionMethod(id: "parakeet-ultra-v2")
+
+    /// Cohere Transcribe 2.0 Nano via FluidAudio (Cohere family).
+    public static let cohereNanoV1 = TranscriptionMethod(id: "cohere-nano-v1")
+
     /// The current default method the engine uses.
     public static let current: TranscriptionMethod = .v2
 
     /// Which STT engine this method uses.
     public var engine: SpeechEngine {
-        id.hasPrefix("apple") ? .apple : .whisper
+        if let model = FluidModelCatalog.model(forMethodID: id) {
+            return model.family == .cohere ? .cohere : .parakeet
+        }
+        return id.hasPrefix("apple") ? .apple : .whisper
     }
 }

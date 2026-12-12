@@ -95,7 +95,8 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
 
     public func ensureModelsDownloaded(
         components: Set<ModelComponent>,
-        status: @escaping @Sendable (String) -> Void
+        status: @escaping @Sendable (String) -> Void,
+        progress: (@Sendable (Double) -> Void)?
     ) async throws {
         await modelWork.acquire()
         defer { modelWork.release() }
@@ -122,9 +123,20 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
         }
         await downloadStarted.finish()
         await statusMachine.endDownload(returningTo: statusBefore)
+        if components.contains(.cohere) {
+            try await downloadFluidIfNeeded(
+                model: FluidModelCatalog.cohereNano, status: status, progress: progress
+            )
+        }
+        if components.contains(.parakeet) {
+            try await downloadFluidIfNeeded(
+                model: FluidModelCatalog.parakeetUltra, status: status, progress: progress
+            )
+        }
         Self.log.debug("ensureModelsDownloaded: complete")
     }
 
+    // swiftlint:disable:next function_body_length
     public func processAudio(
         micPath: String?,
         systemPath: String?,
@@ -135,13 +147,13 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
         let startTime = CFAbsoluteTimeGetCurrent()
         let settings = MethodResolver.resolve(config.method)
 
-        let mergeResult = try loadAndMergeAudio(
-            micPath: micPath, systemPath: systemPath
-        )
+        let mergeResult = try loadAndMergeAudio(micPath: micPath, systemPath: systemPath)
 
         await statusMachine.transition(to: .running)
 
         let sttResults: [TranscriptionResult]
+        var fluidLanguage: String?
+        var vocabularyAppliedFlag: Bool?
         switch settings.engine {
         case .whisper:
             sttResults = try await runWhisperSTT(
@@ -150,7 +162,6 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
                 settings: settings
             )
             if settings.sequentialLoading { await unloadWhisperKit() }
-
         case .apple:
             guard let locale = config.locale else {
                 throw TranscriptionError.engineUnavailable("No locale specified for Apple Speech")
@@ -161,26 +172,32 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
                 locale: locale,
                 status: { _ in } // status messages go through the XPC status channel
             )
+        case .cohere, .parakeet:
+            let fluidResult = try await runFluidSTT(
+                samples: mergeResult.samples,
+                config: config,
+                customVocabulary: config.engine == .parakeet ? customVocabulary : [],
+                status: { _ in }
+            )
+            sttResults = fluidResult.results
+            fluidLanguage = fluidResult.language
+            vocabularyAppliedFlag = fluidResult.vocabularyApplied
         }
 
         let diarization = try await runDiarization(audioArray: mergeResult.samples)
-
         if settings.sequentialLoading { await unloadSpeakerKit() }
 
-        let language: String = switch settings.engine {
-        case .whisper:
-            sttResults.first?.language ?? "unknown"
-        case .apple:
-            config.locale ?? "unknown"
-        }
-
+        let language = resolveLanguage(
+            engine: settings.engine, results: sttResults,
+            locale: config.locale, fluidLanguage: fluidLanguage
+        )
         let result = assembleResult(
             sttResults: sttResults, diarization: diarization,
             audioDuration: mergeResult.duration, startTime: startTime,
             methodId: config.method.id, language: language,
-            settings: settings
+            settings: settings,
+            vocabularyApplied: vocabularyAppliedFlag
         )
-
         await statusMachine.transition(to: .ready)
         Self.log.debug("processAudio: complete")
         return result
@@ -196,7 +213,16 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
 
     public func modelsPresent(components: Set<ModelComponent>) async -> Bool {
         Self.log.debug("modelsPresent: checking components=\(components.map(\.rawValue))")
-        return components.allSatisfy { modelCache.isPresent(source(for: $0)) }
+        return components.allSatisfy { component in
+            switch component {
+            case .whisper, .speakerID:
+                modelCache.isPresent(.forComponent(component, settings: defaultSettings))
+            case .cohere:
+                FluidModelStore.isPresent(FluidModelCatalog.cohereNano)
+            case .parakeet:
+                FluidModelStore.isPresent(FluidModelCatalog.parakeetUltra)
+            }
+        }
     }
 
     public func deleteModels(_ components: Set<ModelComponent>) async throws {
@@ -207,7 +233,14 @@ public actor InProcessTranscriptionEngine: TranscriptionEngine {
         Self.log.debug("deleteModels: \(components.map(\.rawValue))")
         await unloadModels()
         for component in components.sorted(by: { $0.rawValue < $1.rawValue }) {
-            try await modelCache.delete(source(for: component))
+            switch component {
+            case .whisper, .speakerID:
+                try await modelCache.delete(source(for: component))
+            case .cohere:
+                try FluidModelStore.delete(FluidModelCatalog.cohereNano)
+            case .parakeet:
+                try FluidModelStore.delete(FluidModelCatalog.parakeetUltra)
+            }
         }
     }
 
@@ -225,7 +258,14 @@ extension InProcessTranscriptionEngine {
         _ component: ModelComponent,
         settings: ResolvedMethodSettings
     ) -> Bool {
-        ModelCache.live().isPresent(.forComponent(component, settings: settings))
+        switch component {
+        case .whisper, .speakerID:
+            ModelCache.live().isPresent(.forComponent(component, settings: settings))
+        case .cohere:
+            FluidModelStore.isPresent(FluidModelCatalog.cohereNano)
+        case .parakeet:
+            FluidModelStore.isPresent(FluidModelCatalog.parakeetUltra)
+        }
     }
 
     /// The model source for `component` under this engine's method.
@@ -338,7 +378,8 @@ private extension InProcessTranscriptionEngine {
         startTime: CFAbsoluteTime,
         methodId: String,
         language: String,
-        settings: ResolvedMethodSettings
+        settings: ResolvedMethodSettings,
+        vocabularyApplied: Bool? = nil
     ) -> TranscriptResult {
         let strategy: SpeakerInfoStrategy = switch settings.diarizationStrategy {
         case .subsegment: .subsegment
@@ -361,10 +402,25 @@ private extension InProcessTranscriptionEngine {
             segments: segments,
             embeddingSets: EmbeddingSetBuilder.build(from: diarization),
             speakerSpeechDurations: SpeakerDurations.compute(spans),
-            processingDuration: elapsed
+            processingDuration: elapsed,
+            vocabularyApplied: vocabularyApplied
         )
 
         return TranscriptSanitizer.sanitize(rawResult, audioDuration: audioDuration)
+    }
+
+    /// Pick the detected language from the engine-specific source.
+    func resolveLanguage(
+        engine: SpeechEngine,
+        results: [TranscriptionResult],
+        locale: String?,
+        fluidLanguage: String?
+    ) -> String {
+        switch engine {
+        case .whisper: results.first?.language ?? "unknown"
+        case .apple: locale ?? "unknown"
+        case .cohere, .parakeet: fluidLanguage ?? "unknown"
+        }
     }
 }
 
@@ -454,6 +510,12 @@ private extension InProcessTranscriptionEngine {
         if components.contains(.speakerID), !modelCache.isPresent(source(for: .speakerID)) {
             requiredBytes += Self.estimatedSpeakerIDDownloadBytes
         }
+        if components.contains(.cohere), !FluidModelStore.isPresent(FluidModelCatalog.cohereNano) {
+            requiredBytes += FluidModelCatalog.cohereNano.estimatedDownloadBytes
+        }
+        if components.contains(.parakeet), !FluidModelStore.isPresent(FluidModelCatalog.parakeetUltra) {
+            requiredBytes += FluidModelCatalog.parakeetUltra.estimatedDownloadBytes + FluidModelCatalog.parakeetUltra.boostingEstimatedBytes
+        }
         guard requiredBytes > 0 else { return }
 
         do {
@@ -476,6 +538,8 @@ private extension InProcessTranscriptionEngine {
         switch component {
         case .whisper: "Downloading speech-to-text model"
         case .speakerID: "Downloading speaker ID model"
+        case .cohere: "Downloading Cohere speech-to-text model"
+        case .parakeet: "Downloading Parakeet speech-to-text model"
         }
     }
 
@@ -525,6 +589,79 @@ private extension InProcessTranscriptionEngine {
                 await statusMachine.transition(to: .error(transcriptionError))
             }
             throw failure.error
+        }
+    }
+
+    func downloadFluidIfNeeded(
+        model: FluidModel,
+        status: @escaping @Sendable (String) -> Void,
+        progress: (@Sendable (Double) -> Void)?
+    ) async throws {
+        do {
+            let didDownload = try await FluidModelStore.ensureDownloaded(
+                model, status: status, progress: progress
+            )
+            if didDownload {
+                // Warm up: load then unload so the Neural Engine compile is cached.
+                status("Preparing speech-to-text model")
+                do {
+                    try await FluidSTT.warmUp(model)
+                } catch {
+                    // Warm-up failure is not a download failure. The job
+                    // will surface a real load error with the normal copy.
+                    Self.log.warning("Fluid warm-up failed (non-fatal): \(error.localizedDescription)")
+                }
+            }
+        } catch {
+            let wrappedError = TranscriptionError.downloadFailed(
+                "Fluid model download failed: \(error.localizedDescription)"
+            )
+            await statusMachine.transition(to: .error(wrappedError))
+            throw wrappedError
+        }
+    }
+
+    /// Bundled output from a Fluid STT run.
+    struct FluidSTTOutput {
+        var results: [TranscriptionResult]
+        var language: String
+        var vocabularyApplied: Bool?
+    }
+
+    /// Run Fluid STT and return the bridge results, detected language, and vocabulary flag.
+    func runFluidSTT(
+        samples: [Float],
+        config: TranscriptionConfig,
+        customVocabulary: [String] = [],
+        status: @escaping @Sendable (String) -> Void
+    ) async throws -> FluidSTTOutput {
+        guard let model = FluidModelCatalog.model(forMethodID: config.method.id) else {
+            throw TranscriptionError.engineUnavailable(
+                "Unknown Fluid method '\(config.method.id)'"
+            )
+        }
+        do {
+            let transcript = try await FluidSTT.transcribe(
+                samples: samples, model: model,
+                vocabulary: customVocabulary, status: status
+            )
+            let bridged = FluidResultBridge.results(
+                from: transcript, parameters: .tuned
+            )
+            return FluidSTTOutput(
+                results: bridged,
+                language: transcript.language,
+                vocabularyApplied: transcript.vocabularyApplied
+            )
+        } catch let error as TranscriptionError {
+            await statusMachine.transition(to: .error(error))
+            throw error
+        } catch {
+            let wrappedError = TranscriptionError.transcriptionFailed(
+                "Fluid transcription failed: \(error.localizedDescription)"
+            )
+            await statusMachine.transition(to: .error(wrappedError))
+            throw wrappedError
         }
     }
 

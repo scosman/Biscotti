@@ -580,8 +580,8 @@ enum WiredScripts {
     // MARK: - Transcription wiring
 
     /// Maps over the canonical transcription script, replacing action closures
-    /// for the model download/cache steps. The remaining steps (humanQuestions)
-    /// need no wiring.
+    /// for the model download/cache steps and the Fluid engine steps. The
+    /// remaining steps (humanQuestions) need no wiring.
     private static func wireTranscription(_ script: TestScript) -> TestScript {
         let wiredSteps = script.steps.map { step -> TestStep in
             switch step {
@@ -593,7 +593,9 @@ enum WiredScripts {
                     }
                 case "tx_model_download":
                     return .action(id: id, label: label) { status in
-                        try await transcriber.ensureModelsDownloaded(status: status)
+                        try await transcriber.ensureModelsDownloaded(
+                            .required(for: .whisper), status: status
+                        )
                     }
                 case "tx_apple_status":
                     return .action(id: id, label: label) { status in
@@ -649,18 +651,143 @@ enum WiredScripts {
                             config: .apple(locale: "en_US")
                         )
 
-                        status("Method: \(result.transcriptionMethodId)")
-                        status("Language: \(result.language)")
-                        status("Segments: \(result.segments.count)")
-                        let speakers = Set(result.segments.map(\.speakerID))
-                        status("Speakers: \(speakers.count)")
-                        for (idx, seg) in result.segments.prefix(5).enumerated() {
-                            let preview = String(seg.text.prefix(80))
-                            status("  [\(idx)] speaker \(seg.speakerID.map(String.init) ?? "none"): \(preview)")
+                        reportTranscriptResult(
+                            result, engine: "Apple Speech", status: status
+                        )
+                    }
+
+                // MARK: Cohere Nano
+                case "tx_fluid_cohere_download":
+                    return .action(id: id, label: label) { status in
+                        status("Downloading Cohere Nano model via XPC...")
+                        try await transcriber.ensureModelsDownloaded(
+                            .required(for: .cohere), status: status
+                        )
+                        status("Cohere Nano download complete")
+                    }
+                case "tx_fluid_cohere_transcribe":
+                    return .action(id: id, label: label) { status in
+                        let (mic, sys) = try audioFixtures()
+                        status("Transcribing with Cohere Nano via XPC...")
+                        let result = try await transcriber.processAudio(
+                            mic: mic, system: sys,
+                            config: .cohere()
+                        )
+                        reportTranscriptResult(result, engine: "Cohere Nano", status: status)
+                    }
+                case "tx_fluid_cohere_delete":
+                    return .action(id: id, label: label) { status in
+                        status("Deleting Cohere Nano model files...")
+                        try await transcriber.deleteModels([.cohere])
+                        status("Cohere Nano model files deleted")
+                    }
+
+                // MARK: Parakeet Ultra
+                case "tx_fluid_parakeet_download":
+                    return .action(id: id, label: label) { status in
+                        status("Downloading Parakeet Ultra model via XPC...")
+                        try await transcriber.ensureModelsDownloaded(
+                            .required(for: .parakeet), status: status
+                        )
+                        status("Parakeet Ultra download complete")
+                    }
+                case "tx_fluid_parakeet_transcribe":
+                    return .action(id: id, label: label) { status in
+                        let (mic, sys) = try audioFixtures()
+                        status("Transcribing with Parakeet Ultra via XPC...")
+                        let result = try await transcriber.processAudio(
+                            mic: mic, system: sys,
+                            config: .parakeet()
+                        )
+                        reportTranscriptResult(result, engine: "Parakeet Ultra", status: status)
+                    }
+                case "tx_fluid_parakeet_vocab":
+                    return .action(id: id, label: label) { status in
+                        let (mic, sys) = try audioFixtures()
+
+                        // Vocabulary: two terms actually spoken in the fixture,
+                        // plus one sound-alike that is NOT spoken (false-positive trap).
+                        // "Banana" (6 letters, said multiple times) and "James"
+                        // (5 letters, a name said twice) are real. "Janice" sounds
+                        // like "James" but does not appear in the fixture audio.
+                        let vocabulary = ["Banana", "James", "Janice"]
+
+                        status("Transcribing with Parakeet Ultra + vocabulary via XPC...")
+                        let result = try await transcriber.processAudio(
+                            mic: mic, system: sys,
+                            customVocabulary: vocabulary,
+                            config: .parakeet()
+                        )
+
+                        // Build a single combined output: full transcript, then
+                        // vocabulary analysis. Using TranscriptReportFormatter
+                        // directly (not reportTranscriptResult) so we can append
+                        // the vocabulary section before the final status() call.
+                        let segments = result.segments.map { seg in
+                            TranscriptReportFormatter.Segment(
+                                speakerLabel: seg.speakerLabel,
+                                startTime: seg.startTime,
+                                endTime: seg.endTime,
+                                text: seg.text
+                            )
                         }
-                        if result.segments.count > 5 {
-                            status("  ... and \(result.segments.count - 5) more segments")
+                        let transcript = TranscriptReportFormatter.format(
+                            engine: "Parakeet Ultra (vocabulary)",
+                            method: result.transcriptionMethodId,
+                            language: result.language,
+                            segments: segments
+                        )
+
+                        let fullText = result.segments.map(\.text).joined(separator: " ")
+                        let applied = result.vocabularyApplied == true
+
+                        // Per-term analysis: count and contextual excerpts.
+                        var vocabLines = [
+                            "",
+                            "--- Vocabulary analysis ---",
+                            "Vocabulary applied: \(applied)",
+                            "Terms sent: \(vocabulary.joined(separator: ", "))"
+                        ]
+                        for term in vocabulary {
+                            let excerpts = termOccurrences(
+                                term, in: fullText, contextWords: 4
+                            )
+                            if excerpts.isEmpty {
+                                vocabLines.append(
+                                    "\(term): not in transcript"
+                                        + " — expected, not spoken"
+                                )
+                            } else {
+                                vocabLines.append(
+                                    "\(term): \(excerpts.count) occurrence(s)"
+                                )
+                                for e in excerpts {
+                                    vocabLines.append("  …\(e)…")
+                                }
+                            }
                         }
+
+                        // LOW marker scan: (original/term) markers with context.
+                        let markerPattern = /\([^)]+\/[^)]+\)/
+                        let markers = fullText.matches(of: markerPattern)
+                        vocabLines.append("")
+                        vocabLines.append("LOW markers: \(markers.count)")
+                        for m in markers {
+                            let markerText = String(fullText[m.range])
+                            let excerpt = contextAround(
+                                range: m.range, in: fullText, contextWords: 4
+                            )
+                            vocabLines.append("  …\(excerpt)…")
+                            _ = markerText // silence unused warning
+                        }
+
+                        status(transcript + vocabLines.joined(separator: "\n"))
+                    }
+                case "tx_fluid_parakeet_delete":
+                    return .action(id: id, label: label) { status in
+                        status("Deleting Parakeet Ultra model files...")
+                        try await transcriber.deleteModels([.parakeet])
+                        status("Parakeet Ultra model files deleted")
                     }
                 default:
                     return step
@@ -672,6 +799,94 @@ enum WiredScripts {
         }
 
         return TestScript(id: script.id, title: script.title, steps: wiredSteps)
+    }
+
+    /// Returns the mic and system audio fixture URLs from the app bundle.
+    private static func audioFixtures() throws -> (mic: URL, system: URL) {
+        guard let mic = Bundle.main.url(
+            forResource: "mic_fixture", withExtension: "wav"
+        ) else {
+            throw FixtureNotFoundError(name: "mic_fixture.wav")
+        }
+        guard let sys = Bundle.main.url(
+            forResource: "system_fixture", withExtension: "wav"
+        ) else {
+            throw FixtureNotFoundError(name: "system_fixture.wav")
+        }
+        return (mic, sys)
+    }
+
+    /// Reports a transcript result to the status callback as a single
+    /// multi-line string so the tester can review the full output in the
+    /// following humanQuestion step.
+    private static func reportTranscriptResult(
+        _ result: TranscriptResult,
+        engine: String,
+        status: @escaping @Sendable (String) -> Void
+    ) {
+        let segments = result.segments.map { seg in
+            TranscriptReportFormatter.Segment(
+                speakerLabel: seg.speakerLabel,
+                startTime: seg.startTime,
+                endTime: seg.endTime,
+                text: seg.text
+            )
+        }
+        status(TranscriptReportFormatter.format(
+            engine: engine,
+            method: result.transcriptionMethodId,
+            language: result.language,
+            segments: segments
+        ))
+    }
+
+    /// Returns contextual excerpts for every case-insensitive occurrence of
+    /// `term` in `text`, each padded with up to `contextWords` words on each side.
+    private static func termOccurrences(
+        _ term: String, in text: String, contextWords: Int
+    ) -> [String] {
+        let lower = text.lowercased()
+        let target = term.lowercased()
+        var results: [String] = []
+        var searchStart = lower.startIndex
+        while let range = lower.range(of: target, range: searchStart ..< lower.endIndex) {
+            results.append(
+                contextAround(range: range, in: text, contextWords: contextWords)
+            )
+            searchStart = range.upperBound
+        }
+        return results
+    }
+
+    /// Returns a snippet of `text` around `range`, padded with up to
+    /// `contextWords` whitespace-delimited words on each side.
+    private static func contextAround(
+        range: Range<String.Index>, in text: String, contextWords: Int
+    ) -> String {
+        // Walk backwards from the match to find leading context words.
+        var leading = range.lowerBound
+        var wordsFound = 0
+        while leading > text.startIndex, wordsFound < contextWords {
+            let prev = text.index(before: leading)
+            if text[prev] == " " { wordsFound += 1 }
+            if wordsFound < contextWords { leading = prev }
+        }
+        // Walk forwards from the match to find trailing context words.
+        var trailing = range.upperBound
+        wordsFound = 0
+        while trailing < text.endIndex, wordsFound < contextWords {
+            if text[trailing] == " " { wordsFound += 1 }
+            if wordsFound < contextWords { trailing = text.index(after: trailing) }
+        }
+        return String(text[leading ..< trailing])
+    }
+
+    /// Surfaced when the audio fixture files are not found in the app bundle.
+    private struct FixtureNotFoundError: LocalizedError {
+        let name: String
+        var errorDescription: String? {
+            "\(name) not found in the app bundle."
+        }
     }
 
     // MARK: - App URLs wiring

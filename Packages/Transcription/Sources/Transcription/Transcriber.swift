@@ -115,9 +115,13 @@ public actor Transcriber {
     /// - Parameters:
     ///   - components: Which model components to download. Defaults to all.
     ///   - status: Optional callback receiving a human-readable status message.
+    ///   - progress: Optional callback receiving download fraction in [0, 1].
+    ///     Fires during Fluid model downloads (Cohere, Parakeet). `nil`
+    ///     disables numeric progress reporting.
     public func ensureModelsDownloaded(
-        _ components: Set<ModelComponent> = .all,
-        status: (@Sendable (String) -> Void)? = nil
+        _ components: Set<ModelComponent>,
+        status: (@Sendable (String) -> Void)? = nil,
+        progress: (@Sendable (Double) -> Void)? = nil
     ) async throws {
         Self.log.info("client: ensureModelsDownloaded called")
         try checkInterrupted()
@@ -129,16 +133,21 @@ public actor Transcriber {
             downloadStarted.report(message)
             status?(message)
         }
-        // For the hosted backend, status arrives over the reverse XPC channel
-        // rather than through the engine call, so route it via the connection.
-        // For .inProcess this is a no-op (xpcConnection is nil) and the engine
-        // calls the closure directly.
+        // For the hosted backend, status and progress arrive over the reverse
+        // XPC channel rather than through the engine call, so route them via
+        // the connection. For .inProcess this is a no-op (xpcConnection is nil)
+        // and the engine calls the closures directly.
         xpcConnection?.setStatusHandler(reportStatus)
-        defer { xpcConnection?.setStatusHandler(nil) }
+        xpcConnection?.setProgressHandler(progress)
+        defer {
+            xpcConnection?.setStatusHandler(nil)
+            xpcConnection?.setProgressHandler(nil)
+        }
         do {
             try await activeEngine.ensureModelsDownloaded(
                 components: components,
-                status: reportStatus
+                status: reportStatus,
+                progress: progress
             )
             // The hosted engine's reply does not observe cancellation: a
             // worker that finishes after the caller cancelled still succeeds.
@@ -308,7 +317,7 @@ public actor Transcriber {
     /// This is a **read-only** probe: it checks the filesystem without
     /// downloading, loading, or mutating any engine state.
     public func modelsPresent(
-        _ components: Set<ModelComponent> = .all
+        _ components: Set<ModelComponent>
     ) async -> Bool {
         // For the .inProcess backend, use the existing engine directly.
         // For .hosted, delegate to the static disk check (no XPC round-trip

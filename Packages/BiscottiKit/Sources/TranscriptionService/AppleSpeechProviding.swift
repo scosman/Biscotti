@@ -11,6 +11,8 @@ public enum EngineDownloadState: Sendable, Equatable {
     case downloading(fraction: Double?)
     /// Installed / present on disk.
     case downloaded
+    /// Download done, warm-up (first-load compile) in progress.
+    case preparing
     /// Download or install failed.
     case failed(message: String)
 }

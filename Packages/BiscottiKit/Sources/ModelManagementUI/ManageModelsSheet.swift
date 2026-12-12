@@ -238,10 +238,13 @@ struct ModelRowView: View {
             case let .downloading(fraction):
                 descriptionText
                 if let fraction {
-                    ProgressView(value: fraction)
-                    Text("Downloading\u{2026} \(Int(fraction * 100))%")
-                        .font(Tokens.metadataFont)
-                        .foregroundStyle(Tokens.secondaryText)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ProgressView(value: fraction)
+                        Text("Downloading\u{2026}")
+                            .padding(.top, -3)
+                            .font(Tokens.metadataFont)
+                            .foregroundStyle(Tokens.secondaryText)
+                    }
                 } else {
                     ProgressView()
                         .controlSize(.small)

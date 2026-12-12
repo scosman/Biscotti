@@ -65,7 +65,7 @@ struct HostedClientTests {
         flag.value = true
 
         do {
-            try await transcriber.ensureModelsDownloaded()
+            try await transcriber.ensureModelsDownloaded(.required(for: .whisper))
             Issue.record("Expected workerInterrupted error")
         } catch {
             #expect(error as? TranscriptionError == .workerInterrupted)
@@ -343,7 +343,7 @@ struct XPCEngineAdapterTests {
 
         do {
             try await adapter.ensureModelsDownloaded(
-                components: .all, status: { _ in }
+                components: .required(for: .whisper), status: { _ in }, progress: nil
             )
             Issue.record("Expected workerUnavailable")
         } catch {
@@ -417,7 +417,7 @@ struct XPCEngineAdapterRoundTripTests {
         let adapter = XPCEngineAdapter(proxyProvider: { mockService })
 
         try await adapter.ensureModelsDownloaded(
-            components: [.speakerID], status: { _ in }
+            components: [.speakerID], status: { _ in }, progress: nil
         )
 
         let request = mockService.lastDownloadRequest
@@ -508,7 +508,7 @@ struct XPCEngineAdapterRoundTripTests {
 
         do {
             try await adapter.ensureModelsDownloaded(
-                components: .all, status: { _ in }
+                components: .required(for: .whisper), status: { _ in }, progress: nil
             )
             Issue.record("Expected workerInterrupted")
         } catch {
@@ -545,7 +545,7 @@ struct XPCEngineAdapterRoundTripTests {
 
         do {
             try await adapter.ensureModelsDownloaded(
-                components: .all, status: { _ in }
+                components: [.whisper, .speakerID], status: { _ in }, progress: nil
             )
             Issue.record("Expected downloadFailed")
         } catch {

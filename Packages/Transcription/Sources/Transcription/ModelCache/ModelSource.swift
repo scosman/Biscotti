@@ -111,6 +111,11 @@ extension ModelSource {
     }
 
     /// The source for `component` under the given method settings.
+    /// The source for `component` under the given method settings.
+    ///
+    /// Only `.whisper` and `.speakerID` have Hub-based sources managed by
+    /// ``ModelCache``. Fluid models (`.cohere`, `.parakeet`) are managed by
+    /// ``FluidModelStore`` and must not be passed here.
     static func forComponent(
         _ component: ModelComponent,
         settings: ResolvedMethodSettings
@@ -120,6 +125,8 @@ extension ModelSource {
             whisper(model: settings.sttModel, repo: settings.sttModelRepo)
         case .speakerID:
             speakerID
+        case .cohere, .parakeet:
+            fatalError("Fluid models are managed by FluidModelStore, not ModelCache")
         }
     }
 }

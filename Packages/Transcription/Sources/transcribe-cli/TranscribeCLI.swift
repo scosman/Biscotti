@@ -25,11 +25,14 @@ struct TranscribeCLI: AsyncParsableCommand {
     @Option(name: .long, help: "Comma-separated custom vocabulary terms.")
     var vocab: String?
 
-    @Option(name: .long, help: "STT engine: whisper (default) or apple.")
+    @Option(name: .long, help: "STT engine: whisper (default), apple, cohere, or parakeet.")
     var engine: String?
 
     @Option(name: .long, help: "Locale for Apple Speech (e.g. en_US). Required when --engine apple.")
     var locale: String?
+
+    @Option(name: .long, help: "Fluid method id (e.g. parakeet-ultra-v2). Defaults to the engine's locked model.")
+    var method: String?
 
     @Flag(name: .long, help: "Output TranscriptResult as JSON to stdout.")
     var json: Bool = false
@@ -55,10 +58,22 @@ struct TranscribeCLI: AsyncParsableCommand {
 
         let transcriber = Transcriber(backend: .inProcess)
 
-        // Download the components the engine needs.
-        let components: Set<ModelComponent> = switch config.engine {
-        case .whisper: .all
-        case .apple: [.speakerID]
+        // Download the locked model's component via ensureModelsDownloaded.
+        // Other Fluid models (non-locked) download inside FluidSTT (fluid_engine.md §13).
+        let components: Set<ModelComponent> = if config.engine.isFluid {
+            if let model = FluidModelCatalog.model(forMethodID: config.method.id),
+               model.id == FluidModelCatalog.parakeetUltra.id
+            {
+                [.speakerID, .parakeet]
+            } else if let model = FluidModelCatalog.model(forMethodID: config.method.id),
+                      model.id == FluidModelCatalog.cohereNano.id
+            {
+                [.speakerID, .cohere]
+            } else {
+                [.speakerID] // non-locked model; FluidSTT downloads it
+            }
+        } else {
+            .required(for: config.engine)
         }
 
         writer.writeStderr("Downloading models (if needed)...")
@@ -101,10 +116,32 @@ struct TranscribeCLI: AsyncParsableCommand {
                 throw ExitCode.failure
             }
             return .apple(locale: loc)
+        case "cohere":
+            return try buildFluidConfig(defaultMethod: .cohereNanoV1, writer: writer)
+        case "parakeet":
+            return try buildFluidConfig(defaultMethod: .parakeetUltraV2, writer: writer)
         default:
-            writer.writeStderr("Error: unknown engine '\(engineStr)'. Use 'whisper' or 'apple'.")
+            writer.writeStderr(
+                "Error: unknown engine '\(engineStr)'. Use 'whisper', 'apple', 'cohere', or 'parakeet'."
+            )
             throw ExitCode.failure
         }
+    }
+
+    /// Build a Fluid config, optionally targeting a specific method.
+    private func buildFluidConfig(
+        defaultMethod: TranscriptionMethod,
+        writer: some OutputWriter
+    ) throws -> TranscriptionConfig {
+        guard let methodID = method else {
+            return TranscriptionConfig(method: defaultMethod, locale: nil)
+        }
+        guard FluidModelCatalog.model(forMethodID: methodID) != nil else {
+            let known = FluidModelCatalog.all.map(\.id).joined(separator: ", ")
+            writer.writeStderr("Error: unknown Fluid method '\(methodID)'. Known: \(known)")
+            throw ExitCode.failure
+        }
+        return TranscriptionConfig(method: TranscriptionMethod(id: methodID), locale: nil)
     }
 
     /// Fail fast if any provided audio path does not exist on disk.

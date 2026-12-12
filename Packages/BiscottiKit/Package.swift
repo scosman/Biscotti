@@ -37,6 +37,7 @@ let package = Package(
         .library(name: "VoiceprintMatching", targets: ["VoiceprintMatching"]),
         .library(name: "AudioImport", targets: ["AudioImport"]),
         .library(name: "ImportUI", targets: ["ImportUI"]),
+        .library(name: "LicenceData", targets: ["LicenceData"]),
         .executable(name: "voiceprint-cli", targets: ["voiceprint-cli"])
     ],
     dependencies: [
@@ -60,6 +61,16 @@ let package = Package(
         .testTarget(
             name: "BiscottiKitTests",
             dependencies: ["BiscottiKit"],
+            swiftSettings: warningsAsErrors
+        ),
+        .testTarget(
+            name: "LicenceDataTests",
+            dependencies: ["LicenceData"],
+            swiftSettings: warningsAsErrors
+        ),
+        .target(
+            name: "LicenceData",
+            resources: [.process("Resources")],
             swiftSettings: warningsAsErrors
         ),
         .target(

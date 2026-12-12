@@ -68,11 +68,12 @@ public enum MarkdownRenderer {
 
         // Status table.
         lines.append("")
-        lines.append("| Meeting | Duration | Speakers | Apple | Whisper | Reference |")
+        let cName = m.challengerDisplayName
+        lines.append("| Meeting | Duration | Speakers | \(cName) | Whisper | Reference |")
         lines.append("|---|---|---|---|---|---|")
         for mtg in m.meetings {
             let dur = formatDuration(mtg.durationSeconds)
-            lines.append("| \(mtg.meetingID) | \(dur) | \(mtg.speakerCount) | \(mtg.appleStatus) | \(mtg.whisperStatus) | \(mtg.referenceStatus) |")
+            lines.append("| \(mtg.meetingID) | \(dur) | \(mtg.speakerCount) | \(mtg.challengerStatus) | \(mtg.whisperStatus) | \(mtg.referenceStatus) |")
         }
         lines.append("")
     }
@@ -82,39 +83,40 @@ public enum MarkdownRenderer {
     static func renderSummaryTable(_ m: ReportModel, into lines: inout [String]) {
         lines.append("## Summary")
         lines.append("")
-        lines.append("| Metric | Apple | Whisper |")
+        let cName = m.challengerDisplayName
+        lines.append("| Metric | \(cName) | Whisper |")
         lines.append("|---|---|---|")
 
-        let aWER = m.pooledWerAppleVsRef?.wer.map { fmtPct($0) } ?? "n/a"
+        let aWER = m.pooledWerChallengerVsRef?.wer.map { fmtPct($0) } ?? "n/a"
         let wWER = m.pooledWerWhisperVsRef?.wer.map { fmtPct($0) } ?? "n/a"
         lines.append("| WER vs reference | \(aWER) | \(wWER) |")
 
         // LLM judgement wins replace algorithmic tie-break wins in the summary.
         if let llm = m.llmJudgement {
-            let aTotal = llm.appleWins.total
+            let aTotal = llm.challengerWins.total
             let wTotal = llm.whisperWins.total
-            lines.append("| LLM wins (high) | \(llm.appleWins.high) | \(llm.whisperWins.high) |")
-            lines.append("| LLM wins (med) | \(llm.appleWins.med) | \(llm.whisperWins.med) |")
-            lines.append("| LLM wins (low) | \(llm.appleWins.low) | \(llm.whisperWins.low) |")
+            lines.append("| LLM wins (high) | \(llm.challengerWins.high) | \(llm.whisperWins.high) |")
+            lines.append("| LLM wins (med) | \(llm.challengerWins.med) | \(llm.whisperWins.med) |")
+            lines.append("| LLM wins (low) | \(llm.challengerWins.low) | \(llm.whisperWins.low) |")
             lines.append("| LLM wins (total) | \(aTotal) | \(wTotal) |")
         } else {
             lines.append("| LLM wins | n/a | n/a |")
         }
 
-        let aRTF = m.medianAppleRTF.map { fmt2($0) + "x" } ?? "n/a"
+        let aRTF = m.medianChallengerRTF.map { fmt2($0) + "x" } ?? "n/a"
         let wRTF = m.medianWhisperRTF.map { fmt2($0) + "x" } ?? "n/a"
         let aLabel = m.runnerMachine.map { " (\($0.name))" } ?? ""
         let wLabel = m.homeMachine.map { " (\($0.name))" } ?? ""
         lines.append("| Median RTF | \(aRTF)\(aLabel) | \(wRTF)\(wLabel) |")
 
-        let aTiming = m.overallTimingAW?.startStats.medianAbs.map { fmt3($0) + "s" } ?? "n/a"
-        lines.append("| Median |ΔStart| A-W | \(aTiming) | — |")
+        let aTiming = m.overallTimingCW?.startStats.medianAbs.map { fmt3($0) + "s" } ?? "n/a"
+        lines.append("| Median |ΔStart| C-W | \(aTiming) | — |")
 
-        let aTimingRef = m.overallTimingAR?.startStats.medianAbs.map { fmt3($0) + "s" } ?? "n/a"
+        let aTimingRef = m.overallTimingCR?.startStats.medianAbs.map { fmt3($0) + "s" } ?? "n/a"
         let wTimingRef = m.overallTimingWR?.startStats.medianAbs.map { fmt3($0) + "s" } ?? "n/a"
         lines.append("| Median |ΔStart| vs ref | \(aTimingRef) | \(wTimingRef) |")
 
-        let spkAgree = m.overallSpeakerAgreementAW?.timeAgreement.map { fmtPct($0) } ?? "n/a"
+        let spkAgree = m.overallSpeakerAgreementCW?.timeAgreement.map { fmtPct($0) } ?? "n/a"
         lines.append("| Speaker agreement (time) | \(spkAgree) | — |")
 
         lines.append("")
@@ -125,26 +127,26 @@ public enum MarkdownRenderer {
     static func renderPerMeetingTable(_ m: ReportModel, into lines: inout [String]) {
         lines.append("## Per-Meeting Results")
         lines.append("")
-        lines.append("| Meeting | Duration | Speakers | WER A | WER W | A-W disagree | A wins | W wins | Both ok | Unknown | A high loss | W high loss | Median |ΔStart| A-W | Speaker agree | Flags |")
+        lines.append("| Meeting | Duration | Speakers | WER C | WER W | C-W disagree | C wins | W wins | Both ok | Unknown | C high loss | W high loss | Median |ΔStart| C-W | Speaker agree | Flags |")
         lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 
         for mtg in m.meetings {
             let dur = formatDuration(mtg.durationSeconds)
             let spkrs = "\(mtg.speakerCount)"
-            let aWER = mtg.werAppleVsRef?.wer.map { fmtPct($0) } ?? "n/a"
+            let aWER = mtg.werChallengerVsRef?.wer.map { fmtPct($0) } ?? "n/a"
             let wWER = mtg.werWhisperVsRef?.wer.map { fmtPct($0) } ?? "n/a"
-            let awWER = mtg.werAppleVsWhisper?.wer.map { fmtPct($0) } ?? "n/a"
+            let awWER = mtg.werChallengerVsWhisper?.wer.map { fmtPct($0) } ?? "n/a"
 
             let llm = mtg.llmCounts
-            let aWins = llm.map { "\($0.appleWins)" } ?? "n/a"
+            let aWins = llm.map { "\($0.challengerWins)" } ?? "n/a"
             let wWins = llm.map { "\($0.whisperWins)" } ?? "n/a"
             let bothOk = llm.map { "\($0.bothAcceptable)" } ?? "n/a"
             let unk = llm.map { "\($0.unknown)" } ?? "n/a"
-            let aHighLoss = llm.map { "\($0.appleHighLosses)" } ?? "n/a"
+            let aHighLoss = llm.map { "\($0.challengerHighLosses)" } ?? "n/a"
             let wHighLoss = llm.map { "\($0.whisperHighLosses)" } ?? "n/a"
 
-            let medStart = mtg.timingAppleVsWhisper?.startStats.medianAbs.map { fmt3($0) + "s" } ?? "n/a"
-            let spkAgree = mtg.speakerAgreementAW?.timeAgreement.map { fmtPct($0) } ?? "n/a"
+            let medStart = mtg.timingChallengerVsWhisper?.startStats.medianAbs.map { fmt3($0) + "s" } ?? "n/a"
+            let spkAgree = mtg.speakerAgreementCW?.timeAgreement.map { fmtPct($0) } ?? "n/a"
             let flagStr = mtg.flags.isEmpty ? "—" : mtg.flags.joined(separator: ", ")
 
             lines.append("| \(mtg.meetingID) | \(dur) | \(spkrs) | \(aWER) | \(wWER) | \(awWER) | \(aWins) | \(wWins) | \(bothOk) | \(unk) | \(aHighLoss) | \(wHighLoss) | \(medStart) | \(spkAgree) | \(flagStr) |")
@@ -155,15 +157,20 @@ public enum MarkdownRenderer {
     // MARK: - Speed
 
     static func renderSpeed(_ m: ReportModel, into lines: inout [String]) {
+        let cName = m.challengerDisplayName
         lines.append("## Speed")
         lines.append("")
-        lines.append("> Apple and Whisper run on different Macs. Speed comparisons are cross-machine.")
+        if m.challengerSameMachine {
+            lines.append("> \(cName) and Whisper run on the same Mac. Speed is directly comparable.")
+        } else {
+            lines.append("> \(cName) and Whisper run on different Macs. Speed comparisons are cross-machine.")
+        }
         lines.append("")
 
-        lines.append("| Meeting | Apple RTF | Apple machine | Whisper RTF | Whisper machine |")
+        lines.append("| Meeting | \(cName) RTF | \(cName) machine | Whisper RTF | Whisper machine |")
         lines.append("|---|---|---|---|---|")
         for mtg in m.meetings {
-            let aRTF = mtg.appleRTF.map { fmt2($0) + "x" } ?? "n/a"
+            let aRTF = mtg.challengerRTF.map { fmt2($0) + "x" } ?? "n/a"
             let wRTF = mtg.whisperRTF.map { fmt2($0) + "x" } ?? "n/a"
             let aMach = m.runnerMachine?.chip ?? "n/a"
             let wMach = m.homeMachine?.chip ?? "n/a"
@@ -175,6 +182,7 @@ public enum MarkdownRenderer {
     // MARK: - Accuracy
 
     static func renderAccuracy(_ m: ReportModel, into lines: inout [String]) {
+        let cName = m.challengerDisplayName
         lines.append("## Accuracy")
         lines.append("")
 
@@ -183,14 +191,14 @@ public enum MarkdownRenderer {
         lines.append("")
         lines.append("| Pair | Ref words | S | D | I | WER |")
         lines.append("|---|---|---|---|---|---|")
-        if let w = m.pooledWerAppleVsRef {
-            lines.append("| Apple vs Reference | \(w.refWords) | \(w.substitutions) | \(w.deletions) | \(w.insertions) | \(fmtPctOpt(w.wer)) |")
+        if let w = m.pooledWerChallengerVsRef {
+            lines.append("| \(cName) vs Reference | \(w.refWords) | \(w.substitutions) | \(w.deletions) | \(w.insertions) | \(fmtPctOpt(w.wer)) |")
         }
         if let w = m.pooledWerWhisperVsRef {
             lines.append("| Whisper vs Reference | \(w.refWords) | \(w.substitutions) | \(w.deletions) | \(w.insertions) | \(fmtPctOpt(w.wer)) |")
         }
-        if let w = m.pooledWerAppleVsWhisper {
-            lines.append("| Apple vs Whisper (disagreement) | \(w.refWords) | \(w.substitutions) | \(w.deletions) | \(w.insertions) | \(fmtPctOpt(w.wer)) |")
+        if let w = m.pooledWerChallengerVsWhisper {
+            lines.append("| \(cName) vs Whisper (disagreement) | \(w.refWords) | \(w.substitutions) | \(w.deletions) | \(w.insertions) | \(fmtPctOpt(w.wer)) |")
         }
         lines.append("")
 
@@ -214,6 +222,7 @@ public enum MarkdownRenderer {
     // MARK: - LLM Judgement
 
     static func renderLLMJudgement(_ m: ReportModel, into lines: inout [String]) {
+        let cName = m.challengerDisplayName
         lines.append("### LLM Judgement")
         lines.append("")
 
@@ -229,7 +238,7 @@ public enum MarkdownRenderer {
         // Per-engine overall wins by severity.
         lines.append("| Decision | Low | Med | High | Total |")
         lines.append("|---|---|---|---|---|")
-        lines.append("| Apple wins | \(llm.appleWins.low) | \(llm.appleWins.med) | \(llm.appleWins.high) | \(llm.appleWins.total) |")
+        lines.append("| \(cName) wins | \(llm.challengerWins.low) | \(llm.challengerWins.med) | \(llm.challengerWins.high) | \(llm.challengerWins.total) |")
         lines.append("| Whisper wins | \(llm.whisperWins.low) | \(llm.whisperWins.med) | \(llm.whisperWins.high) | \(llm.whisperWins.total) |")
         lines.append("| Both acceptable | — | — | — | \(llm.bothAcceptable) |")
         lines.append("| Unknown | — | — | — | \(llm.unknown) |")
@@ -245,11 +254,11 @@ public enum MarkdownRenderer {
         if !llm.mistakesThatMatter.isEmpty {
             lines.append("### Mistakes That Matter")
             lines.append("")
-            lines.append("| Meeting | Time | Decision | Severity | Apple | Whisper | Reference |")
+            lines.append("| Meeting | Time | Decision | Severity | \(cName) | Whisper | Reference |")
             lines.append("|---|---|---|---|---|---|---|")
             for entry in llm.mistakesThatMatter {
                 let ref = entry.referenceText.map { truncate($0, 120) } ?? "—"
-                lines.append("| \(entry.meetingID) | \(entry.time) | \(entry.decision) | \(entry.severity) | \(truncate(entry.appleText, 120)) | \(truncate(entry.whisperText, 120)) | \(ref) |")
+                lines.append("| \(entry.meetingID) | \(entry.time) | \(entry.decision) | \(entry.severity) | \(truncate(entry.challengerText, 120)) | \(truncate(entry.whisperText, 120)) | \(ref) |")
             }
             lines.append("")
         }
@@ -258,13 +267,14 @@ public enum MarkdownRenderer {
     // MARK: - Text quality
 
     static func renderTextQuality(_ m: ReportModel, into lines: inout [String]) {
+        let cName = m.challengerDisplayName
         lines.append("## Text Quality")
         lines.append("")
-        lines.append("| Metric | Apple | Whisper | Reference |")
+        lines.append("| Metric | \(cName) | Whisper | Reference |")
         lines.append("|---|---|---|---|")
 
         // Aggregate across meetings.
-        let aq = m.meetings.compactMap(\.textQualityApple)
+        let aq = m.meetings.compactMap(\.textQualityChallenger)
         let wq = m.meetings.compactMap(\.textQualityWhisper)
         let rq = m.meetings.compactMap(\.textQualityReference)
 
@@ -278,16 +288,17 @@ public enum MarkdownRenderer {
     // MARK: - Timing
 
     static func renderTiming(_ m: ReportModel, into lines: inout [String]) {
+        let cName = m.challengerDisplayName
         lines.append("## Word Timing")
         lines.append("")
 
-        if let t = m.overallTimingAW {
-            renderTimingPair(t, label: "Apple vs Whisper", into: &lines)
+        if let t = m.overallTimingCW {
+            renderTimingPair(t, label: "\(cName) vs Whisper", into: &lines)
         }
-        if let t = m.overallTimingAR {
-            renderTimingPair(t, label: "Apple vs Reference", into: &lines)
+        if let t = m.overallTimingCR {
+            renderTimingPair(t, label: "\(cName) vs Reference", into: &lines)
         } else {
-            lines.append("Apple vs Reference timing: n/a (no reference word times)")
+            lines.append("\(cName) vs Reference timing: n/a (no reference word times)")
             lines.append("")
         }
         if let t = m.overallTimingWR {
@@ -297,10 +308,10 @@ public enum MarkdownRenderer {
             lines.append("")
         }
 
-        // Apple run granularity.
-        let allStats = m.meetings.compactMap(\.appleRunStats)
+        // Challenger run granularity.
+        let allStats = m.meetings.compactMap(\.challengerRunStats)
         if !allStats.isEmpty {
-            lines.append("### Apple Run Granularity")
+            lines.append("### \(cName) Run Granularity")
             lines.append("")
             var totalRuns = 0
             var aggClass: [String: Int] = [:]
@@ -349,21 +360,22 @@ public enum MarkdownRenderer {
     // MARK: - Speakers
 
     static func renderSpeakers(_ m: ReportModel, into lines: inout [String]) {
+        let cName = m.challengerDisplayName
         lines.append("## Speaker Alignment")
         lines.append("")
 
-        if let ag = m.overallSpeakerAgreementAW {
-            lines.append("### Apple vs Whisper Agreement")
+        if let ag = m.overallSpeakerAgreementCW {
+            lines.append("### \(cName) vs Whisper Agreement")
             lines.append("")
             lines.append("- Time agreement: \(ag.timeAgreement.map { fmtPct($0) } ?? "n/a")")
             lines.append("- Word agreement: \(ag.wordAgreement.map { fmtPct($0) } ?? "n/a")")
             lines.append("")
         }
 
-        if let ag = m.overallSpeakerAgreementAR {
-            lines.append("### Apple vs Reference Agreement")
+        if let ag = m.overallSpeakerAgreementCR {
+            lines.append("### \(cName) vs Reference Agreement")
             lines.append("")
-            lines.append("> Uses the same diarization as A-W; only the bridged engine differs.")
+            lines.append("> Uses the same diarization as C-W; only the bridged engine differs.")
             lines.append("")
             lines.append("- Time agreement: \(ag.timeAgreement.map { fmtPct($0) } ?? "n/a")")
             lines.append("- Word agreement: \(ag.wordAgreement.map { fmtPct($0) } ?? "n/a")")
@@ -373,7 +385,7 @@ public enum MarkdownRenderer {
         if let ag = m.overallSpeakerAgreementWR {
             lines.append("### Whisper vs Reference Agreement")
             lines.append("")
-            lines.append("> Uses the same diarization as A-W; only the bridged engine differs.")
+            lines.append("> Uses the same diarization as C-W; only the bridged engine differs.")
             lines.append("")
             lines.append("- Time agreement: \(ag.timeAgreement.map { fmtPct($0) } ?? "n/a")")
             lines.append("- Word agreement: \(ag.wordAgreement.map { fmtPct($0) } ?? "n/a")")
@@ -381,12 +393,12 @@ public enum MarkdownRenderer {
         }
 
         // Segment stats table.
-        let aSegs = m.meetings.compactMap(\.segmentStatsApple)
+        let aSegs = m.meetings.compactMap(\.segmentStatsChallenger)
         let wSegs = m.meetings.compactMap(\.segmentStatsWhisper)
         if !aSegs.isEmpty || !wSegs.isEmpty {
             lines.append("### Segment Statistics")
             lines.append("")
-            lines.append("| Metric | Apple | Whisper |")
+            lines.append("| Metric | \(cName) | Whisper |")
             lines.append("|---|---|---|")
             lines.append("| Total segments | \(aSegs.reduce(0) { $0 + $1.segmentCount }) | \(wSegs.reduce(0) { $0 + $1.segmentCount }) |")
             lines.append("| Total turns | \(aSegs.reduce(0) { $0 + $1.turnCount }) | \(wSegs.reduce(0) { $0 + $1.turnCount }) |")
@@ -402,7 +414,7 @@ public enum MarkdownRenderer {
         if !allDisagreements.isEmpty {
             lines.append("### Speaker Disagreement Sample (top 20)")
             lines.append("")
-            lines.append("| Meeting | Time | Words | Speaker W | Speaker A | Nearest boundary |")
+            lines.append("| Meeting | Time | Words | Speaker W | Speaker \(cName) | Nearest boundary |")
             lines.append("|---|---|---|---|---|---|")
             for (mid, run) in allDisagreements.prefix(20) {
                 let time = run.timeStart.map { formatMmSs($0) } ?? "—"
@@ -416,21 +428,22 @@ public enum MarkdownRenderer {
     // MARK: - Other
 
     static func renderOther(_ m: ReportModel, into lines: inout [String]) {
+        let cName = m.challengerDisplayName
         lines.append("## Other")
         lines.append("")
 
         // Stability.
         lines.append("### Stability")
         lines.append("")
-        let appleCompleted = m.meetings.filter { $0.appleStatus == "completed" }.count
-        let appleFailed = m.meetings.filter { $0.appleStatus == "failed" }.count
+        let challengerCompleted = m.meetings.filter { $0.challengerStatus == "completed" }.count
+        let challengerFailed = m.meetings.filter { $0.challengerStatus == "failed" }.count
         let whisperCompleted = m.meetings.filter { $0.whisperStatus == "completed" }.count
         let whisperFailed = m.meetings.filter { $0.whisperStatus == "failed" }.count
         let refCompleted = m.meetings.filter { $0.referenceStatus == "completed" }.count
         let refFailed = m.meetings.filter { $0.referenceStatus == "failed" }.count
         lines.append("| Engine | Completed | Failed |")
         lines.append("|---|---|---|")
-        lines.append("| Apple | \(appleCompleted) | \(appleFailed) |")
+        lines.append("| \(cName) | \(challengerCompleted) | \(challengerFailed) |")
         lines.append("| Whisper | \(whisperCompleted) | \(whisperFailed) |")
         lines.append("| Reference | \(refCompleted) | \(refFailed) |")
         lines.append("")
@@ -445,7 +458,7 @@ public enum MarkdownRenderer {
         renderMemory(m, into: &lines)
 
         // Locale coverage.
-        let unsupported = m.meetings.filter { $0.appleStatus == "unsupported locale" }
+        let unsupported = m.meetings.filter { $0.challengerStatus == "unsupported locale" }
         if !unsupported.isEmpty {
             lines.append("### Locale Coverage")
             lines.append("")
@@ -460,7 +473,7 @@ public enum MarkdownRenderer {
 
     static func renderMemory(_ m: ReportModel, into lines: inout [String]) {
         let hasMemory = m.meetings.contains {
-            $0.appleMemory != nil || $0.whisperMemory != nil || $0.diarizationMemory != nil
+            $0.challengerMemory != nil || $0.whisperMemory != nil || $0.diarizationMemory != nil
         }
         guard hasMemory else { return }
 
@@ -470,8 +483,8 @@ public enum MarkdownRenderer {
         lines.append("|---|---|---|---|---|")
 
         for mtg in m.meetings {
-            if let mem = mtg.appleMemory {
-                renderMemoryRow(mtg.meetingID, engine: "Apple", mem: mem, into: &lines)
+            if let mem = mtg.challengerMemory {
+                renderMemoryRow(mtg.meetingID, engine: m.challengerDisplayName, mem: mem, into: &lines)
             }
             if let mem = mtg.whisperMemory {
                 renderMemoryRow(mtg.meetingID, engine: "Whisper", mem: mem, into: &lines)
@@ -508,22 +521,24 @@ public enum MarkdownRenderer {
     // MARK: - Caveats
 
     static func renderCaveats(_ m: ReportModel, into lines: inout [String]) {
+        let cName = m.challengerDisplayName
         lines.append("## Caveats")
         lines.append("")
 
         // Standard caveats.
+        let speedCaveat = m.challengerSameMachine
+            ? "\(cName) and Whisper run on the same machine; speed is directly comparable."
+            : "\(cName) and Whisper run on different machines; speed comparisons are cross-machine and not directly comparable."
         var caveats = [
-            "Apple and Whisper run on different machines; speed comparisons are cross-machine and not directly comparable.",
+            speedCaveat,
             "The reference model is a SOTA approximation, not ground truth. WER measures distance from it, not absolute accuracy.",
             "Text normalization (lowercase, punctuation removed, contractions expanded, numbers spelled out, fillers removed) may hide or introduce small differences.",
-            "Apple SpeechTranscriber was run with alternatives enabled; production would not use alternatives.",
-            "The Apple speech asset version is unknown (assets update silently).",
         ]
 
         // Add per-meeting failure caveats.
         for mtg in m.meetings {
-            if mtg.appleStatus == "failed" {
-                caveats.append("\(mtg.meetingID): Apple failed — excluded from Apple metrics.")
+            if mtg.challengerStatus == "failed" {
+                caveats.append("\(mtg.meetingID): \(cName) failed — excluded from \(cName) metrics.")
             }
             if mtg.whisperStatus == "failed" {
                 caveats.append("\(mtg.meetingID): Whisper failed — excluded from Whisper metrics.")

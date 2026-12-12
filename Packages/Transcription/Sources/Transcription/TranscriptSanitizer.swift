@@ -65,7 +65,8 @@ public enum TranscriptSanitizer {
             segments: segments,
             embeddingSets: result.embeddingSets,
             speakerSpeechDurations: result.speakerSpeechDurations,
-            processingDuration: result.processingDuration
+            processingDuration: result.processingDuration,
+            vocabularyApplied: result.vocabularyApplied
         )
     }
 

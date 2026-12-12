@@ -615,3 +615,59 @@ struct SettingsCalendarReloadTests {
         #expect(viewModel.calendarGroups.isEmpty)
     }
 }
+
+// MARK: - Speech models request (consumable flag)
+
+@Suite("SettingsViewModel -- consumeSpeechModelsRequest")
+@MainActor
+struct SettingsSpeechModelsRequestTests {
+    @Test("consumeSpeechModelsRequest returns true and resets pending flag")
+    func consumeReturnsTrueWhenPending() throws {
+        let fixture = try makeCoreFixture()
+        defer { fixture.cleanup() }
+        let viewModel = SettingsViewModel(core: fixture.core)
+
+        viewModel.showSpeechModelsRequested = true
+        #expect(viewModel.consumeSpeechModelsRequest() == true)
+        #expect(viewModel.showSpeechModelsRequested == false)
+    }
+
+    @Test("consumeSpeechModelsRequest returns false when no request pending")
+    func consumeReturnsFalseWhenNotPending() throws {
+        let fixture = try makeCoreFixture()
+        defer { fixture.cleanup() }
+        let viewModel = SettingsViewModel(core: fixture.core)
+
+        // Default is false
+        #expect(viewModel.consumeSpeechModelsRequest() == false)
+        #expect(viewModel.showSpeechModelsRequested == false)
+    }
+
+    @Test("consumeSpeechModelsRequest is consumed once — second call returns false")
+    func consumeIsOneShot() throws {
+        let fixture = try makeCoreFixture()
+        defer { fixture.cleanup() }
+        let viewModel = SettingsViewModel(core: fixture.core)
+
+        viewModel.showSpeechModelsRequested = true
+        #expect(viewModel.consumeSpeechModelsRequest() == true)
+        // Second call must return false (already consumed)
+        #expect(viewModel.consumeSpeechModelsRequest() == false)
+    }
+
+    @Test("consumeSpeechModelsRequest honours a second request after the first is consumed")
+    func consumeHonoursSecondRequest() throws {
+        let fixture = try makeCoreFixture()
+        defer { fixture.cleanup() }
+        let viewModel = SettingsViewModel(core: fixture.core)
+
+        // First request
+        viewModel.showSpeechModelsRequested = true
+        #expect(viewModel.consumeSpeechModelsRequest() == true)
+
+        // Second request (e.g. user taps upgrade prompt again)
+        viewModel.showSpeechModelsRequested = true
+        #expect(viewModel.consumeSpeechModelsRequest() == true)
+        #expect(viewModel.showSpeechModelsRequested == false)
+    }
+}

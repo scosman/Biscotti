@@ -38,9 +38,9 @@ public enum AnalyzePrepPipeline {
         for inputs in meetingInputs {
             let mid = inputs.meetingID
 
-            // Need both Apple and Whisper for disagreement analysis.
-            guard let apple = inputs.apple, let whisper = inputs.whisper else {
-                log.log("\(mid): skipped (need both Apple and Whisper)")
+            // Need both challenger and Whisper for disagreement analysis.
+            guard let challenger = inputs.challenger, let whisper = inputs.whisper else {
+                log.log("\(mid): skipped (need both challenger and Whisper)")
                 continue
             }
 
@@ -50,7 +50,7 @@ public enum AnalyzePrepPipeline {
             }
 
             // Normalize tokens.
-            let aToks = Normalizer.tokens(for: apple.words)
+            let aToks = Normalizer.tokens(for: challenger.words)
             let wToks = Normalizer.tokens(for: whisper.words)
 
             // Need reference tokens for tie-break (but regions need only A vs W).
@@ -70,16 +70,16 @@ public enum AnalyzePrepPipeline {
             let regions: [DisagreementRegion]
             if !rToks.isEmpty {
                 let tb = TieBreak.analyze(
-                    appleTokens: aToks, whisperTokens: wToks, refTokens: rToks,
-                    appleWords: apple.words, whisperWords: whisper.words, refWords: refWords
+                    challengerTokens: aToks, whisperTokens: wToks, refTokens: rToks,
+                    challengerWords: challenger.words, whisperWords: whisper.words, refWords: refWords
                 )
                 regions = tb.regions
             } else {
                 // Without reference, build regions from A-vs-W alignment only.
                 // Use empty ref tokens -> regions will have empty ref text.
                 let tb = TieBreak.analyze(
-                    appleTokens: aToks, whisperTokens: wToks, refTokens: [],
-                    appleWords: apple.words, whisperWords: whisper.words, refWords: []
+                    challengerTokens: aToks, whisperTokens: wToks, refTokens: [],
+                    challengerWords: challenger.words, whisperWords: whisper.words, refWords: []
                 )
                 regions = tb.regions
             }
@@ -90,7 +90,7 @@ public enum AnalyzePrepPipeline {
                 meetingID: mid,
                 hasReference: hasReference,
                 referenceWords: inputs.reference?.words,
-                appleWords: apple.words,
+                challengerWords: challenger.words,
                 whisperWords: whisper.words
             )
 

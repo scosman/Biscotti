@@ -56,4 +56,12 @@ import Foundation
 @objc public protocol TranscriberStatusReporting {
     /// Report a human-readable download status message for the current stage.
     func reportDownloadStatus(_ status: String)
+
+    /// Report overall download progress as a mapped fraction in [0, 1].
+    ///
+    /// Sent alongside `reportDownloadStatus` during Fluid model downloads.
+    /// The fraction is an overall estimate (mapped from FluidAudio's per-call
+    /// signals, not raw byte counts). The worker throttles calls (>= 1 %
+    /// change, monotonic) so the XPC channel is not flooded.
+    func reportDownloadProgress(_ fraction: Double)
 }

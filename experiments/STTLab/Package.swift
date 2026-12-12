@@ -32,6 +32,7 @@ let package = Package(
                 "STTLabAnalysis",
                 .product(name: "Transcription", package: "Transcription"),
                 .product(name: "DataStore", package: "BiscottiKit"),
+                .product(name: "Vocabulary", package: "BiscottiKit"),
                 .product(name: "WhisperKit", package: "argmax-oss-swift"),
                 .product(name: "SpeakerKit", package: "argmax-oss-swift")
             ],
@@ -66,7 +67,8 @@ let package = Package(
             dependencies: [
                 "STTLabHome", "STTLabCore", "STTLabAnalysis",
                 .product(name: "WhisperKit", package: "argmax-oss-swift"),
-                .product(name: "SpeakerKit", package: "argmax-oss-swift")
+                .product(name: "SpeakerKit", package: "argmax-oss-swift"),
+                .product(name: "Transcription", package: "Transcription")
             ],
             path: "Tests/STTLabHomeTests"
         ),

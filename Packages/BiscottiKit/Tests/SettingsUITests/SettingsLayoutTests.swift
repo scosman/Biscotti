@@ -33,14 +33,6 @@ struct SettingsLayoutTests {
         )
     }
 
-    /// customVocabularyHeaderCaption is used directly in the header HStack,
-    /// so this assertion verifies the rendered caption text. Remove the
-    /// caption (and this test) when the feature leaves beta.
-    @Test("Custom Vocabulary header caption marks the feature as beta")
-    func customVocabularyHeaderCaption() {
-        #expect(SettingsView.customVocabularyHeaderCaption == "Beta")
-    }
-
     /// The Import/Export row titles and subtitles render directly in the
     /// section, and the "Learn more" link opens the user-facing guide.
     @Test("Import/Export row copy and guide URL match the spec")

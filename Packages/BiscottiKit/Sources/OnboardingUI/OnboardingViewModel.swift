@@ -188,6 +188,9 @@ public final class OnboardingViewModel {
     public func advance() async {
         if currentStep == .modelDownload {
             await core.speechEngines.persistTargetIfUnset()
+            // A new user has just seen the current models — mark the generation
+            // so the "New models available" sidebar prompt doesn't show.
+            await core.speechEngines.markModelGenerationSeen()
         }
         await proceed()
     }

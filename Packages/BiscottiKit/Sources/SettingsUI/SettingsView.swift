@@ -31,6 +31,9 @@ public struct SettingsView: View {
     /// (`SettingsMCPRow.swift`) can present the toggle-on confirmation
     /// alert (functional spec §2.1).
     @State var showMCPConfirm = false
+    /// Internal (not private) so the cross-file Ignored Apps row extension
+    /// (`SettingsIgnoredAppsRow.swift`) can present its sheet.
+    @State var showIgnoredAppsSheet = false
 
     public init(viewModel: SettingsViewModel) {
         self.viewModel = viewModel
@@ -51,10 +54,6 @@ public struct SettingsView: View {
 
     /// Muted caption trailing the AI Enhancements header.
     static let aiEnhancementsHeaderCaption = "AI runs locally on your Mac."
-
-    /// Muted caption trailing the Custom Vocabulary header, marking the
-    /// feature as in beta. Same treatment as `aiEnhancementsHeaderCaption`.
-    static let customVocabularyHeaderCaption = "Beta"
 
     /// Page-level heading, styled like content-page serif titles
     /// (EventPreview, MeetingDetail).
@@ -298,6 +297,11 @@ private extension SettingsView {
                 viewModel: SpeechModelSheetViewModel(core: viewModel.appCore)
             )
         }
+        .onChange(of: viewModel.showSpeechModelsRequested, initial: true) { _, _ in
+            if viewModel.consumeSpeechModelsRequest() {
+                showSpeechModels = true
+            }
+        }
         .sheet(item: $summaryPromptModel) { model in
             SummaryPromptSheet(
                 model: model,
@@ -436,6 +440,11 @@ private extension SettingsView {
                 )
                 .font(Tokens.metadataFont)
                 .foregroundStyle(Tokens.secondaryText)
+            }
+
+            // Ignored Apps (only while Monitor for Meetings is on)
+            if viewModel.monitorForMeetings {
+                ignoredAppsRow
             }
 
             // Row 2: Calendar Event Notifications

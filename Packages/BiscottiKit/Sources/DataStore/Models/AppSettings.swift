@@ -34,6 +34,17 @@ import SwiftData
     /// Whether meeting-detected notifications are presented.
     public var monitorForMeetings: Bool = true
 
+    /// JSON-encoded backing store for `ignoredMeetingApps` (same Data-backed
+    /// pattern as `customVocabularyData`).
+    private var ignoredMeetingAppsData = Data()
+
+    /// Bundle IDs that never trigger a meeting-detected notification, in the
+    /// order the user added them.
+    @Transient public var ignoredMeetingApps: [String] {
+        get { (try? JSONDecoder().decode([String].self, from: ignoredMeetingAppsData)) ?? [] }
+        set { ignoredMeetingAppsData = (try? JSONEncoder().encode(newValue)) ?? Data() }
+    }
+
     /// Whether recording auto-stops when all mic users leave.
     public var stopRecordingAutomatically: Bool = true
 
@@ -80,6 +91,22 @@ import SwiftData
     /// Empty means unresolved (default locale applies).
     public var appleSpeechLocale: String = ""
 
+    /// Generation counter for model awareness. Default 0 (never seen the
+    /// selection screen). Set to `SpeechEnginePolicy.currentModelGeneration`
+    /// when the user sees the model-choice sheet (any entry point), completes
+    /// onboarding's model step, or clicks the sidebar upgrade prompt. App-made
+    /// writes (persistTargetIfUnset, existing-user pin) do NOT set it.
+    /// The sidebar "New models available" prompt appears whenever this value
+    /// is less than the current generation.
+    public var sttEngineChosenInGeneration: Int = 0
+
+    /// Generation counter for the welcome alert. Default 0 (never shown).
+    /// Set to `SpeechEnginePolicy.currentModelGeneration` the first time the
+    /// welcome alert is presented. The alert shows on the first main-window
+    /// appearance when both `sttGenerationWelcomeShown` and
+    /// `sttEngineChosenInGeneration` are less than `currentModelGeneration`.
+    public var sttGenerationWelcomeShown: Int = 0
+
     /// JSON-encoded backing store for `enabledCalendarIDs`. Uses the same
     /// Data-backed pattern as `customVocabularyData` to avoid SwiftData's
     /// `[String]` materialization issues in SPM modules.
@@ -111,6 +138,7 @@ import SwiftData
         globalRecordShortcutEnabled: Bool = true,
         menuBarLeadTimeSeconds: Int = 3600,
         monitorForMeetings: Bool = true,
+        ignoredMeetingApps: [String] = [],
         stopRecordingAutomatically: Bool = true,
         calendarNotificationModeRaw: String = "allMeetings",
         onboardingComplete: Bool = false,
@@ -122,7 +150,9 @@ import SwiftData
         calendarVocabularyEnabled: Bool = true,
         mcpServerEnabled: Bool = false,
         sttEngineSelection: String = "",
-        appleSpeechLocale: String = ""
+        appleSpeechLocale: String = "",
+        sttEngineChosenInGeneration: Int = 0,
+        sttGenerationWelcomeShown: Int = 0
     ) {
         customVocabularyData = (try? JSONEncoder().encode(customVocabulary)) ?? Data()
         self.launchAtLogin = launchAtLogin
@@ -130,6 +160,7 @@ import SwiftData
         self.globalRecordShortcutEnabled = globalRecordShortcutEnabled
         self.menuBarLeadTimeSeconds = menuBarLeadTimeSeconds
         self.monitorForMeetings = monitorForMeetings
+        ignoredMeetingAppsData = (try? JSONEncoder().encode(ignoredMeetingApps)) ?? Data()
         self.stopRecordingAutomatically = stopRecordingAutomatically
         self.calendarNotificationModeRaw = calendarNotificationModeRaw
         self.onboardingComplete = onboardingComplete
@@ -144,5 +175,7 @@ import SwiftData
         self.mcpServerEnabled = mcpServerEnabled
         self.sttEngineSelection = sttEngineSelection
         self.appleSpeechLocale = appleSpeechLocale
+        self.sttEngineChosenInGeneration = sttEngineChosenInGeneration
+        self.sttGenerationWelcomeShown = sttGenerationWelcomeShown
     }
 }

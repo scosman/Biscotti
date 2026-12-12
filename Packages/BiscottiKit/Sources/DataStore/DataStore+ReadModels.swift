@@ -188,6 +188,9 @@ public struct AppSettingsData: Sendable, Equatable {
     public var menuBarLeadTimeSeconds: Int
     /// Whether meeting-detected notifications are presented.
     public var monitorForMeetings: Bool
+    /// Bundle IDs that never trigger a meeting-detected notification, in the
+    /// order the user added them.
+    public var ignoredMeetingApps: [String]
     /// Whether recording auto-stops when all mic users leave.
     public var stopRecordingAutomatically: Bool
     /// Which calendar events trigger pre-meeting notifications.
@@ -220,6 +223,16 @@ public struct AppSettingsData: Sendable, Equatable {
     /// Apple Speech locale identifier (e.g. "en_US"). Empty = unresolved.
     public var appleSpeechLocale: String
 
+    /// Generation counter for model awareness. Default 0 (never seen the
+    /// selection screen). The sidebar prompt appears when this is less than
+    /// `SpeechEnginePolicy.currentModelGeneration`.
+    public var sttEngineChosenInGeneration: Int
+
+    /// Generation counter for the welcome alert. Default 0 (never shown).
+    /// The alert appears when both this and `sttEngineChosenInGeneration`
+    /// are less than `SpeechEnginePolicy.currentModelGeneration`.
+    public var sttGenerationWelcomeShown: Int
+
     /// The shipped default for `customVocabularyEnabled` when the user has made
     /// no choice. Custom vocabulary is in beta, so it starts off. Flipping this
     /// to `true` turns the feature on for everyone who never touched the
@@ -240,6 +253,7 @@ public struct AppSettingsData: Sendable, Equatable {
         globalRecordShortcutEnabled: Bool = true,
         menuBarLeadTimeSeconds: Int = 3600,
         monitorForMeetings: Bool = true,
+        ignoredMeetingApps: [String] = [],
         stopRecordingAutomatically: Bool = true,
         calendarNotificationMode: CalendarNotificationMode = .allMeetings,
         onboardingComplete: Bool = false,
@@ -251,7 +265,9 @@ public struct AppSettingsData: Sendable, Equatable {
         calendarVocabularyEnabled: Bool = true,
         mcpServerEnabled: Bool = false,
         sttEngineSelection: String = "",
-        appleSpeechLocale: String = ""
+        appleSpeechLocale: String = "",
+        sttEngineChosenInGeneration: Int = 0,
+        sttGenerationWelcomeShown: Int = 0
     ) {
         self.customVocabulary = customVocabulary
         self.launchAtLogin = launchAtLogin
@@ -259,6 +275,7 @@ public struct AppSettingsData: Sendable, Equatable {
         self.globalRecordShortcutEnabled = globalRecordShortcutEnabled
         self.menuBarLeadTimeSeconds = menuBarLeadTimeSeconds
         self.monitorForMeetings = monitorForMeetings
+        self.ignoredMeetingApps = ignoredMeetingApps
         self.stopRecordingAutomatically = stopRecordingAutomatically
         self.calendarNotificationMode = calendarNotificationMode
         self.onboardingComplete = onboardingComplete
@@ -271,6 +288,8 @@ public struct AppSettingsData: Sendable, Equatable {
         self.mcpServerEnabled = mcpServerEnabled
         self.sttEngineSelection = sttEngineSelection
         self.appleSpeechLocale = appleSpeechLocale
+        self.sttEngineChosenInGeneration = sttEngineChosenInGeneration
+        self.sttGenerationWelcomeShown = sttGenerationWelcomeShown
     }
 }
 
@@ -632,6 +651,7 @@ public extension DataStore {
                 globalRecordShortcutEnabled: existing.globalRecordShortcutEnabled,
                 menuBarLeadTimeSeconds: existing.menuBarLeadTimeSeconds,
                 monitorForMeetings: existing.monitorForMeetings,
+                ignoredMeetingApps: existing.ignoredMeetingApps,
                 stopRecordingAutomatically: existing.stopRecordingAutomatically,
                 calendarNotificationMode: CalendarNotificationMode(raw: existing.calendarNotificationModeRaw),
                 onboardingComplete: existing.onboardingComplete,
@@ -643,7 +663,9 @@ public extension DataStore {
                 calendarVocabularyEnabled: existing.calendarVocabularyEnabled,
                 mcpServerEnabled: existing.mcpServerEnabled,
                 sttEngineSelection: existing.sttEngineSelection,
-                appleSpeechLocale: existing.appleSpeechLocale
+                appleSpeechLocale: existing.appleSpeechLocale,
+                sttEngineChosenInGeneration: existing.sttEngineChosenInGeneration,
+                sttGenerationWelcomeShown: existing.sttGenerationWelcomeShown
             )
         }
         // Create the singleton with defaults
@@ -654,7 +676,16 @@ public extension DataStore {
     }
 
     /// Reads the settings, applies a mutation, and persists the result.
-    func updateSettings(_ mutate: @Sendable (inout AppSettingsData) -> Void) throws {
+    ///
+    /// Returns the settings as saved, so a caller that edits a field
+    /// relative to its stored value (e.g. appending to a list) can adopt
+    /// the result. If the save fails, the pending changes are discarded
+    /// before the error propagates, so a later successful save cannot
+    /// persist them.
+    @discardableResult
+    func updateSettings( // swiftlint:disable:this function_body_length
+        _ mutate: @Sendable (inout AppSettingsData) -> Void
+    ) throws -> AppSettingsData {
         let descriptor = FetchDescriptor<AppSettings>()
         let model: AppSettings
         if let existing = try context.fetch(descriptor).first {
@@ -672,6 +703,7 @@ public extension DataStore {
             globalRecordShortcutEnabled: model.globalRecordShortcutEnabled,
             menuBarLeadTimeSeconds: model.menuBarLeadTimeSeconds,
             monitorForMeetings: model.monitorForMeetings,
+            ignoredMeetingApps: model.ignoredMeetingApps,
             stopRecordingAutomatically: model.stopRecordingAutomatically,
             calendarNotificationMode: CalendarNotificationMode(raw: model.calendarNotificationModeRaw),
             onboardingComplete: model.onboardingComplete,
@@ -683,7 +715,9 @@ public extension DataStore {
             calendarVocabularyEnabled: model.calendarVocabularyEnabled,
             mcpServerEnabled: model.mcpServerEnabled,
             sttEngineSelection: model.sttEngineSelection,
-            appleSpeechLocale: model.appleSpeechLocale
+            appleSpeechLocale: model.appleSpeechLocale,
+            sttEngineChosenInGeneration: model.sttEngineChosenInGeneration,
+            sttGenerationWelcomeShown: model.sttGenerationWelcomeShown
         )
         mutate(&dto)
 
@@ -693,6 +727,7 @@ public extension DataStore {
         model.globalRecordShortcutEnabled = dto.globalRecordShortcutEnabled
         model.menuBarLeadTimeSeconds = dto.menuBarLeadTimeSeconds
         model.monitorForMeetings = dto.monitorForMeetings
+        model.ignoredMeetingApps = dto.ignoredMeetingApps
         model.stopRecordingAutomatically = dto.stopRecordingAutomatically
         model.calendarNotificationModeRaw = dto.calendarNotificationMode.rawValue
         model.onboardingComplete = dto.onboardingComplete
@@ -705,7 +740,15 @@ public extension DataStore {
         model.mcpServerEnabled = dto.mcpServerEnabled
         model.sttEngineSelection = dto.sttEngineSelection
         model.appleSpeechLocale = dto.appleSpeechLocale
-        try save()
+        model.sttEngineChosenInGeneration = dto.sttEngineChosenInGeneration
+        model.sttGenerationWelcomeShown = dto.sttGenerationWelcomeShown
+        do {
+            try save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+        return dto
     }
 
     // MARK: - Calendar context

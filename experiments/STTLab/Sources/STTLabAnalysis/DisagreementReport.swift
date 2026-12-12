@@ -42,7 +42,7 @@ public struct DisagreementReportFile: Codable, Sendable {
                 meetingId: meetingId,
                 reportFingerprint: "COPY_FROM_REPORT",
                 decisions: disagreements.prefix(1).map { entry in
-                    DecisionEntry(id: entry.id, decision: "apple_wins",
+                    DecisionEntry(id: entry.id, decision: "challenger_wins",
                                   severity: "low", note: "example")
                 }
             )
@@ -62,9 +62,9 @@ public struct DisagreementReportFile: Codable, Sendable {
     static let defaultInstructions = """
     You are judging transcription quality for Biscotti, a meeting recorder whose transcripts \
     feed summaries, search, and action items. For each disagreement region, three transcript \
-    excerpts are shown: Apple (on-device candidate), Whisper (on-device current production), \
+    excerpts are shown: Challenger (on-device candidate), Whisper (on-device current production), \
     and Reference (a strong cloud model — good but not ground truth). Decide which local \
-    engine is better for that region. Decision values: "apple_wins" (Apple is clearly better), \
+    engine is better for that region. Decision values: "challenger_wins" (Challenger is clearly better), \
     "whisper_wins" (Whisper is clearly better), "both_acceptable" (e.g. "they are" vs \
     "they're", "five" vs "5", filler-word differences, punctuation-only, equivalent meaning), \
     "unknown" (cannot tell). Severity of the LOSING engine's mistake: "low" (minor, unlikely \
@@ -79,16 +79,16 @@ public struct DisagreementReportFile: Codable, Sendable {
 
 /// Engine description block.
 public struct EngineDescriptions: Codable, Sendable {
-    public var apple: String
+    public var challenger: String
     public var whisper: String
     public var reference: String
 
     public init(
-        apple: String = "Apple SpeechTranscriber (on-device, candidate)",
+        challenger: String = "Challenger engine (on-device candidate)",
         whisper: String = "WhisperKit large-v3-turbo (on-device, current production)",
         reference: String = "MAI-Transcribe 2 (cloud SOTA; strong but not ground truth)"
     ) {
-        self.apple = apple
+        self.challenger = challenger
         self.whisper = whisper
         self.reference = reference
     }
@@ -116,7 +116,7 @@ public struct DisagreementEntry: Codable, Sendable, Equatable {
     public var startSeconds: Double
     public var endSeconds: Double
     public var time: String
-    public var apple: String
+    public var challenger: String
     public var whisper: String
     public var reference: String?
     public var contextBefore: String
@@ -126,19 +126,19 @@ public struct DisagreementEntry: Codable, Sendable, Equatable {
         case id
         case startSeconds = "start_seconds"
         case endSeconds = "end_seconds"
-        case time, apple, whisper, reference
+        case time, challenger, whisper, reference
         case contextBefore = "context_before"
         case contextAfter = "context_after"
     }
 
     public init(id: String, startSeconds: Double, endSeconds: Double, time: String,
-                apple: String, whisper: String, reference: String?,
+                challenger: String, whisper: String, reference: String?,
                 contextBefore: String, contextAfter: String) {
         self.id = id
         self.startSeconds = startSeconds
         self.endSeconds = endSeconds
         self.time = time
-        self.apple = apple
+        self.challenger = challenger
         self.whisper = whisper
         self.reference = reference
         self.contextBefore = contextBefore
@@ -153,7 +153,7 @@ public struct DisagreementEntry: Codable, Sendable, Equatable {
         try c.encode(startSeconds, forKey: .startSeconds)
         try c.encode(endSeconds, forKey: .endSeconds)
         try c.encode(time, forKey: .time)
-        try c.encode(apple, forKey: .apple)
+        try c.encode(challenger, forKey: .challenger)
         try c.encode(whisper, forKey: .whisper)
         if let reference {
             try c.encode(reference, forKey: .reference)
@@ -209,7 +209,7 @@ public struct DecisionEntry: Codable, Sendable {
 
 /// Normalized decision value.
 public enum LLMDecisionValue: String, Codable, Sendable, CaseIterable {
-    case appleWins = "apple_wins"
+    case challengerWins = "challenger_wins"
     case whisperWins = "whisper_wins"
     case bothAcceptable = "both_acceptable"
     case unknown
@@ -231,7 +231,7 @@ public struct ParsedDecision: Codable, Sendable {
     public var decision: LLMDecisionValue
     public var severity: LLMSeverity
     public var note: String?
-    public var appleText: String
+    public var challengerText: String
     public var whisperText: String
     public var referenceText: String?
     public var time: String
@@ -239,14 +239,14 @@ public struct ParsedDecision: Codable, Sendable {
     public var meetingID: String
 
     public init(id: String, decision: LLMDecisionValue, severity: LLMSeverity,
-                note: String? = nil, appleText: String = "", whisperText: String = "",
+                note: String? = nil, challengerText: String = "", whisperText: String = "",
                 referenceText: String? = nil, time: String = "", startSeconds: Double = 0,
                 meetingID: String = "") {
         self.id = id
         self.decision = decision
         self.severity = severity
         self.note = note
-        self.appleText = appleText
+        self.challengerText = challengerText
         self.whisperText = whisperText
         self.referenceText = referenceText
         self.time = time
@@ -293,7 +293,7 @@ public enum DecisionParser {
             let decisions = reportEntries.map { entry in
                 ParsedDecision(
                     id: entry.id, decision: .undecided, severity: .unknown,
-                    appleText: entry.apple, whisperText: entry.whisper,
+                    challengerText: entry.challenger, whisperText: entry.whisper,
                     referenceText: entry.reference, time: entry.time,
                     startSeconds: entry.startSeconds, meetingID: meetingID
                 )
@@ -314,7 +314,7 @@ public enum DecisionParser {
             let decisions = reportEntries.map { entry in
                 ParsedDecision(
                     id: entry.id, decision: .undecided, severity: .unknown,
-                    appleText: entry.apple, whisperText: entry.whisper,
+                    challengerText: entry.challenger, whisperText: entry.whisper,
                     referenceText: entry.reference, time: entry.time,
                     startSeconds: entry.startSeconds, meetingID: meetingID
                 )
@@ -349,7 +349,7 @@ public enum DecisionParser {
                 // Missing decision for this ID.
                 parsed.append(ParsedDecision(
                     id: entry.id, decision: .undecided, severity: .unknown,
-                    appleText: entry.apple, whisperText: entry.whisper,
+                    challengerText: entry.challenger, whisperText: entry.whisper,
                     referenceText: entry.reference, time: entry.time,
                     startSeconds: entry.startSeconds, meetingID: meetingID
                 ))
@@ -364,7 +364,7 @@ public enum DecisionParser {
             parsed.append(ParsedDecision(
                 id: entry.id, decision: decision, severity: severity,
                 note: raw.note,
-                appleText: entry.apple, whisperText: entry.whisper,
+                challengerText: entry.challenger, whisperText: entry.whisper,
                 referenceText: entry.reference, time: entry.time,
                 startSeconds: entry.startSeconds, meetingID: meetingID
             ))
@@ -382,7 +382,7 @@ public enum DecisionParser {
                                    warnings: inout [String]) -> LLMDecisionValue {
         let normalized = raw.lowercased().trimmingCharacters(in: .whitespaces)
         switch normalized {
-        case "apple_wins": return .appleWins
+        case "challenger_wins", "apple_wins": return .challengerWins
         case "whisper_wins": return .whisperWins
         case "both_acceptable", "both_ok": return .bothAcceptable
         case "unknown": return .unknown
@@ -420,7 +420,7 @@ public enum DisagreementReportBuilder {
         meetingID: String,
         hasReference: Bool,
         referenceWords: [EngineWord]?,
-        appleWords: [EngineWord]?,
+        challengerWords: [EngineWord]?,
         whisperWords: [EngineWord]?
     ) -> [DisagreementEntry] {
         // Sort regions by time (earliest start across all engines).
@@ -430,8 +430,8 @@ public enum DisagreementReportBuilder {
             return aStart < bStart
         }
 
-        // Build context source: prefer reference words, then whisper, then apple.
-        let contextWords: [EngineWord] = referenceWords ?? whisperWords ?? appleWords ?? []
+        // Build context source: prefer reference words, then whisper, then challenger.
+        let contextWords: [EngineWord] = referenceWords ?? whisperWords ?? challengerWords ?? []
 
         var entries: [DisagreementEntry] = []
         for (idx, region) in sorted.enumerated() {
@@ -453,7 +453,7 @@ public enum DisagreementReportBuilder {
                 startSeconds: (startSec * 100).rounded() / 100,
                 endSeconds: (endSec * 100).rounded() / 100,
                 time: timeStr,
-                apple: region.appleText,
+                challenger: region.appleText,
                 whisper: region.whisperText,
                 reference: hasReference ? region.refText : nil,
                 contextBefore: ctxBefore,
@@ -494,7 +494,7 @@ public enum DisagreementReportBuilder {
 public struct LLMJudgement: Codable, Sendable {
     public var meetingsJudged: Int
     public var meetingsNotJudged: Int
-    public var appleWins: SeverityCounts
+    public var challengerWins: SeverityCounts
     public var whisperWins: SeverityCounts
     public var bothAcceptable: Int
     public var unknown: Int
@@ -504,7 +504,7 @@ public struct LLMJudgement: Codable, Sendable {
     public var caveats: [String]
 
     public init(meetingsJudged: Int = 0, meetingsNotJudged: Int = 0,
-                appleWins: SeverityCounts = SeverityCounts(),
+                challengerWins: SeverityCounts = SeverityCounts(),
                 whisperWins: SeverityCounts = SeverityCounts(),
                 bothAcceptable: Int = 0, unknown: Int = 0,
                 undecided: Int = 0, invalid: Int = 0,
@@ -512,7 +512,7 @@ public struct LLMJudgement: Codable, Sendable {
                 caveats: [String] = []) {
         self.meetingsJudged = meetingsJudged
         self.meetingsNotJudged = meetingsNotJudged
-        self.appleWins = appleWins
+        self.challengerWins = challengerWins
         self.whisperWins = whisperWins
         self.bothAcceptable = bothAcceptable
         self.unknown = unknown
@@ -543,20 +543,20 @@ public struct MistakeEntry: Codable, Sendable {
     public var time: String
     public var decision: String
     public var severity: String
-    public var appleText: String
+    public var challengerText: String
     public var whisperText: String
     public var referenceText: String?
     public var startSeconds: Double
 
     public init(meetingID: String, time: String, decision: String, severity: String,
-                appleText: String, whisperText: String, referenceText: String? = nil,
+                challengerText: String, whisperText: String, referenceText: String? = nil,
                 startSeconds: Double = 0) {
         self.meetingID = meetingID
         self.time = time
         self.startSeconds = startSeconds
         self.decision = decision
         self.severity = severity
-        self.appleText = appleText
+        self.challengerText = challengerText
         self.whisperText = whisperText
         self.referenceText = referenceText
     }
@@ -565,27 +565,27 @@ public struct MistakeEntry: Codable, Sendable {
 /// Per-meeting LLM counts for the per-meeting table.
 public struct MeetingLLMCounts: Codable, Sendable {
     public var judged: Bool
-    public var appleWins: Int
+    public var challengerWins: Int
     public var whisperWins: Int
     public var bothAcceptable: Int
     public var unknown: Int
     public var undecided: Int
     public var invalid: Int
-    public var appleHighLosses: Int
+    public var challengerHighLosses: Int
     public var whisperHighLosses: Int
 
-    public init(judged: Bool = false, appleWins: Int = 0, whisperWins: Int = 0,
+    public init(judged: Bool = false, challengerWins: Int = 0, whisperWins: Int = 0,
                 bothAcceptable: Int = 0, unknown: Int = 0,
                 undecided: Int = 0, invalid: Int = 0,
-                appleHighLosses: Int = 0, whisperHighLosses: Int = 0) {
+                challengerHighLosses: Int = 0, whisperHighLosses: Int = 0) {
         self.judged = judged
-        self.appleWins = appleWins
+        self.challengerWins = challengerWins
         self.whisperWins = whisperWins
         self.bothAcceptable = bothAcceptable
         self.unknown = unknown
         self.undecided = undecided
         self.invalid = invalid
-        self.appleHighLosses = appleHighLosses
+        self.challengerHighLosses = challengerHighLosses
         self.whisperHighLosses = whisperHighLosses
     }
 }
@@ -616,23 +616,23 @@ public enum LLMJudgementAggregator {
 
             for d in result.decisions {
                 switch d.decision {
-                case .appleWins:
-                    counts.appleWins += 1
+                case .challengerWins:
+                    counts.challengerWins += 1
                     switch d.severity {
-                    case .low: overall.appleWins.low += 1
-                    case .med: overall.appleWins.med += 1
+                    case .low: overall.challengerWins.low += 1
+                    case .med: overall.challengerWins.med += 1
                     case .high:
-                        overall.appleWins.high += 1
+                        overall.challengerWins.high += 1
                         counts.whisperHighLosses += 1
                     case .unknown:
-                        overall.appleWins.low += 1
+                        overall.challengerWins.low += 1
                         unknownSeverityWins += 1
                     }
                     if d.severity == .high || d.severity == .med {
                         allMistakes.append(MistakeEntry(
                             meetingID: d.meetingID, time: d.time,
                             decision: d.decision.rawValue, severity: d.severity.rawValue,
-                            appleText: d.appleText, whisperText: d.whisperText,
+                            challengerText: d.challengerText, whisperText: d.whisperText,
                             referenceText: d.referenceText, startSeconds: d.startSeconds
                         ))
                     }
@@ -643,7 +643,7 @@ public enum LLMJudgementAggregator {
                     case .med: overall.whisperWins.med += 1
                     case .high:
                         overall.whisperWins.high += 1
-                        counts.appleHighLosses += 1
+                        counts.challengerHighLosses += 1
                     case .unknown:
                         overall.whisperWins.low += 1
                         unknownSeverityWins += 1
@@ -652,7 +652,7 @@ public enum LLMJudgementAggregator {
                         allMistakes.append(MistakeEntry(
                             meetingID: d.meetingID, time: d.time,
                             decision: d.decision.rawValue, severity: d.severity.rawValue,
-                            appleText: d.appleText, whisperText: d.whisperText,
+                            challengerText: d.challengerText, whisperText: d.whisperText,
                             referenceText: d.referenceText, startSeconds: d.startSeconds
                         ))
                     }

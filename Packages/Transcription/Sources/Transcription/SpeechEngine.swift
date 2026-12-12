@@ -2,6 +2,21 @@
 public enum SpeechEngine: String, Codable, Sendable, CaseIterable {
     case whisper
     case apple
+    case cohere
+    case parakeet
+
+    /// Whether this engine is backed by FluidAudio.
+    public var isFluid: Bool {
+        self == .cohere || self == .parakeet
+    }
+
+    /// Whether this engine supports custom vocabulary biasing.
+    /// Whisper uses prompt tokens; Parakeet uses CTC vocabulary boosting
+    /// with a two-tier gate (specs/projects/parakeet_vocab/).
+    /// Apple and Cohere have no vocabulary support.
+    public var supportsCustomVocabulary: Bool {
+        self == .whisper || self == .parakeet
+    }
 }
 
 /// Separately downloadable model components managed by this package.
@@ -11,12 +26,21 @@ public enum ModelComponent: String, Codable, Sendable, CaseIterable {
     case whisper
     /// SpeakerKit diarization model (models/argmaxinc/speakerkit-coreml).
     case speakerID
+    /// Cohere Transcribe 2.0 Nano model (models/FluidInference/cohere-transcribe-2.0-nano/q8).
+    case cohere
+    /// Parakeet TDT Ultra model (models/FluidInference/parakeet-ultra).
+    case parakeet
 }
 
 public extension Set<ModelComponent> {
-    /// All model components.
-    static var all: Self {
-        Set(ModelComponent.allCases)
+    /// Components a job on `engine` needs on disk. Speaker ID is always required.
+    static func required(for engine: SpeechEngine) -> Self {
+        switch engine {
+        case .whisper: [.whisper, .speakerID]
+        case .apple: [.speakerID]
+        case .cohere: [.cohere, .speakerID]
+        case .parakeet: [.parakeet, .speakerID]
+        }
     }
 }
 
@@ -44,6 +68,16 @@ public struct TranscriptionConfig: Codable, Sendable, Equatable {
     /// Config for Apple Speech with a specific locale.
     public static func apple(locale: String) -> TranscriptionConfig {
         TranscriptionConfig(method: .appleV1, locale: locale)
+    }
+
+    /// Config for the locked Cohere Nano method.
+    public static func cohere() -> TranscriptionConfig {
+        TranscriptionConfig(method: .cohereNanoV1, locale: nil)
+    }
+
+    /// Config for the locked Parakeet Ultra method.
+    public static func parakeet() -> TranscriptionConfig {
+        TranscriptionConfig(method: .parakeetUltraV2, locale: nil)
     }
 
     /// The engine this config targets.

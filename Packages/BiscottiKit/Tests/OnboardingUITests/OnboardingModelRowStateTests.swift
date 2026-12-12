@@ -11,17 +11,17 @@ import TranscriptionService
 @Suite("OnboardingViewModel -- Transcription row state")
 @MainActor
 struct TranscriptionRowStateTests {
-    @Test("idle with 626 MB caption when Whisper target, not downloaded")
-    func whisperIdle() async throws {
+    @Test("idle with target engine size caption when not downloaded")
+    func targetIdle() async throws {
         let fixture = try makeCoreFixture(calendarAuthStatus: .denied)
         defer { fixture.cleanup() }
-        // Target is Whisper (default on macOS 15); Whisper not present
 
         let viewModel = OnboardingViewModel(core: fixture.core)
         await viewModel.advance() // welcome -> permissions
         await viewModel.skip() // -> modelDownload
 
-        #expect(viewModel.transcriptionRowState() == .idle(sizeCaption: "626 MB"))
+        // Default target is Cohere (recommended for 16 GB)
+        #expect(viewModel.transcriptionRowState() == .idle(sizeCaption: "510 MB"))
     }
 
     @Test("idle with System download caption when Apple target, not ready")
@@ -62,12 +62,12 @@ struct TranscriptionRowStateTests {
         #expect(viewModel.transcriptionRowState() == .ready(caption: "Built in"))
     }
 
-    @Test("ready with no caption when Whisper target, ready")
-    func whisperReady() async throws {
+    @Test("ready with no caption when target engine is downloaded")
+    func targetReady() async throws {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
-            whisperPresent: true,
-            speakerIDPresent: true
+            speakerIDPresent: true,
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -78,8 +78,8 @@ struct TranscriptionRowStateTests {
         #expect(viewModel.transcriptionRowState() == .ready(caption: nil))
     }
 
-    @Test("insufficientDisk when Whisper target and disk is low")
-    func whisperInsufficientDisk() async throws {
+    @Test("insufficientDisk when target engine and disk is low")
+    func targetInsufficientDisk() async throws {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
             hardwareDiskBytes: 1_048_576 // 1 MB
@@ -93,8 +93,8 @@ struct TranscriptionRowStateTests {
         #expect(viewModel.transcriptionRowState() == .insufficientDisk)
     }
 
-    @Test("failed when engine download failed")
-    func whisperFailed() async throws {
+    @Test("failed when target engine download failed")
+    func targetFailed() async throws {
         let fixture = try makeCoreFixture(calendarAuthStatus: .denied)
         defer { fixture.cleanup() }
 
@@ -102,14 +102,14 @@ struct TranscriptionRowStateTests {
         await viewModel.advance()
         await viewModel.skip()
 
-        // Simulate a failed Whisper download via SpeechEngineManager
-        fixture.speechEngines.whisper = .failed(message: "Network error")
+        // Simulate a failed Cohere download (default target)
+        fixture.speechEngines.cohere = .failed(message: "Network error")
 
         #expect(viewModel.transcriptionRowState() == .failed(message: "Network error"))
     }
 
-    @Test("downloading indeterminate when Whisper target is downloading")
-    func whisperDownloading() async throws {
+    @Test("downloading indeterminate when target engine is downloading")
+    func targetDownloading() async throws {
         let fixture = try makeCoreFixture(calendarAuthStatus: .denied)
         defer { fixture.cleanup() }
 
@@ -117,8 +117,8 @@ struct TranscriptionRowStateTests {
         await viewModel.advance()
         await viewModel.skip()
 
-        // Whisper downloads map to indeterminate progress
-        fixture.speechEngines.whisper = .downloading(fraction: nil)
+        // Cohere (default target) download maps to indeterminate progress
+        fixture.speechEngines.cohere = .downloading(fraction: nil)
 
         #expect(
             viewModel.transcriptionRowState()
@@ -168,8 +168,8 @@ struct TranscriptionRowStateTests {
     func readyTrumpsChecking() async throws {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
-            whisperPresent: true,
-            speakerIDPresent: true
+            speakerIDPresent: true,
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -597,7 +597,7 @@ struct FooterMatrixTests {
     func onlyTranscriptionReadyShowsSkip() async throws {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
-            whisperPresent: true
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -617,8 +617,8 @@ struct FooterMatrixTests {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
             modelDownloaded: true,
-            whisperPresent: true,
-            speakerIDPresent: true
+            speakerIDPresent: true,
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -644,7 +644,7 @@ struct FooterMatrixTests {
         await viewModel.skip()
 
         // Simulate all downloading
-        fixture.speechEngines.whisper = .downloading(fraction: nil)
+        fixture.speechEngines.cohere = .downloading(fraction: nil)
         fixture.speechEngines.speakerID = .downloading(fraction: nil)
         guard let targetID = viewModel.languageTargetModelID else {
             Issue.record("No language target model ID")
@@ -664,8 +664,8 @@ struct FooterMatrixTests {
     func twoReadyOneDownloadingShowsContinue() async throws {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
-            whisperPresent: true,
-            speakerIDPresent: true
+            speakerIDPresent: true,
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -692,7 +692,7 @@ struct FooterMatrixTests {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
             modelDownloaded: true,
-            whisperPresent: true
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -732,7 +732,7 @@ struct AllModelsStartedTests {
     func onlyTranscriptionStarted() async throws {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
-            whisperPresent: true
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -776,7 +776,7 @@ struct AllModelsStartedTests {
         await viewModel.advance()
         await viewModel.skip()
 
-        fixture.speechEngines.whisper = .downloading(fraction: nil)
+        fixture.speechEngines.cohere = .downloading(fraction: nil)
         fixture.speechEngines.speakerID = .downloading(fraction: nil)
         guard let targetID = viewModel.languageTargetModelID else {
             Issue.record("No language target model ID")
@@ -792,8 +792,8 @@ struct AllModelsStartedTests {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
             modelDownloaded: true,
-            whisperPresent: true,
-            speakerIDPresent: true
+            speakerIDPresent: true,
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -809,8 +809,8 @@ struct AllModelsStartedTests {
     func twoReadyOneDownloading() async throws {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
-            whisperPresent: true,
-            speakerIDPresent: true
+            speakerIDPresent: true,
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -841,8 +841,8 @@ struct ModelStepPreparationTests {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
             modelDownloaded: true,
-            whisperPresent: true,
-            speakerIDPresent: true
+            speakerIDPresent: true,
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -894,9 +894,9 @@ struct ModelStepPreparationTests {
         await viewModel.advance() // welcome -> permissions (pre-warm fires)
         await viewModel.skip() // -> modelDownload (beginModelPrep called again, but guard returns)
 
-        // modelsPresent is called twice per refresh (whisper + speakerID)
+        // modelsPresent is called four times per refresh (whisper + speakerID + cohere + parakeet)
         // but only one beginModelPrep task runs (the guard prevents re-fire).
-        #expect(fixture.managerEngine.backing.modelsPresentCallCount == 2)
+        #expect(fixture.managerEngine.backing.modelsPresentCallCount == 4)
     }
 
     @Test("resetForReplay clears modelPrepTask and isPreparingModelStep")
@@ -919,9 +919,9 @@ struct ModelStepPreparationTests {
         await viewModel.advance()
         await viewModel.skip()
 
-        // modelsPresent called 4 times total: 2 per refresh (whisper + speakerID),
+        // modelsPresent called 8 times total: 4 per refresh (whisper + speakerID + cohere + parakeet),
         // one refresh before reset and one after.
-        #expect(fixture.managerEngine.backing.modelsPresentCallCount == 4)
+        #expect(fixture.managerEngine.backing.modelsPresentCallCount == 8)
     }
 }
 
@@ -949,8 +949,8 @@ struct ModelDownloadNavigationTests {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
             modelDownloaded: true,
-            whisperPresent: true,
-            speakerIDPresent: true
+            speakerIDPresent: true,
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -997,7 +997,7 @@ struct FooterCaptionTests {
         await viewModel.skip() // -> modelDownload
 
         // Simulate all downloading
-        fixture.speechEngines.whisper = .downloading(fraction: nil)
+        fixture.speechEngines.cohere = .downloading(fraction: nil)
         fixture.speechEngines.speakerID = .downloading(fraction: nil)
         guard let targetID = viewModel.languageTargetModelID else {
             Issue.record("No language target model ID")
@@ -1014,7 +1014,7 @@ struct FooterCaptionTests {
     func captionShowsWhenSomeReadySomeDownloading() async throws {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
-            whisperPresent: true
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -1043,8 +1043,8 @@ struct FooterCaptionTests {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
             modelDownloaded: true,
-            whisperPresent: true,
-            speakerIDPresent: true
+            speakerIDPresent: true,
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 

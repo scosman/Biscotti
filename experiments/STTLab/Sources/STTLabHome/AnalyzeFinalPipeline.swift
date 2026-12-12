@@ -21,6 +21,8 @@ public enum AnalyzeFinalPipeline {
         runFile: RunFile,
         analysisDir: URL,
         outputDir: URL,
+        challengerDisplayName: String = "Challenger",
+        challengerSameMachine: Bool = false,
         log: RunLog
     ) throws {
         // Run the core metrics pipeline (WER, timing, speakers, etc.).
@@ -29,6 +31,8 @@ public enum AnalyzeFinalPipeline {
             meetingInputs: meetingInputs,
             manifest: manifest,
             runFile: runFile,
+            challengerDisplayName: challengerDisplayName,
+            challengerSameMachine: challengerSameMachine,
             log: log
         )
 

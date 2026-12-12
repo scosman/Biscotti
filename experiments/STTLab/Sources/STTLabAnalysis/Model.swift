@@ -1,10 +1,27 @@
 import Foundation
 
 /// Identifies which engine produced a transcript.
-public enum EngineID: String, Codable, Sendable, CaseIterable {
-    case apple
+public enum EngineID: String, Sendable, CaseIterable {
+    case challenger
     case whisper
     case reference
+}
+
+extension EngineID: Codable {
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        switch raw {
+        case "challenger": self = .challenger
+        case "apple": self = .challenger  // legacy
+        case "whisper": self = .whisper
+        case "reference": self = .reference
+        default:
+            throw DecodingError.dataCorrupted(
+                .init(codingPath: decoder.codingPath,
+                      debugDescription: "Unknown EngineID: \(raw)")
+            )
+        }
+    }
 }
 
 /// A single word extracted from an engine's output, with optional timing and confidence.

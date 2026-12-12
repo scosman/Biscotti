@@ -30,11 +30,14 @@ def load_mistakes():
             continue
         entries = {e["id"]: e for e in json.load(open(rp))["disagreements"]}
         for d in json.load(open(dp))["decisions"]:
-            if d["decision"] in ("apple_wins", "whisper_wins") and d["severity"] in ("med", "high"):
+            if d["decision"] in ("apple_wins", "challenger_wins", "whisper_wins") \
+                    and d["severity"] in ("med", "high"):
                 e = entries[d["id"]]
+                loser = "whisper" if d["decision"] in ("apple_wins", "challenger_wins") \
+                    else "challenger"
                 items.append({"id": d["id"],
-                              "loser": "whisper" if d["decision"] == "apple_wins" else "apple",
-                              "severity": d["severity"], "apple": e["apple"],
+                              "loser": loser,
+                              "severity": d["severity"], "challenger": e.get("challenger", e.get("apple", "")),
                               "whisper": e["whisper"], "reference": e["reference"],
                               "judge_note": d.get("note", "")})
     return items
@@ -61,9 +64,9 @@ else:
     order = ["technical_term", "number_or_version", "person_name", "dropped_content",
              "hallucination", "meaning_change", "garbled_phrase", "other"]
     print(f"categorized {len(cats)} of {len(items)}")
-    print("| Category | Apple med | Apple high | Apple total | Whisper med | Whisper high | Whisper total |")
+    print("| Category | Challenger med | Challenger high | Challenger total | Whisper med | Whisper high | Whisper total |")
     print("|---|---|---|---|---|---|---|")
     for c in order:
-        a = [table[(c, "apple", s)] for s in ("med", "high")]
+        a = [table[(c, "challenger", s)] for s in ("med", "high")]
         w = [table[(c, "whisper", s)] for s in ("med", "high")]
         print(f"| {c} | {a[0]} | {a[1]} | {sum(a)} | {w[0]} | {w[1]} | {sum(w)} |")

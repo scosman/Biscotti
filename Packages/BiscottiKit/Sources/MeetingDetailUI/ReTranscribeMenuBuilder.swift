@@ -1,3 +1,4 @@
+import Transcription
 import TranscriptionService
 
 /// A single item in the Re-transcribe engine submenu.
@@ -19,68 +20,65 @@ public struct ReTranscribeMenuItem: Equatable, Identifiable, Sendable {
 /// Builds the Re-transcribe submenu items from engine state.
 ///
 /// Pure and testable: no dependencies on managers or views. Produces
-/// two items (Apple, then Whisper) with reason text per functional
-/// spec section 12.2.
+/// four items in sheet order (Cohere, Parakeet, Whisper, Apple).
 public enum ReTranscribeMenuBuilder {
-    /// Builds the submenu items.
+    /// Builds the submenu items in `SpeechEnginePolicy.sheetOrder`.
     ///
     /// - Parameters:
+    ///   - engineStates: Per-engine download state.
     ///   - appleAvailability: Current Apple Speech availability.
-    ///   - apple: Apple asset download state.
-    ///   - whisper: Whisper model download state.
     ///   - currentEngine: The engine that produced the meeting's newest
     ///     transcript version, or nil when no versions exist.
-    /// - Returns: Two items in order: Apple Speech, Whisper.
+    /// - Returns: Four items in sheet order.
     public static func items(
+        engineStates: [SpeechEngine: EngineDownloadState],
         appleAvailability: AppleSpeechAvailability,
-        apple: EngineDownloadState,
-        whisper: EngineDownloadState,
         currentEngine: SpeechEngine?
     ) -> [ReTranscribeMenuItem] {
-        [
-            appleItem(
-                availability: appleAvailability,
-                state: apple,
-                isCurrent: currentEngine == .apple
-            ),
-            whisperItem(
-                state: whisper,
-                isCurrent: currentEngine == .whisper
+        SpeechEnginePolicy.sheetOrder.map { engine in
+            buildItem(
+                engine: engine,
+                state: engineStates[engine] ?? .notDownloaded,
+                appleAvailability: appleAvailability,
+                isCurrent: currentEngine == engine
             )
-        ]
+        }
     }
 
-    // MARK: - Apple item
+    // MARK: - Private
 
-    private static func appleItem(
-        availability: AppleSpeechAvailability,
+    private static func buildItem(
+        engine: SpeechEngine,
         state: EngineDownloadState,
+        appleAvailability: AppleSpeechAvailability,
         isCurrent: Bool
     ) -> ReTranscribeMenuItem {
-        let baseName = "Apple Speech"
+        let baseName = SpeechEngineDisplay.name(engine)
 
-        // Unavailable reasons take priority over download state
-        switch availability {
-        case .requiresOSUpdate:
-            return ReTranscribeMenuItem(
-                engine: .apple,
-                title: "\(baseName) (requires macOS 26)",
-                isEnabled: false
-            )
-        case .unavailable:
-            return ReTranscribeMenuItem(
-                engine: .apple,
-                title: "\(baseName) (not available on this Mac)",
-                isEnabled: false
-            )
-        case .available:
-            break
+        // Apple-specific unavailability reasons take priority
+        if engine == .apple {
+            switch appleAvailability {
+            case .requiresOSUpdate:
+                return ReTranscribeMenuItem(
+                    engine: engine,
+                    title: "\(baseName) (requires macOS 26)",
+                    isEnabled: false
+                )
+            case .unavailable:
+                return ReTranscribeMenuItem(
+                    engine: engine,
+                    title: "\(baseName) (not available on this Mac)",
+                    isEnabled: false
+                )
+            case .available:
+                break
+            }
         }
 
         // Download state reasons
         if let reason = downloadReason(state) {
             return ReTranscribeMenuItem(
-                engine: .apple,
+                engine: engine,
                 title: "\(baseName) (\(reason))",
                 isEnabled: false
             )
@@ -89,37 +87,11 @@ public enum ReTranscribeMenuBuilder {
         // Ready
         let suffix = isCurrent ? " (current transcription)" : ""
         return ReTranscribeMenuItem(
-            engine: .apple,
+            engine: engine,
             title: "\(baseName)\(suffix)",
             isEnabled: true
         )
     }
-
-    // MARK: - Whisper item
-
-    private static func whisperItem(
-        state: EngineDownloadState,
-        isCurrent: Bool
-    ) -> ReTranscribeMenuItem {
-        let baseName = "Whisper"
-
-        if let reason = downloadReason(state) {
-            return ReTranscribeMenuItem(
-                engine: .whisper,
-                title: "\(baseName) (\(reason))",
-                isEnabled: false
-            )
-        }
-
-        let suffix = isCurrent ? " (current transcription)" : ""
-        return ReTranscribeMenuItem(
-            engine: .whisper,
-            title: "\(baseName)\(suffix)",
-            isEnabled: true
-        )
-    }
-
-    // MARK: - Shared
 
     /// Maps a non-ready download state to a parenthetical reason string.
     /// Returns nil when the engine is downloaded (ready).
@@ -129,7 +101,7 @@ public enum ReTranscribeMenuBuilder {
         switch state {
         case .notDownloaded:
             "not downloaded"
-        case .downloading:
+        case .downloading, .preparing:
             "downloading\u{2026}"
         case .failed:
             "download failed"

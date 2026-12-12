@@ -1,5 +1,6 @@
 import ArgumentParser
 import Foundation
+@_spi(STTLab) import Transcription
 import STTLabAnalysis
 import STTLabCore
 import STTLabHome
@@ -22,16 +23,26 @@ struct AnalyzePrepCommand: AsyncParsableCommand {
 
     @OptionGroup var workspaceOpt: WorkspaceOption
 
-    @Option(name: .long, help: "Path to the runner results directory")
-    var results: String
+    @Option(name: .long, help: "Path to the runner results directory (required for --challenger apple)")
+    var results: String?
 
     @Option(name: .long, help: "Analysis directory (default: <workspace>/analysis)")
     var analysisDir: String?
 
+    @Option(name: .long,
+            help: "Challenger source: 'apple' (default) or 'fluid:<runTag>'")
+    var challenger: String = "apple"
+
+    @Option(name: .long,
+            help: "Segment params for Fluid: gap=N,sentence=N,max=N")
+    var segmentParams: String?
+
     func run() async throws {
         let ws = workspaceOpt.workspaceURL
         let log = workspaceOpt.openLog(command: "analyze-prep")
-        let resultsURL = URL(fileURLWithPath: (results as NSString).expandingTildeInPath)
+        let resultsURL = results.map {
+            URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)
+        }
         let analysisDirURL: URL
         if let p = analysisDir {
             analysisDirURL = URL(fileURLWithPath: (p as NSString).expandingTildeInPath)
@@ -39,21 +50,39 @@ struct AnalyzePrepCommand: AsyncParsableCommand {
             analysisDirURL = ws.appendingPathComponent("analysis")
         }
 
+        // Parse segment params (defaults from FluidSegmenter.Parameters()).
+        let params: FluidSegmenter.Parameters
+        if let sp = segmentParams {
+            params = try SegmentParamsParser.parse(sp)
+        } else {
+            params = .tuned
+        }
+
+        // Parse challenger source.
+        let source = try ChallengerSource.parse(
+            challenger,
+            resultsDir: resultsURL,
+            parameters: params
+        )
+
         log.log("Loading workspace: \(ws.path)")
-        log.log("Results: \(resultsURL.path)")
+        log.log("Challenger: \(source.displayName)")
         log.log("Analysis dir: \(analysisDirURL.path)")
 
-        // Load manifest and validate.
+        // Load manifest.
         let bundleDir = ws.appendingPathComponent("bundle")
         let bundle = try BundleLoader.load(from: bundleDir)
 
-        let runFileURL = resultsURL.appendingPathComponent("run.json")
-        let runFile: RunFile = try JSONFiles.read(from: runFileURL)
-        for session in runFile.sessions {
-            guard session.bundleID == bundle.manifest.bundleID else {
-                log.log("ERROR: Results bundle ID \(session.bundleID) does not match "
-                    + "workspace bundle ID \(bundle.manifest.bundleID)")
-                throw ExitCode(1)
+        // For Apple source, validate the run file.
+        if case let .apple(rDir) = source {
+            let runFileURL = rDir.appendingPathComponent("run.json")
+            let runFile: RunFile = try JSONFiles.read(from: runFileURL)
+            for session in runFile.sessions {
+                guard session.bundleID == bundle.manifest.bundleID else {
+                    log.log("ERROR: Results bundle ID \(session.bundleID) does not match "
+                        + "workspace bundle ID \(bundle.manifest.bundleID)")
+                    throw ExitCode(1)
+                }
             }
         }
 
@@ -61,7 +90,7 @@ struct AnalyzePrepCommand: AsyncParsableCommand {
         log.log("Loading meeting data...")
         let meetingInputs = try AnalyzeInputs.load(
             workspace: ws,
-            resultsDir: resultsURL,
+            challengerSource: source,
             manifest: bundle.manifest,
             metas: bundle.metas
         )
@@ -100,8 +129,8 @@ struct AnalyzeFinalCommand: AsyncParsableCommand {
 
     @OptionGroup var workspaceOpt: WorkspaceOption
 
-    @Option(name: .long, help: "Path to the runner results directory")
-    var results: String
+    @Option(name: .long, help: "Path to the runner results directory (required for --challenger apple)")
+    var results: String?
 
     @Option(name: .long, help: "Analysis directory (default: <workspace>/analysis)")
     var analysisDir: String?
@@ -109,10 +138,21 @@ struct AnalyzeFinalCommand: AsyncParsableCommand {
     @Option(name: .long, help: "Output directory (default: <workspace>/report)")
     var out: String?
 
+    @Option(name: .long,
+            help: "Challenger source: 'apple' (default) or 'fluid:<runTag>'")
+    var challenger: String = "apple"
+
+    @Option(name: .long,
+            help: "Segment params for Fluid: gap=N,sentence=N,max=N")
+    var segmentParams: String?
+
     func run() async throws {
         let ws = workspaceOpt.workspaceURL
         let log = workspaceOpt.openLog(command: "analyze-final")
-        let resultsURL = URL(fileURLWithPath: (results as NSString).expandingTildeInPath)
+
+        let resultsURL = results.map {
+            URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)
+        }
         let analysisDirURL: URL
         if let p = analysisDir {
             analysisDirURL = URL(fileURLWithPath: (p as NSString).expandingTildeInPath)
@@ -126,22 +166,41 @@ struct AnalyzeFinalCommand: AsyncParsableCommand {
             outputDir = ws.appendingPathComponent("report")
         }
 
+        // Parse segment params.
+        let params: FluidSegmenter.Parameters
+        if let sp = segmentParams {
+            params = try SegmentParamsParser.parse(sp)
+        } else {
+            params = .tuned
+        }
+
+        // Parse challenger source.
+        let source = try ChallengerSource.parse(
+            challenger,
+            resultsDir: resultsURL,
+            parameters: params
+        )
+
         log.log("Loading workspace: \(ws.path)")
-        log.log("Results: \(resultsURL.path)")
+        log.log("Challenger: \(source.displayName)")
         log.log("Analysis dir: \(analysisDirURL.path)")
         log.log("Output: \(outputDir.path)")
 
-        // Load manifest and validate.
+        // Load manifest.
         let bundleDir = ws.appendingPathComponent("bundle")
         let bundle = try BundleLoader.load(from: bundleDir)
 
-        let runFileURL = resultsURL.appendingPathComponent("run.json")
-        let runFile: RunFile = try JSONFiles.read(from: runFileURL)
-        for session in runFile.sessions {
-            guard session.bundleID == bundle.manifest.bundleID else {
-                log.log("ERROR: Results bundle ID \(session.bundleID) does not match "
-                    + "workspace bundle ID \(bundle.manifest.bundleID)")
-                throw ExitCode(1)
+        // For Apple source, validate the run file and load it for the pipeline.
+        var runFile: RunFile?
+        if case let .apple(rDir) = source {
+            let runFileURL = rDir.appendingPathComponent("run.json")
+            runFile = try JSONFiles.read(from: runFileURL)
+            for session in runFile!.sessions {
+                guard session.bundleID == bundle.manifest.bundleID else {
+                    log.log("ERROR: Results bundle ID \(session.bundleID) does not match "
+                        + "workspace bundle ID \(bundle.manifest.bundleID)")
+                    throw ExitCode(1)
+                }
             }
         }
 
@@ -149,18 +208,38 @@ struct AnalyzeFinalCommand: AsyncParsableCommand {
         log.log("Loading meeting data...")
         let meetingInputs = try AnalyzeInputs.load(
             workspace: ws,
-            resultsDir: resultsURL,
+            challengerSource: source,
             manifest: bundle.manifest,
             metas: bundle.metas
         )
+
+        // Build a minimal run file for Fluid challengers (pipeline requires one).
+        if runFile == nil {
+            runFile = RunFile(
+                schemaVersion: SchemaVersions.runFile,
+                sessions: [RunnerSession(
+                    bundleID: bundle.manifest.bundleID,
+                    appVersion: "sttlab-fluid",
+                    machine: MachineInfo.current(),
+                    startedAt: Date(),
+                    speechTranscriberAvailable: false
+                )]
+            )
+        }
+
+        // Fluid runs on the same Mac as Whisper; Apple runs on the runner Mac.
+        let sameMachine: Bool
+        if case .fluid = source { sameMachine = true } else { sameMachine = false }
 
         // Run the final pipeline.
         try AnalyzeFinalPipeline.run(
             meetingInputs: meetingInputs,
             manifest: bundle.manifest,
-            runFile: runFile,
+            runFile: runFile!,
             analysisDir: analysisDirURL,
             outputDir: outputDir,
+            challengerDisplayName: source.displayName,
+            challengerSameMachine: sameMachine,
             log: log
         )
 

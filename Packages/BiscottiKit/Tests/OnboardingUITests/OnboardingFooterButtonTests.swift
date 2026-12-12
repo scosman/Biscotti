@@ -129,8 +129,8 @@ struct OnboardingFooterButtonTests {
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
             modelDownloaded: true,
-            whisperPresent: true,
-            speakerIDPresent: true
+            speakerIDPresent: true,
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 
@@ -155,10 +155,10 @@ struct OnboardingFooterButtonTests {
 
     @Test("model download step shows Skip when only transcription ready")
     func modelDownloadSkipWhenOnlyTranscription() async throws {
-        // Only transcription (Whisper) pre-downloaded; no language or speaker ID
+        // Only transcription (target engine) pre-downloaded; no language or speaker ID
         let fixture = try makeCoreFixture(
             calendarAuthStatus: .denied,
-            whisperPresent: true
+            coherePresent: true
         )
         defer { fixture.cleanup() }
 

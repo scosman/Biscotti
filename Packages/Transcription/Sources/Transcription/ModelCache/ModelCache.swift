@@ -492,8 +492,11 @@ extension ModelCache {
     func deleteAll() async throws {
         var locks: [ModelCacheFileLock] = []
         defer { locks.forEach { $0.release() } }
+        // Only lock Hub-managed components (whisper, speakerID). Fluid models
+        // (cohere, parakeet) are managed by FluidModelStore, not ModelCache.
         // Always in the same order, so two wipes cannot deadlock.
-        for component in ModelComponent.allCases.sorted(by: { $0.rawValue < $1.rawValue }) {
+        let hubComponents: [ModelComponent] = [.speakerID, .whisper]
+        for component in hubComponents {
             let lock = try await takeLock(for: component)
             locks.append(lock)
         }

@@ -16,7 +16,7 @@ import SettingsUI
 
 /// View model for the app shell (NavigationSplitView wrapper).
 ///
-/// Owns the sidebar state (upcoming, settings), the toolbar recording
+/// Owns the sidebar state (past meetings, upcoming, settings), the toolbar recording
 /// button state, and routes the detail pane based on `AppCore.route`.
 ///
 /// Child view models are created once and cached so they survive SwiftUI
@@ -176,11 +176,85 @@ public final class AppShellViewModel {
         return String(format: "%d:%02d", minutes, seconds)
     }
 
-    /// Upcoming meeting-like calendar events for the sidebar (capped at 6).
-    /// Uses `displayedUpcoming` which filters out ended events and
-    /// refreshes every minute via the minute-tick.
+    /// Maximum rows shown in each of the sidebar's PAST MEETINGS and
+    /// UPCOMING sections.
+    nonisolated static let sidebarSectionLimit = 4
+
+    /// The most recent meetings for the sidebar PAST MEETINGS section
+    /// (newest-first, capped at `sidebarSectionLimit`). Excludes the meeting
+    /// currently being recorded, which the RECORDING NOW section shows.
+    public var pastMeetings: [MeetingSummary] {
+        Self.derivePastMeetings(
+            summaries: core.summaries,
+            recordingMeetingID: core.recording.state.meetingID
+        )
+    }
+
+    /// Pure derivation of the sidebar past-meetings list. Extracted for
+    /// testability.
+    nonisolated static func derivePastMeetings(
+        summaries: [MeetingSummary],
+        recordingMeetingID: UUID?
+    ) -> [MeetingSummary] {
+        Array(
+            summaries
+                .lazy
+                .filter { $0.id != recordingMeetingID }
+                .prefix(sidebarSectionLimit)
+        )
+    }
+
+    /// Whether the given meeting is open full-width (list hidden) on the
+    /// Meetings screen (drives the sidebar past-meeting row highlight).
+    public func isPastMeetingRowHighlighted(_ id: UUID) -> Bool {
+        core.route == .meetings
+            && !core.isMeetingListVisible
+            && core.meetingsSelection == [id]
+    }
+
+    /// Whether the sidebar "See all" row is highlighted: the Meetings
+    /// screen with its list showing (browse or search).
+    public var isSeeAllPastMeetingsSelected: Bool {
+        core.route == .meetings && core.isMeetingListVisible
+    }
+
+    /// Whether the Meetings screen shows its list pane.
+    public var isMeetingListVisible: Bool {
+        core.isMeetingListVisible
+    }
+
+    /// Toggles the Meetings list pane (the toolbar button next to Home).
+    public func toggleMeetingList() {
+        core.setMeetingListVisible(!core.isMeetingListVisible)
+    }
+
+    /// Whether the toolbar's list toggle shows: only on the Meetings screen.
+    public var showsMeetingListToggle: Bool {
+        core.route == .meetings
+    }
+
+    /// Total number of meetings, including one being recorded (the sidebar
+    /// "See all" count).
+    public var pastMeetingsCount: Int {
+        core.summaries.count
+    }
+
+    /// Whether the sidebar shows "See all": only when there are more
+    /// meetings than the section lists.
+    public var showsSeeAllPastMeetings: Bool {
+        pastMeetingsCount > Self.sidebarSectionLimit
+    }
+
+    /// Second-line text for a sidebar past-meeting row (e.g. "Jun 9, 2026").
+    public func pastMeetingDateText(for meeting: MeetingSummary) -> String {
+        TimeFormatting.shortDate(meeting.date)
+    }
+
+    /// Upcoming meeting-like calendar events for the sidebar (capped at
+    /// `sidebarSectionLimit`). Uses `displayedUpcoming` which filters out
+    /// ended events and refreshes every minute via the minute-tick.
     public var upcomingEvents: [CalendarEvent] {
-        Array(core.displayedUpcoming.prefix(6))
+        Array(core.displayedUpcoming.prefix(Self.sidebarSectionLimit))
     }
 
     /// Whether the calendar has been authorized (shows/hides upcoming section).
@@ -191,6 +265,69 @@ public final class AppShellViewModel {
     /// Whether a newer release is available (drives the settings-row dot).
     public var isUpdateAvailable: Bool {
         core.updateChecker.isUpdateAvailable
+    }
+
+    /// Whether the sidebar should show the upgrade prompt for Whisper users
+    /// who never chose their engine intentionally.
+    public var showUpgradePrompt: Bool {
+        core.speechEngines.showUpgradePrompt
+    }
+
+    /// Called when the user taps the sidebar upgrade prompt. Sets the
+    /// chosen-by-user flag and navigates to Settings with the speech
+    /// model sheet open.
+    public func handleUpgradePromptTapped() {
+        Task {
+            await core.speechEngines.handleUpgradePromptTapped()
+        }
+        core.showSettings()
+        settingsViewModel.showSpeechModelsRequested = true
+    }
+
+    // MARK: - Welcome alert (generation upgrade)
+
+    /// Whether the welcome alert should be presented. The alert shows
+    /// on the first main-window appearance when both
+    /// `sttGenerationWelcomeShown` and `sttEngineChosenInGeneration` are
+    /// behind the current model generation.
+    public var shouldShowWelcomeAlert: Bool {
+        core.speechEngines.showWelcomeAlert
+    }
+
+    /// Drives the welcome alert sheet presentation from AppShellView.
+    public var welcomeAlertPresented = false
+
+    /// Set once per app-launch session so we never re-check after the
+    /// alert has been shown (the persistence Task is async and may not
+    /// have completed before a second check).
+    @ObservationIgnored
+    private var welcomeAlertChecked = false
+
+    /// Call once after launch when the main window appears (not during
+    /// onboarding). If the welcome alert should show, stamps it as
+    /// shown and presents it.
+    public func checkWelcomeAlert() {
+        guard !welcomeAlertChecked else { return }
+        guard !showOnboarding else { return }
+        guard shouldShowWelcomeAlert else { return }
+        welcomeAlertChecked = true
+        welcomeAlertPresented = true
+        Task {
+            await core.speechEngines.markWelcomeAlertShown()
+        }
+    }
+
+    /// "See New Models" tapped: navigate to Settings and open the
+    /// model-choice sheet.
+    public func welcomeAlertSeeModels() {
+        welcomeAlertPresented = false
+        core.showSettings()
+        settingsViewModel.showSpeechModelsRequested = true
+    }
+
+    /// "Not Now" tapped or dismissed: close the alert.
+    public func welcomeAlertDismiss() {
+        welcomeAlertPresented = false
     }
 
     // MARK: - Detail routing
@@ -286,21 +423,6 @@ public final class AppShellViewModel {
         core.consumeImportPanelRequest()
     }
 
-    /// Requests focus on the search field (Cmd+F).
-    public func focusSearch() {
-        core.focusSearch()
-    }
-
-    /// Routes to an upcoming event preview.
-    public func selectEvent(_ key: String) {
-        core.selectEvent(key)
-    }
-
-    /// Forwards toolbar search text to AppCore's meetings search.
-    public func setMeetingsQuery(_ query: String) {
-        core.setMeetingsQuery(query)
-    }
-
     /// Called on app launch to run recovery and load data.
     public func onLaunch() async {
         let isFirstCall = !didCallOnLaunch
@@ -312,25 +434,45 @@ public final class AppShellViewModel {
             completion?()
         }
     }
+}
 
-    // MARK: - Link errors
+// MARK: - Forwarding (extracted for type_body_length)
+
+public extension AppShellViewModel {
+    /// Requests focus on the search field (Cmd+F).
+    func focusSearch() {
+        core.focusSearch()
+    }
+
+    /// Opens a past meeting on the Meetings screen with it selected.
+    func selectMeeting(_ id: UUID) {
+        core.select(id)
+    }
+
+    /// Routes to an upcoming event preview.
+    func selectEvent(_ key: String) {
+        core.selectEvent(key)
+    }
+
+    /// Forwards toolbar search text to AppCore's meetings search.
+    func setMeetingsQuery(_ query: String) {
+        core.setMeetingsQuery(query)
+    }
 
     /// The pending app-link error driving the shell alert, if any.
-    public var linkError: AppLinkError? {
+    var linkError: AppLinkError? {
         core.linkError
     }
 
     /// Dismisses the app-link error alert.
-    public func dismissLinkError() {
+    func dismissLinkError() {
         core.dismissLinkError()
     }
-
-    // MARK: - Time formatting for upcoming events
 
     /// Formats a CalendarEvent's start time as coarse relative text
     /// ("in 2 days", "in 5h", "in 12m") or "now".
     /// Delegates to `TimeFormatting.coarseRelativeTimeText` (shared helper).
-    public static func timeText(
+    static func timeText(
         for event: CalendarEvent,
         relativeTo now: Date = Date()
     ) -> String {
@@ -339,7 +481,7 @@ public final class AppShellViewModel {
 
     /// Formats a CalendarEvent's start time relative to the
     /// minute-tick, ensuring the label refreshes every minute.
-    public func tickTimeText(for event: CalendarEvent) -> String {
+    func tickTimeText(for event: CalendarEvent) -> String {
         TimeFormatting.coarseRelativeTimeText(
             event.start, relativeTo: core.minuteTick
         )

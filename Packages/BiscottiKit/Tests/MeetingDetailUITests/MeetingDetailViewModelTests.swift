@@ -634,9 +634,9 @@ struct MeetingDetailDeleteTests {
         #expect(detailVM.showDeleteConfirmation == true)
     }
 
-    @Test("confirmDelete calls core delete and routes to meetings")
+    @Test("confirmDelete of a full-width meeting deletes it and routes Home")
     @MainActor
-    func confirmDeleteRoutesToMeetings() async throws {
+    func confirmDeleteRoutesHomeWhenFullWidth() async throws {
         let fix = try makeCoreFixture(testName: "MeetingDetailUITests")
         defer { fix.cleanup() }
 
@@ -652,8 +652,9 @@ struct MeetingDetailDeleteTests {
         // Confirm delete
         await detailVM.confirmDelete()
 
-        // Route should stay on meetings (with neighbor or nil selection)
-        #expect(fix.core.route == .meetings)
+        // Opened full-width (list hidden): no list context, so go Home.
+        #expect(fix.core.route == .home)
+        #expect(fix.core.meetingsSelection.isEmpty)
 
         // Meeting should be deleted from the store
         #expect(try await fix.store.meetingExists(id: meetingID) == false)
@@ -820,8 +821,15 @@ struct MeetingDetailReTranscribeAlertTests {
     @Test("alert offered when vocabulary differs")
     @MainActor
     func reTranscribeOfferedWhenVocabularyDiffers() async throws {
-        let fix = try makeCoreFixture(testName: "MeetingDetailUITests")
+        let fix = try makeCoreFixture(
+            whisperPresent: true,
+            testName: "MeetingDetailUITests"
+        )
         defer { fix.cleanup() }
+
+        // Whisper is vocabulary-capable; select it explicitly
+        await fix.speechEngines.refresh()
+        await fix.speechEngines.choose(.whisper)
 
         let meetingID = try await fix.createMeetingWithAudio()
 

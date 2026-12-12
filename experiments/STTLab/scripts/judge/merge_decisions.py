@@ -24,6 +24,7 @@ import os
 p = argparse.ArgumentParser()
 p.add_argument("--analysis", required=True)
 p.add_argument("--work", required=True)
+p.add_argument("--from", dest="from_dirs", action="append", default=[])
 p.add_argument("mode", choices=["status", "plan", "write"])
 args = p.parse_args()
 
@@ -31,7 +32,7 @@ MAX_SHIFT_SECONDS = 3.0
 
 
 def key(e):
-    return (e["apple"], e["whisper"], e.get("reference") or "")
+    return (e.get("challenger", e.get("apple", "")), e["whisper"], e.get("reference") or "")
 
 
 for rp in sorted(glob.glob(f"{args.analysis}/*/disagreement_report.json")):
@@ -50,6 +51,17 @@ for rp in sorted(glob.glob(f"{args.analysis}/*/disagreement_report.json")):
         for e in json.load(open(inp))["disagreements"]:
             if e["id"] in by_id:
                 pool[key(e)].append((e["start_seconds"], by_id[e["id"]]))
+
+    # Also pool batches from --from directories (reuse across runs).
+    for from_dir in args.from_dirs:
+        for inp in sorted(glob.glob(f"{from_dir}/{mid}_*.input.json")):
+            dec = inp.replace(".input.json", ".decisions.json")
+            if not os.path.exists(dec):
+                continue
+            by_id = {d["id"]: d for d in json.load(open(dec))}
+            for e in json.load(open(inp))["disagreements"]:
+                if e["id"] in by_id:
+                    pool[key(e)].append((e["start_seconds"], by_id[e["id"]]))
 
     decisions, unmatched = [], []
     for e in rep["disagreements"]:

@@ -431,11 +431,11 @@ struct PipelinePreparingTests {
 
 // MARK: - Auto-jump
 
-@Suite("Pipeline status -- auto-jump to Summary tab")
+@Suite("Pipeline status -- per-run auto-jump tab selection")
 struct PipelineAutoJumpTests {
-    @Test("auto-jump sets selectedTab to .summary when pipeline activates")
+    @Test("blank summary: auto-jump selects .summary on first run after load")
     @MainActor
-    func autoJumpOnActivation() async throws {
+    func autoJumpBlankSummary() async throws {
         let fix = try makeCoreFixture(
             modelDownloaded: true,
             testName: "PipelineStatusTests"
@@ -450,7 +450,7 @@ struct PipelineAutoJumpTests {
         )
         await viewModel.load()
 
-        // Start on a different tab
+        // Start on a different tab; summary is blank
         viewModel.selectedTab = .notes
 
         // Simulate pipeline becoming active
@@ -459,9 +459,36 @@ struct PipelineAutoJumpTests {
         #expect(viewModel.selectedTab == .summary)
     }
 
-    @Test("auto-jump fires only once per pipeline activation")
+    @Test("summary exists: auto-jump selects .transcript on first run after load")
     @MainActor
-    func autoJumpOnceOnly() async throws {
+    func autoJumpWithExistingSummary() async throws {
+        let fix = try makeCoreFixture(
+            modelDownloaded: true,
+            testName: "PipelineStatusTests"
+        )
+        defer { fix.cleanup() }
+
+        let meetingID = try await fix.store.createMeeting(
+            title: "AutoJump Transcript"
+        )
+        let viewModel = MeetingDetailViewModel(
+            core: fix.core, meetingID: meetingID
+        )
+        await viewModel.load()
+
+        // Seed a summary so the view would show summary content
+        viewModel.summaryText = "Meeting went well."
+        viewModel.selectedTab = .notes
+
+        // Simulate transcription-driven pipeline becoming active
+        viewModel.onPipelineActiveChange(true)
+
+        #expect(viewModel.selectedTab == .transcript)
+    }
+
+    @Test("auto-jump fires only once per pipeline run")
+    @MainActor
+    func autoJumpOncePerRun() async throws {
         let fix = try makeCoreFixture(
             modelDownloaded: true,
             testName: "PipelineStatusTests"
@@ -476,7 +503,7 @@ struct PipelineAutoJumpTests {
         )
         await viewModel.load()
 
-        // First activation: jumps to summary
+        // First activation: jumps to summary (blank)
         viewModel.selectedTab = .notes
         viewModel.onPipelineActiveChange(true)
         #expect(viewModel.selectedTab == .summary)
@@ -484,7 +511,39 @@ struct PipelineAutoJumpTests {
         // User switches to transcript manually
         viewModel.selectedTab = .transcript
 
-        // Second call: should NOT override the user's tab choice
+        // Second call in the same run: does NOT override
+        viewModel.onPipelineActiveChange(true)
+        #expect(viewModel.selectedTab == .transcript)
+    }
+
+    @Test("second run re-arms after first run deactivates")
+    @MainActor
+    func autoJumpReArmsOnDeactivation() async throws {
+        let fix = try makeCoreFixture(
+            modelDownloaded: true,
+            testName: "PipelineStatusTests"
+        )
+        defer { fix.cleanup() }
+
+        let meetingID = try await fix.store.createMeeting(
+            title: "AutoJump ReArm"
+        )
+        let viewModel = MeetingDetailViewModel(
+            core: fix.core, meetingID: meetingID
+        )
+        await viewModel.load()
+
+        // Run 1: blank summary → .summary
+        viewModel.selectedTab = .notes
+        viewModel.onPipelineActiveChange(true)
+        #expect(viewModel.selectedTab == .summary)
+
+        // Run 1 ends → flag resets
+        viewModel.onPipelineActiveChange(false)
+
+        // Run 2: now summary exists → .transcript
+        viewModel.summaryText = "Here is a summary."
+        viewModel.selectedTab = .summary
         viewModel.onPipelineActiveChange(true)
         #expect(viewModel.selectedTab == .transcript)
     }
@@ -506,7 +565,7 @@ struct PipelineAutoJumpTests {
         )
         await viewModel.load()
 
-        // First activation: jumps
+        // First activation: jumps (blank summary → .summary)
         viewModel.selectedTab = .notes
         viewModel.onPipelineActiveChange(true)
         #expect(viewModel.selectedTab == .summary)
@@ -516,6 +575,64 @@ struct PipelineAutoJumpTests {
 
         // Second activation after reload: should jump again
         viewModel.selectedTab = .transcript
+        viewModel.onPipelineActiveChange(true)
+        #expect(viewModel.selectedTab == .summary)
+    }
+
+    @Test("manual tab change during a run is not overridden by later stages")
+    @MainActor
+    func manualTabNotOverriddenDuringRun() async throws {
+        let fix = try makeCoreFixture(
+            modelDownloaded: true,
+            testName: "PipelineStatusTests"
+        )
+        defer { fix.cleanup() }
+
+        let meetingID = try await fix.store.createMeeting(
+            title: "AutoJump Manual"
+        )
+        let viewModel = MeetingDetailViewModel(
+            core: fix.core, meetingID: meetingID
+        )
+        await viewModel.load()
+
+        // Pipeline activates: auto-jump fires (blank → .summary)
+        viewModel.onPipelineActiveChange(true)
+        #expect(viewModel.selectedTab == .summary)
+
+        // User manually switches to Notes
+        viewModel.selectedTab = .notes
+
+        // Later stage change re-triggers onChange with still-active pipeline
+        // — the flag is already set, so the tab stays on .notes
+        viewModel.onPipelineActiveChange(true)
+        #expect(viewModel.selectedTab == .notes)
+    }
+
+    @Test("summary-only run (regen) selects .summary even when summary exists")
+    @MainActor
+    func autoJumpRegenSelectsSummary() async throws {
+        let fix = try makeCoreFixture(
+            modelDownloaded: true,
+            testName: "PipelineStatusTests"
+        )
+        defer { fix.cleanup() }
+
+        let meetingID = try await fix.store.createMeeting(
+            title: "AutoJump Regen"
+        )
+        let viewModel = MeetingDetailViewModel(
+            core: fix.core, meetingID: meetingID
+        )
+        await viewModel.load()
+
+        // Seed a non-empty summary (would pick .transcript for a
+        // transcription-driven run) and mark regen in flight.
+        viewModel.summaryText = "Old summary."
+        viewModel.summaryRegenRequested = true
+        viewModel.selectedTab = .transcript
+
+        // Pipeline activates from regen: should stay on .summary
         viewModel.onPipelineActiveChange(true)
         #expect(viewModel.selectedTab == .summary)
     }
@@ -552,6 +669,193 @@ struct PipelineAutoJumpTests {
 
         fix.intelligence.jobs[meetingID] = .completed
         #expect(viewModel.isPipelineActive == false)
+    }
+}
+
+// MARK: - Queue start-gap resilience
+
+@Suite("Pipeline status -- auto-jump queue start-gap resilience")
+struct PipelineAutoJumpStartGapTests {
+    @Test("auto-jump flag preserved across isPipelineActive flicker")
+    @MainActor
+    func startGapPreservesFlag() async throws {
+        let fix = try makeCoreFixture(
+            modelDownloaded: true,
+            testName: "PipelineStatusTests"
+        )
+        defer { fix.cleanup() }
+
+        let meetingID = try await fix.store.createMeeting(
+            title: "StartGap"
+        )
+        let viewModel = MeetingDetailViewModel(
+            core: fix.core, meetingID: meetingID
+        )
+        await viewModel.load()
+
+        // Pipeline activates (e.g. from isQueued); auto-jump fires
+        viewModel.onPipelineActiveChange(true)
+        #expect(viewModel.selectedTab == .summary)
+
+        // User switches tab manually
+        viewModel.selectedTab = .notes
+
+        // Queue promotes the entry — isPipelineActive flickers false
+        // while the queue still holds the meeting in its running slot.
+        fix.core.postProcessing.enqueue(meetingID, kind: .reTranscribe)
+        viewModel.onPipelineActiveChange(false)
+
+        // Flag must NOT have reset (queue is still active for this meeting)
+        // so the next true does NOT auto-jump.
+        viewModel.onPipelineActiveChange(true)
+        #expect(viewModel.selectedTab == .notes)
+    }
+
+    @Test("re-transcribe of completed meeting does not reset flag")
+    @MainActor
+    func startGapReTranscribeCompleted() async throws {
+        let fix = try makeCoreFixture(
+            modelDownloaded: true,
+            testName: "PipelineStatusTests"
+        )
+        defer { fix.cleanup() }
+
+        let meetingID = try await fix.store.createMeeting(
+            title: "StartGapCompleted"
+        )
+        let viewModel = MeetingDetailViewModel(
+            core: fix.core, meetingID: meetingID
+        )
+        await viewModel.load()
+
+        // Simulate a previously-completed meeting with existing summary
+        viewModel.summaryText = "Old summary."
+        fix.core.transcription.jobs[meetingID] = .completed
+        fix.intelligence.jobs[meetingID] = .completed
+
+        // Pipeline activates → auto-jump to .transcript (summary exists)
+        viewModel.selectedTab = .summary
+        viewModel.onPipelineActiveChange(true)
+        #expect(viewModel.selectedTab == .transcript)
+
+        // User switches back to summary
+        viewModel.selectedTab = .summary
+
+        // Re-transcribe enqueues; the queue promotes immediately.
+        // jobStatus is still .completed (from the previous run).
+        // isPipelineActive may flicker false → true.
+        fix.core.postProcessing.enqueue(meetingID, kind: .reTranscribe)
+        viewModel.onPipelineActiveChange(false)
+
+        // Flag must NOT have reset — queue is active.
+        viewModel.onPipelineActiveChange(true)
+        #expect(viewModel.selectedTab == .summary)
+    }
+}
+
+// MARK: - End-of-run correctness
+
+@Suite("Pipeline status -- auto-jump end-of-run correctness")
+struct PipelineAutoJumpEndOfRunTests {
+    @Test("no fake stages when AI off and queue still running")
+    @MainActor
+    func endOfRunNoFakeStagesAIOff() async throws {
+        let fix = try makeCoreFixture(
+            modelDownloaded: false,
+            testName: "PipelineStatusTests"
+        )
+        defer { fix.cleanup() }
+
+        let meetingID = try await fix.store.createMeeting(
+            title: "EndRunAIOff"
+        )
+        let viewModel = MeetingDetailViewModel(
+            core: fix.core, meetingID: meetingID
+        )
+        await viewModel.load()
+
+        // Enqueue so the entry is in the running slot
+        fix.core.postProcessing.enqueue(meetingID, kind: .transcribe)
+        #expect(fix.core.postProcessing.isActive(meetingID))
+
+        // Transcription completed, AI off (no model) → no enhancement
+        fix.core.transcription.jobs[meetingID] = .completed
+
+        // Pipeline should NOT be active — no stages should show, even
+        // though the queue entry is still running (reloadSummaries tail).
+        #expect(viewModel.isPipelineActive == false)
+        #expect(viewModel.pipelineStages == nil)
+    }
+
+    @Test("no fake stages on transcription failure")
+    @MainActor
+    func endOfRunNoFakeStagesOnFailure() async throws {
+        let fix = try makeCoreFixture(
+            modelDownloaded: true,
+            testName: "PipelineStatusTests"
+        )
+        defer { fix.cleanup() }
+
+        let meetingID = try await fix.store.createMeeting(
+            title: "EndRunFailed"
+        )
+        let viewModel = MeetingDetailViewModel(
+            core: fix.core, meetingID: meetingID
+        )
+        await viewModel.load()
+
+        // Enqueue so the entry is in the running slot
+        fix.core.postProcessing.enqueue(meetingID, kind: .transcribe)
+        #expect(fix.core.postProcessing.isActive(meetingID))
+
+        // Transcription failed
+        fix.core.transcription.jobs[meetingID] = .failed(
+            message: "Download error", retriable: true
+        )
+
+        // Pipeline should NOT be active — no fake "Transcribing" stages
+        #expect(viewModel.isPipelineActive == false)
+        #expect(viewModel.pipelineStages == nil)
+    }
+
+    @Test("onQueueEntryFinished re-arms flag for next run")
+    @MainActor
+    func queueEntryFinishedReArms() async throws {
+        let fix = try makeCoreFixture(
+            modelDownloaded: true,
+            testName: "PipelineStatusTests"
+        )
+        defer { fix.cleanup() }
+
+        let meetingID = try await fix.store.createMeeting(
+            title: "QueueReArm"
+        )
+        let viewModel = MeetingDetailViewModel(
+            core: fix.core, meetingID: meetingID
+        )
+        await viewModel.load()
+
+        // Run 1: auto-jump fires
+        viewModel.onPipelineActiveChange(true)
+        #expect(viewModel.selectedTab == .summary)
+
+        // Pipeline deactivates, but queue is still running this meeting
+        fix.core.postProcessing.enqueue(meetingID, kind: .transcribe)
+        viewModel.onPipelineActiveChange(false)
+
+        // Flag is NOT reset yet (queue still active)
+        viewModel.onPipelineActiveChange(true)
+        viewModel.selectedTab = .notes
+        viewModel.onPipelineActiveChange(true)
+        #expect(viewModel.selectedTab == .notes)
+
+        // Queue finishes → onQueueEntryFinished re-arms the flag
+        viewModel.onQueueEntryFinished()
+
+        // Run 2: auto-jump fires again
+        viewModel.selectedTab = .notes
+        viewModel.onPipelineActiveChange(true)
+        #expect(viewModel.selectedTab == .summary)
     }
 }
 

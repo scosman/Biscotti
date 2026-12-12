@@ -37,7 +37,7 @@ struct SpeakerAlignmentTests {
     @Test("Bridge produces correct TranscriptionResult structure")
     func bridgeStructure() {
         let transcript = EngineTranscript(
-            engine: .apple,
+            engine: .challenger,
             words: [
                 EngineWord(text: "hello", start: 0.0, end: 0.5, confidence: 0.9, segmentIndex: 0),
                 EngineWord(text: "world", start: 0.5, end: 1.0, confidence: 0.8, segmentIndex: 0),
@@ -81,7 +81,7 @@ struct SpeakerAlignmentTests {
 
         // Words spanning both speakers.
         let transcript = EngineTranscript(
-            engine: .apple,
+            engine: .challenger,
             words: [
                 EngineWord(text: "hello", start: 0.0, end: 0.5, confidence: 0.9, segmentIndex: 0),
                 EngineWord(text: "world", start: 0.5, end: 1.0, confidence: 0.8, segmentIndex: 0),
@@ -97,7 +97,7 @@ struct SpeakerAlignmentTests {
             audioDuration: 3.0
         )
 
-        #expect(aligned.engine == .apple)
+        #expect(aligned.engine == .challenger)
         #expect(!aligned.segments.isEmpty)
         #expect(!aligned.words.isEmpty)
 

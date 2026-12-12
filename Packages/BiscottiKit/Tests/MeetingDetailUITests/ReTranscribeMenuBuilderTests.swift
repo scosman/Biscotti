@@ -3,61 +3,70 @@ import Testing
 import TranscriptionService
 @testable import MeetingDetailUI
 
+/// Helper to build a default engine states dictionary.
+private func defaultStates(
+    apple: EngineDownloadState = .downloaded,
+    whisper: EngineDownloadState = .downloaded,
+    cohere: EngineDownloadState = .downloaded,
+    parakeet: EngineDownloadState = .downloaded
+) -> [SpeechEngine: EngineDownloadState] {
+    [.apple: apple, .whisper: whisper, .cohere: cohere, .parakeet: parakeet]
+}
+
 @Suite("ReTranscribeMenuBuilder")
 struct ReTranscribeMenuBuilderTests {
     // MARK: - Order
 
-    @Test("Items are ordered Apple then Whisper")
-    func orderAppleThenWhisper() {
+    @Test("Items are ordered Cohere, Parakeet, Whisper, Apple")
+    func orderMatchesSheetOrder() {
         let items = ReTranscribeMenuBuilder.items(
+            engineStates: defaultStates(),
             appleAvailability: .available,
-            apple: .downloaded,
-            whisper: .downloaded,
             currentEngine: nil
         )
-        #expect(items.count == 2)
-        #expect(items[0].engine == .apple)
-        #expect(items[1].engine == .whisper)
+        #expect(items.count == 4)
+        #expect(items[0].engine == .cohere)
+        #expect(items[1].engine == .parakeet)
+        #expect(items[2].engine == .whisper)
+        #expect(items[3].engine == .apple)
     }
 
     // MARK: - Current marker
 
-    @Test("Apple shows current marker when newest version is Apple")
-    func appleCurrentMarker() {
+    @Test("Engine shows current marker when it is the current engine")
+    func currentMarkerShown() {
         let items = ReTranscribeMenuBuilder.items(
+            engineStates: defaultStates(),
             appleAvailability: .available,
-            apple: .downloaded,
-            whisper: .downloaded,
-            currentEngine: .apple
+            currentEngine: .cohere
         )
-        #expect(items[0].title == "Apple Speech (current transcription)")
+        #expect(items[0].title == "Cohere Nano (current transcription)")
         #expect(items[0].isEnabled == true)
-        #expect(items[1].title == "Whisper")
-        #expect(items[1].isEnabled == true)
+        #expect(items[1].title == "Parakeet")
+        #expect(items[2].title == "Whisper")
     }
 
-    @Test("Whisper shows current marker when newest version is Whisper")
+    @Test("Whisper shows current marker when it is the current engine")
     func whisperCurrentMarker() {
         let items = ReTranscribeMenuBuilder.items(
+            engineStates: defaultStates(),
             appleAvailability: .available,
-            apple: .downloaded,
-            whisper: .downloaded,
             currentEngine: .whisper
         )
-        #expect(items[0].title == "Apple Speech")
-        #expect(items[1].title == "Whisper (current transcription)")
+        #expect(items[2].title == "Whisper (current transcription)")
+        #expect(items[3].title == "Apple Speech")
     }
 
     @Test("No current marker when no versions exist")
     func noMarkerWhenNoVersions() {
         let items = ReTranscribeMenuBuilder.items(
+            engineStates: defaultStates(),
             appleAvailability: .available,
-            apple: .downloaded,
-            whisper: .downloaded,
             currentEngine: nil
         )
-        #expect(items[0].title == "Apple Speech")
-        #expect(items[1].title == "Whisper")
+        #expect(items[0].title == "Cohere Nano")
+        #expect(items[2].title == "Whisper")
+        #expect(items[3].title == "Apple Speech")
     }
 
     // MARK: - Apple unavailable
@@ -65,131 +74,101 @@ struct ReTranscribeMenuBuilderTests {
     @Test("Apple shows requires macOS 26 on macOS 15")
     func appleRequiresOSUpdate() {
         let items = ReTranscribeMenuBuilder.items(
+            engineStates: defaultStates(apple: .notDownloaded),
             appleAvailability: .requiresOSUpdate(currentMajor: 15),
-            apple: .notDownloaded,
-            whisper: .downloaded,
             currentEngine: .whisper
         )
-        #expect(items[0].title == "Apple Speech (requires macOS 26)")
-        #expect(items[0].isEnabled == false)
+        #expect(items[3].title == "Apple Speech (requires macOS 26)")
+        #expect(items[3].isEnabled == false)
         // Whisper still enabled
-        #expect(items[1].isEnabled == true)
+        #expect(items[2].isEnabled == true)
     }
 
     @Test("Apple shows not available when SpeechTranscriber unavailable")
     func appleNotAvailable() {
         let items = ReTranscribeMenuBuilder.items(
+            engineStates: defaultStates(apple: .notDownloaded),
             appleAvailability: .unavailable,
-            apple: .notDownloaded,
-            whisper: .downloaded,
             currentEngine: .whisper
         )
-        #expect(items[0].title == "Apple Speech (not available on this Mac)")
-        #expect(items[0].isEnabled == false)
+        #expect(items[3].title == "Apple Speech (not available on this Mac)")
+        #expect(items[3].isEnabled == false)
     }
 
     // MARK: - Download states
 
-    @Test("Apple not downloaded shows reason")
-    func appleNotDownloaded() {
+    @Test("Not downloaded shows reason")
+    func notDownloaded() {
         let items = ReTranscribeMenuBuilder.items(
+            engineStates: defaultStates(cohere: .notDownloaded),
             appleAvailability: .available,
-            apple: .notDownloaded,
-            whisper: .downloaded,
-            currentEngine: .whisper
+            currentEngine: nil
         )
-        #expect(items[0].title == "Apple Speech (not downloaded)")
+        #expect(items[0].title == "Cohere Nano (not downloaded)")
         #expect(items[0].isEnabled == false)
     }
 
-    @Test("Apple downloading shows reason")
-    func appleDownloading() {
+    @Test("Downloading shows reason")
+    func downloading() {
         let items = ReTranscribeMenuBuilder.items(
+            engineStates: defaultStates(parakeet: .downloading(fraction: 0.5)),
             appleAvailability: .available,
-            apple: .downloading(fraction: 0.5),
-            whisper: .downloaded,
-            currentEngine: .whisper
+            currentEngine: nil
         )
-        #expect(items[0].title == "Apple Speech (downloading\u{2026})")
+        #expect(items[1].title == "Parakeet (downloading\u{2026})")
+        #expect(items[1].isEnabled == false)
+    }
+
+    @Test("Preparing shows downloading reason")
+    func preparing() {
+        let items = ReTranscribeMenuBuilder.items(
+            engineStates: defaultStates(cohere: .preparing),
+            appleAvailability: .available,
+            currentEngine: nil
+        )
+        #expect(items[0].title == "Cohere Nano (downloading\u{2026})")
         #expect(items[0].isEnabled == false)
     }
 
-    @Test("Apple download failed shows reason")
-    func appleDownloadFailed() {
+    @Test("Download failed shows reason")
+    func downloadFailed() {
         let items = ReTranscribeMenuBuilder.items(
+            engineStates: defaultStates(whisper: .failed(message: "Disk full")),
             appleAvailability: .available,
-            apple: .failed(message: "Network error"),
-            whisper: .downloaded,
-            currentEngine: .whisper
+            currentEngine: nil
         )
-        #expect(items[0].title == "Apple Speech (download failed)")
-        #expect(items[0].isEnabled == false)
-    }
-
-    @Test("Whisper not downloaded shows reason")
-    func whisperNotDownloaded() {
-        let items = ReTranscribeMenuBuilder.items(
-            appleAvailability: .available,
-            apple: .downloaded,
-            whisper: .notDownloaded,
-            currentEngine: .apple
-        )
-        #expect(items[1].title == "Whisper (not downloaded)")
-        #expect(items[1].isEnabled == false)
-    }
-
-    @Test("Whisper downloading shows reason")
-    func whisperDownloading() {
-        let items = ReTranscribeMenuBuilder.items(
-            appleAvailability: .available,
-            apple: .downloaded,
-            whisper: .downloading(fraction: nil),
-            currentEngine: .apple
-        )
-        #expect(items[1].title == "Whisper (downloading\u{2026})")
-        #expect(items[1].isEnabled == false)
-    }
-
-    @Test("Whisper download failed shows reason")
-    func whisperFailed() {
-        let items = ReTranscribeMenuBuilder.items(
-            appleAvailability: .available,
-            apple: .downloaded,
-            whisper: .failed(message: "Disk full"),
-            currentEngine: .apple
-        )
-        #expect(items[1].title == "Whisper (download failed)")
-        #expect(items[1].isEnabled == false)
+        #expect(items[2].title == "Whisper (download failed)")
+        #expect(items[2].isEnabled == false)
     }
 
     // MARK: - Reason replaces current marker
 
     @Test("Disabled reason replaces current marker when engine is current but not ready")
     func reasonReplacesCurrentMarker() {
-        // Apple is current but downloading: shows reason, not current marker
         let items = ReTranscribeMenuBuilder.items(
+            engineStates: defaultStates(apple: .downloading(fraction: 0.3)),
             appleAvailability: .available,
-            apple: .downloading(fraction: 0.3),
-            whisper: .downloaded,
             currentEngine: .apple
         )
-        #expect(items[0].title == "Apple Speech (downloading\u{2026})")
-        #expect(items[0].isEnabled == false)
+        #expect(items[3].title == "Apple Speech (downloading\u{2026})")
+        #expect(items[3].isEnabled == false)
     }
 
-    // MARK: - Both ready
+    // MARK: - All ready
 
-    @Test("Both ready, no current -- both enabled, neither marked")
-    func bothReadyNoCurrent() {
+    @Test("All ready, no current -- all enabled, none marked")
+    func allReadyNoCurrent() {
         let items = ReTranscribeMenuBuilder.items(
+            engineStates: defaultStates(),
             appleAvailability: .available,
-            apple: .downloaded,
-            whisper: .downloaded,
             currentEngine: nil
         )
-        #expect(items[0].title == "Apple Speech")
-        #expect(items[0].isEnabled == true)
-        #expect(items[1].title == "Whisper")
-        #expect(items[1].isEnabled == true)
+        for item in items {
+            #expect(item.isEnabled == true)
+        }
+        #expect(items[0].title == "Cohere Nano")
+        #expect(items[1].title == "Parakeet")
+        #expect(items[2].title == "Whisper")
+        #expect(items[3].title == "Apple Speech")
     }
 }

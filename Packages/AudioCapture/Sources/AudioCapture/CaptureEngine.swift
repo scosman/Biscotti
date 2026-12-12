@@ -60,7 +60,8 @@ public extension CaptureEngine {
 
 /// A device-change event relevant to capture continuity.
 public enum DeviceChangeEvent: Sendable, Equatable {
-    /// The default output device changed (e.g. speaker -> AirPods).
+    /// The default output device changed (e.g. speaker -> AirPods), or the
+    /// current one changed its sample rate (e.g. AirPods A2DP -> HFP).
     /// System audio tap + aggregate device must be rebuilt.
     case outputChanged
     /// The default input device changed (e.g. built-in mic -> AirPods mic).

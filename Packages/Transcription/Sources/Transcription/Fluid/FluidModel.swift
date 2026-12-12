@@ -63,6 +63,12 @@ public struct FluidModel: Sendable, Equatable, Identifiable {
     var supportsVocabularyBoosting: Bool {
         boostingRepo != nil
     }
+
+    // -- Cohere only --
+
+    /// Override for the Cohere transcript mode ("verbatim" or "clean").
+    /// Nil = FluidAudio default (verbatim). STTLab override only.
+    let cohereTranscriptMode: String?
 }
 
 public extension FluidModel {
@@ -84,7 +90,31 @@ public extension FluidModel {
             boostingRepo: boostingRepo,
             boostingFolder: boostingFolder,
             boostingRevision: boostingRevision,
-            boostingEstimatedBytes: boostingEstimatedBytes
+            boostingEstimatedBytes: boostingEstimatedBytes,
+            cohereTranscriptMode: cohereTranscriptMode
+        )
+    }
+
+    /// Return a copy with the Cohere `transcriptMode` override changed.
+    /// Used by STTLab to compare verbatim vs clean mode.
+    @_spi(STTLab)
+    func with(cohereTranscriptMode override: String?) -> FluidModel {
+        FluidModel(
+            id: id,
+            family: family,
+            repo: repo,
+            folderName: folderName,
+            revision: revision,
+            estimatedDownloadBytes: estimatedDownloadBytes,
+            languages: languages,
+            asrVersion: asrVersion,
+            encoderPrecision: encoderPrecision,
+            melChunkContext: melChunkContext,
+            boostingRepo: boostingRepo,
+            boostingFolder: boostingFolder,
+            boostingRevision: boostingRevision,
+            boostingEstimatedBytes: boostingEstimatedBytes,
+            cohereTranscriptMode: override
         )
     }
 }
@@ -133,7 +163,8 @@ public enum FluidModelCatalog {
             boostingFolder: "parakeet-ctc-110m-coreml",
             // Recorded from public HF API on 2026-12-11.
             boostingRevision: "accdafd8cf8a2ff1cabe3c11e54416b405d409aa",
-            boostingEstimatedBytes: 100_000_000 // measured ~98 MB on HF
+            boostingEstimatedBytes: 100_000_000, // measured ~98 MB on HF
+            cohereTranscriptMode: nil
         ),
         FluidModel(
             id: TranscriptionMethod.cohereNanoV1.id,
@@ -153,7 +184,8 @@ public enum FluidModelCatalog {
             boostingRepo: nil,
             boostingFolder: nil,
             boostingRevision: nil,
-            boostingEstimatedBytes: 0
+            boostingEstimatedBytes: 0,
+            cohereTranscriptMode: nil
         )
     ]
 

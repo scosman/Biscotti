@@ -5,10 +5,11 @@ import os.log
 /// Adapter for the Cohere Transcribe 2.0 model family (Nano).
 ///
 /// Wraps FluidAudio's `CoherePipeline` with pause-aligned chunking (20 s max),
-/// verbatim mode, and language detection off (Biscotti's `FluidLanguageLabeler`
-/// handles language post-decode). The adapter maps `tokenTimings` to
-/// `[FluidToken]` so the tokens go through `FluidWordBuilder` like Parakeet
-/// (punctuation end-time, monotonic enforcement, probability clamping still apply).
+/// verbatim mode (default; overridable via `FluidModel.cohereTranscriptMode`),
+/// and language detection off (Biscotti's `FluidLanguageLabeler` handles language
+/// post-decode). The adapter maps `tokenTimings` to `[FluidToken]` so the tokens
+/// go through `FluidWordBuilder` like Parakeet (punctuation end-time, monotonic
+/// enforcement, probability clamping still apply).
 ///
 /// The decode-loop cap (256-slot KV cache) is surfaced as `cappedWindows`; the
 /// caller (STTLab, `FluidSTT`) decides whether to treat it as a warning or an
@@ -28,6 +29,7 @@ actor CohereAdapter: FluidFamilyAdapter {
 
     private var pipeline: CoherePipeline?
     private var loadedModels: CoherePipeline.LoadedModels?
+    private var transcriptMode: CohereAsrConfig.TranscriptMode = .verbatim
 
     /// Number of windows that hit the decode cap in the last `transcribe` call.
     /// Exposed so `FluidSTT` can log a warning.
@@ -51,6 +53,12 @@ actor CohereAdapter: FluidFamilyAdapter {
             )
         }
 
+        // Map the model's transcript mode override to FluidAudio's enum.
+        // Nil or unrecognised values default to verbatim (the app default).
+        transcriptMode = model.cohereTranscriptMode
+            .flatMap { CohereAsrConfig.TranscriptMode(rawValue: $0.lowercased()) }
+            ?? .verbatim
+
         let pipe = CoherePipeline()
         pipeline = pipe
         loadedModels = models
@@ -73,7 +81,7 @@ actor CohereAdapter: FluidFamilyAdapter {
             audio: samples,
             models: models,
             language: nil,
-            transcriptMode: .verbatim,
+            transcriptMode: transcriptMode,
             chunking: .pauseAligned(
                 maxSeconds: Self.chunkMaxSeconds,
                 searchSeconds: Self.chunkSearchSeconds

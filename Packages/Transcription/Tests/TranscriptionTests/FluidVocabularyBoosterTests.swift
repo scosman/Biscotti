@@ -530,4 +530,30 @@ struct FluidModelBoostingTests {
         #expect(variant.boostingRevision == model.boostingRevision)
         #expect(variant.boostingEstimatedBytes == model.boostingEstimatedBytes)
     }
+
+    @Test("with(melChunkContext:) carries cohereTranscriptMode")
+    func melChunkContextCarriesTranscriptMode() {
+        let model = FluidModelCatalog.cohereNano.with(cohereTranscriptMode: "clean")
+        let variant = model.with(melChunkContext: true)
+        #expect(variant.cohereTranscriptMode == "clean")
+    }
+
+    @Test("with(cohereTranscriptMode:) sets the mode and preserves other fields")
+    func cohereTranscriptModeOverride() {
+        let model = FluidModelCatalog.cohereNano
+        let variant = model.with(cohereTranscriptMode: "clean")
+        #expect(variant.cohereTranscriptMode == "clean")
+        #expect(variant.id == model.id)
+        #expect(variant.family == model.family)
+        #expect(variant.repo == model.repo)
+        #expect(variant.revision == model.revision)
+        #expect(variant.languages == model.languages)
+    }
+
+    @Test("with(cohereTranscriptMode:) nil clears the override")
+    func cohereTranscriptModeNilClears() {
+        let model = FluidModelCatalog.cohereNano.with(cohereTranscriptMode: "clean")
+        let cleared = model.with(cohereTranscriptMode: nil)
+        #expect(cleared.cohereTranscriptMode == nil)
+    }
 }

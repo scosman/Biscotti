@@ -97,6 +97,13 @@ struct FluidModelCatalogTests {
         #expect(model?.melChunkContext == nil)
     }
 
+    @Test("catalog entries have nil cohereTranscriptMode by default")
+    func catalogDefaultTranscriptMode() {
+        for model in FluidModelCatalog.all {
+            #expect(model.cohereTranscriptMode == nil, "\(model.id) should default to nil")
+        }
+    }
+
     @Test("catalog contains exactly two locked models")
     func catalogCountIsTwo() {
         #expect(FluidModelCatalog.all.count == 2)

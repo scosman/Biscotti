@@ -22,6 +22,7 @@ public enum FluidRunner {
         workspace: URL,
         methodID: String,
         melChunkContext: Bool? = nil,
+        cohereTranscriptMode: String? = nil,
         vocabulary: [String: [String]] = [:],
         meetingFilter: [String] = [],
         force: Bool = false,
@@ -42,8 +43,14 @@ public enum FluidRunner {
             model = model.with(melChunkContext: mcc)
         }
 
+        // Apply Cohere transcript mode override.
+        if let txMode = cohereTranscriptMode {
+            model = model.with(cohereTranscriptMode: txMode)
+        }
+
         let runTag = Self.runTag(
-            methodID: methodID, melChunkContext: melChunkContext, suffix: tagSuffix
+            methodID: methodID, melChunkContext: melChunkContext,
+            cohereTranscriptMode: cohereTranscriptMode, suffix: tagSuffix
         )
         let outputDir = workspace.appendingPathComponent("home/fluid/\(runTag)")
 
@@ -51,7 +58,8 @@ public enum FluidRunner {
         let settings: [String: String] = [
             "method": model.id,
             "fluidAudioVersion": "0.18.6",
-            "melChunkContext": melChunkContext.map { String($0) } ?? "default"
+            "melChunkContext": melChunkContext.map { String($0) } ?? "default",
+            "transcriptMode": cohereTranscriptMode ?? "default"
         ]
 
         var completed = 0
@@ -218,15 +226,19 @@ public enum FluidRunner {
 
     // MARK: - Run tag
 
-    /// Build the run tag from method id and optional melChunkContext override.
+    /// Build the run tag from method id and optional overrides.
     static func runTag(
-        methodID: String, melChunkContext: Bool?, suffix: String? = nil
+        methodID: String, melChunkContext: Bool?,
+        cohereTranscriptMode: String? = nil, suffix: String? = nil
     ) -> String {
         var tag: String
         switch melChunkContext {
         case .some(true): tag = "\(methodID)+mcc-on"
         case .some(false): tag = "\(methodID)+mcc-off"
         case .none: tag = methodID
+        }
+        if let txMode = cohereTranscriptMode {
+            tag += "+\(txMode)"
         }
         if let suffix { tag += suffix }
         return tag

@@ -36,6 +36,12 @@ struct FluidRunCommand: AsyncParsableCommand {
     )
     var melChunkContext: String?
 
+    @Option(
+        name: .long,
+        help: "Override Cohere transcript mode: verbatim or clean (default: verbatim)"
+    )
+    var transcriptMode: String?
+
     @Option(name: .long, help: "Process only these meeting IDs (e.g. m01 m03)")
     var meeting: [String] = []
 
@@ -56,6 +62,7 @@ struct FluidRunCommand: AsyncParsableCommand {
 
     func run() async throws {
         let mcc: Bool? = try parseMelChunkContext(melChunkContext)
+        let txMode: String? = try parseTranscriptMode(transcriptMode)
         let ws = workspaceOpt.workspaceURL
         let log = workspaceOpt.openLog(command: "fluid-run")
         let vocab: [String: [String]] = try loadVocabulary(vocabJson)
@@ -66,6 +73,7 @@ struct FluidRunCommand: AsyncParsableCommand {
             workspace: ws,
             methodID: method,
             melChunkContext: mcc,
+            cohereTranscriptMode: txMode,
             vocabulary: vocab,
             meetingFilter: meeting,
             force: force,
@@ -198,6 +206,19 @@ private func parseMelChunkContext(_ value: String?) throws -> Bool? {
     default:
         throw ValidationError(
             "Invalid --mel-chunk-context value '\(value)'. Use 'on' or 'off'."
+        )
+    }
+}
+
+/// Parse the `--transcript-mode` string option into a validated string.
+private func parseTranscriptMode(_ value: String?) throws -> String? {
+    guard let value else { return nil }
+    switch value.lowercased() {
+    case "verbatim": return "verbatim"
+    case "clean": return "clean"
+    default:
+        throw ValidationError(
+            "Invalid --transcript-mode value '\(value)'. Use 'verbatim' or 'clean'."
         )
     }
 }

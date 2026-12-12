@@ -5,7 +5,7 @@ import TranscriptionService
 
 // MARK: - SpeechModelSheet
 
-/// Sheet listing Apple Speech and Whisper with per-state actions.
+/// Sheet listing speech engines with per-state actions.
 /// Presented from Settings "Speech to Text Model" row and onboarding.
 public struct SpeechModelSheet: View {
     @Bindable var viewModel: SpeechModelSheetViewModel
@@ -24,7 +24,7 @@ public struct SpeechModelSheet: View {
                 .font(.headline)
 
             Text(
-                "Choose the model used to transcribe your meetings. Both run entirely on your Mac."
+                "Choose the model used to transcribe your meetings. All run entirely on your Mac."
             )
             .font(Tokens.metadataFont)
             .foregroundStyle(Tokens.secondaryText)
@@ -39,7 +39,7 @@ public struct SpeechModelSheet: View {
                         onDownload: { viewModel.tapDownload(row.engine) },
                         onRetry: { viewModel.tapRetry(row.engine) },
                         onChoose: { viewModel.tapChoose(row.engine) },
-                        onDelete: { viewModel.tapDelete() },
+                        onDelete: { viewModel.tapDelete(row.engine) },
                         onLearnMore: { viewModel.showLearnMore = true },
                         onLocale: { viewModel.setLocale($0) }
                     )
@@ -87,22 +87,47 @@ public struct SpeechModelSheet: View {
                 viewModel.confirmTurnOffVocabulary()
             }
         } message: {
+            Text(viewModel.turnOffVocabularyMessage)
+        }
+        // Can't delete while transcribing
+        .alert(
+            "Can\u{2019}t Delete While Transcribing",
+            isPresented: $viewModel.showCantDeleteWhileTranscribing
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
             Text(
-                "Apple Speech doesn\u{2019}t support custom vocabulary. You need to disable it to switch models."
+                "Wait until the current transcription is done before deleting models."
             )
         }
-        // Delete Whisper confirmation
+        // Delete engine confirmation
         .confirmationDialog(
-            "Delete Whisper?",
-            isPresented: $viewModel.showDeleteWhisper,
+            deleteDialogTitle,
+            isPresented: showDeleteBinding,
             titleVisibility: .visible
         ) {
             Button("Delete", role: .destructive) {
                 viewModel.confirmDelete()
             }
         } message: {
-            Text(viewModel.deleteMessage)
+            if let engine = viewModel.deleteCandidate {
+                Text(viewModel.deleteMessage(for: engine))
+            }
         }
+    }
+
+    private var deleteDialogTitle: String {
+        if let engine = viewModel.deleteCandidate {
+            return "Delete \(SpeechEngineDisplay.name(engine))?"
+        }
+        return "Delete Model?"
+    }
+
+    private var showDeleteBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.deleteCandidate != nil },
+            set: { if !$0 { viewModel.deleteCandidate = nil } }
+        )
     }
 }
 
@@ -122,7 +147,7 @@ struct SpeechEngineRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            // Content area (dimmed when unavailable)
+            // Content area (trait grid hidden when unavailable)
             VStack(alignment: .leading, spacing: 9) {
                 // Recommended badge (own line)
                 if row.isRecommended {
@@ -142,12 +167,16 @@ struct SpeechEngineRowView: View {
                 // Trait grid
                 traitGrid
 
+                // Apple locale picker line (below grid, only when available)
+                if row.showLocaleLine {
+                    localeLine
+                }
+
                 // Progress / failure
                 progressContent
             }
-            .opacity(row.unavailable != nil ? 0.5 : 1.0)
 
-            // Footer: hairline + technical/unavailable line + primary action (full opacity)
+            // Footer: hairline + technical/unavailable line + primary action
             footerLine
         }
         .padding(.top, 12)
@@ -177,17 +206,21 @@ struct SpeechEngineRowView: View {
 
     // MARK: - Trait grid
 
+    /// Uses a regular Grid (not LazyVGrid) so each cell retains its
+    /// NSView tracking area and `.help()` tooltips work on hover.
+    @ViewBuilder
     private var traitGrid: some View {
-        LazyVGrid(
-            columns: [
-                GridItem(.flexible(), spacing: 14),
-                GridItem(.flexible())
-            ],
-            alignment: .leading,
-            spacing: 7
-        ) {
-            ForEach(Array(row.traits.enumerated()), id: \.offset) { _, trait in
-                traitCell(trait)
+        let traits = row.traits
+        let pairCount = (traits.count + 1) / 2
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
+            ForEach(0 ..< pairCount, id: \.self) { pairIndex in
+                let first = traits[pairIndex * 2]
+                GridRow {
+                    traitCell(first)
+                    if pairIndex * 2 + 1 < traits.count {
+                        traitCell(traits[pairIndex * 2 + 1])
+                    }
+                }
             }
         }
     }
@@ -203,36 +236,36 @@ struct SpeechEngineRowView: View {
                         .foregroundStyle(trait.isPro ? .sage : .inkTertiary)
                 )
 
-            if trait.hasLocalePicker {
-                HStack(spacing: 4) {
-                    Text(trait.text)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(trait.isPro ? .ink : .inkSecondary)
-                        .fixedSize()
-                        .layoutPriority(1)
-
-                    localePicker
-                }
-            } else {
-                Text(trait.text)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(trait.isPro ? .ink : .inkSecondary)
-            }
+            Text(trait.text)
+                .font(.system(size: 12.5))
+                .foregroundStyle(trait.isPro ? .ink : .inkSecondary)
         }
+        .contentShape(Rectangle())
+        .help(trait.help ?? "")
     }
 
-    private var localePicker: some View {
-        Picker("", selection: Binding(
-            get: { selectedLocale },
-            set: { onLocale($0) }
-        )) {
-            ForEach(localeOptions) { option in
-                Text(option.displayName).tag(option.id)
+    /// "Language:" line with the locale picker, shown below the Apple
+    /// trait grid when Apple is available (UI design SS2.7).
+    private var localeLine: some View {
+        HStack(spacing: 4) {
+            Text("Language:")
+                .font(Tokens.metadataFont)
+                .foregroundStyle(Tokens.secondaryText)
+
+            Picker("", selection: Binding(
+                get: { selectedLocale },
+                set: { onLocale($0) }
+            )) {
+                ForEach(localeOptions) { option in
+                    Text(option.displayName).tag(option.id)
+                }
             }
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .labelsHidden()
+
+            Spacer()
         }
-        .pickerStyle(.menu)
-        .controlSize(.small)
-        .labelsHidden()
     }
 
     // MARK: - Progress content
@@ -241,16 +274,28 @@ struct SpeechEngineRowView: View {
     private var progressContent: some View {
         switch row.progress {
         case let .determinate(fraction):
-            ProgressView(value: fraction)
-            Text("Downloading\u{2026} \(Int(fraction * 100))%")
-                .font(Tokens.metadataFont)
-                .foregroundStyle(Tokens.secondaryText)
+            VStack(alignment: .leading, spacing: 0) {
+                ProgressView(value: fraction)
+                Text("Downloading\u{2026}")
+                    .padding(.top, -3)
+                    .font(Tokens.metadataFont)
+                    .foregroundStyle(Tokens.secondaryText)
+            }
 
         case .indeterminate:
             HStack(spacing: 6) {
                 ProgressView()
                     .controlSize(.small)
                 Text("Downloading\u{2026}")
+                    .font(Tokens.metadataFont)
+                    .foregroundStyle(Tokens.secondaryText)
+            }
+
+        case .preparing:
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Preparing\u{2026}")
                     .font(Tokens.metadataFont)
                     .foregroundStyle(Tokens.secondaryText)
             }

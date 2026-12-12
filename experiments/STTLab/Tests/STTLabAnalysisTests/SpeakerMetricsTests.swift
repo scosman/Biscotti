@@ -11,7 +11,7 @@ struct SpeakerMetricsTests {
     func timeAgreementPerfect() {
         // Two aligned transcripts with identical segments.
         let seg = AlignedSegment(speaker: 0, start: 0, end: 1.0, text: "hello", wordCount: 1)
-        let a = AlignedTranscript(engine: .apple, segments: [seg], words: [])
+        let a = AlignedTranscript(engine: .challenger, segments: [seg], words: [])
         let b = AlignedTranscript(engine: .whisper, segments: [seg], words: [])
 
         let (agreement, covA, covB) = SpeakerMetrics.timeAgreement(a: a, b: b, audioDuration: 1.0)
@@ -24,7 +24,7 @@ struct SpeakerMetricsTests {
     @Test("Time agreement with no overlap")
     func timeAgreementNoOverlap() {
         let a = AlignedTranscript(
-            engine: .apple,
+            engine: .challenger,
             segments: [AlignedSegment(speaker: 0, start: 0, end: 0.5, text: "a", wordCount: 1)],
             words: []
         )
@@ -46,7 +46,7 @@ struct SpeakerMetricsTests {
     func timeAgreementDifferentSpeakers() {
         // Both cover the full duration but with different speakers.
         let a = AlignedTranscript(
-            engine: .apple,
+            engine: .challenger,
             segments: [AlignedSegment(speaker: 0, start: 0, end: 1.0, text: "a", wordCount: 1)],
             words: []
         )
@@ -67,7 +67,7 @@ struct SpeakerMetricsTests {
         // B: speaker 0 for 0-1.0
         // Agreement should be 50%
         let a = AlignedTranscript(
-            engine: .apple,
+            engine: .challenger,
             segments: [
                 AlignedSegment(speaker: 0, start: 0, end: 0.5, text: "a", wordCount: 1),
                 AlignedSegment(speaker: 1, start: 0.5, end: 1.0, text: "b", wordCount: 1),
@@ -138,7 +138,7 @@ struct SpeakerMetricsTests {
     @Test("Segment stats basic")
     func segmentStatsBasic() {
         let t = AlignedTranscript(
-            engine: .apple,
+            engine: .challenger,
             segments: [
                 AlignedSegment(speaker: 0, start: 0, end: 2.0, text: "a b", wordCount: 2),
                 AlignedSegment(speaker: 1, start: 2.0, end: 5.0, text: "c d e", wordCount: 3),
@@ -157,7 +157,7 @@ struct SpeakerMetricsTests {
 
     @Test("Segment stats empty")
     func segmentStatsEmpty() {
-        let t = AlignedTranscript(engine: .apple, segments: [], words: [])
+        let t = AlignedTranscript(engine: .challenger, segments: [], words: [])
         let stats = SpeakerMetrics.segmentStats(t)
 
         #expect(stats.segmentCount == 0)

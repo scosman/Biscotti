@@ -14,13 +14,13 @@ struct ReportTests {
         model.referenceModel = "microsoft/mai-transcribe-2"
         model.referenceZDR = true
         model.referenceTotalCost = 0.42
-        model.pooledWerAppleVsRef = WERResult(refWords: 1000, substitutions: 50, deletions: 20, insertions: 10)
+        model.pooledWerChallengerVsRef = WERResult(refWords: 1000, substitutions: 50, deletions: 20, insertions: 10)
 
         var mm = MeetingMetrics(meetingID: "m01", durationSeconds: 1800, speakerCount: 3, locale: "en_US")
-        mm.appleStatus = "completed"
+        mm.challengerStatus = "completed"
         mm.whisperStatus = "completed"
         mm.referenceStatus = "completed"
-        mm.werAppleVsRef = WERResult(refWords: 500, substitutions: 25, deletions: 10, insertions: 5)
+        mm.werChallengerVsRef = WERResult(refWords: 500, substitutions: 25, deletions: 10, insertions: 5)
         model.meetings = [mm]
 
         let encoder = JSONEncoder()
@@ -31,7 +31,7 @@ struct ReportTests {
         #expect(decoded.bundleID == "test-bundle-id")
         #expect(decoded.meetings.count == 1)
         #expect(decoded.meetings[0].meetingID == "m01")
-        #expect(decoded.pooledWerAppleVsRef?.substitutions == 50)
+        #expect(decoded.pooledWerChallengerVsRef?.substitutions == 50)
         #expect(decoded.homeMachine?.chip == "M4")
         #expect(decoded.runnerMachine?.chip == "M4 Pro")
     }
@@ -42,7 +42,7 @@ struct ReportTests {
         model.homeMachine = ReportMachine(name: "home", chip: "M4", memoryGB: 16, osVersion: "15.1")
         model.runnerMachine = ReportMachine(name: "runner", chip: "M4 Pro", memoryGB: 24, osVersion: "27.0")
         model.referenceModel = "test-model"
-        model.pooledWerAppleVsRef = WERResult(refWords: 100, substitutions: 5, deletions: 2, insertions: 1)
+        model.pooledWerChallengerVsRef = WERResult(refWords: 100, substitutions: 5, deletions: 2, insertions: 1)
         model.pooledWerWhisperVsRef = WERResult(refWords: 100, substitutions: 3, deletions: 1, insertions: 0)
         model.overallTieBreakCounts = TieBreakCounts(
             byRegion: ["appleMatches": 5, "whisperMatches": 3],
@@ -50,7 +50,7 @@ struct ReportTests {
         )
 
         var mm = MeetingMetrics(meetingID: "m01", durationSeconds: 1800, speakerCount: 2)
-        mm.appleStatus = "completed"
+        mm.challengerStatus = "completed"
         mm.whisperStatus = "completed"
         mm.referenceStatus = "completed"
         model.meetings = [mm]
@@ -76,7 +76,7 @@ struct ReportTests {
     func rendererMissingEngines() {
         var model = ReportModel(bundleID: "test-id")
         var mm = MeetingMetrics(meetingID: "m01", durationSeconds: 600)
-        mm.appleStatus = "not run"
+        mm.challengerStatus = "not run"
         mm.whisperStatus = "completed"
         mm.referenceStatus = "failed"
         model.meetings = [mm]
@@ -93,11 +93,11 @@ struct ReportTests {
     func meetingMetricsCodable() throws {
         var mm = MeetingMetrics(meetingID: "m02", durationSeconds: 3600,
                                 speakerCount: 4, locale: "en_US")
-        mm.appleStatus = "completed"
+        mm.challengerStatus = "completed"
         mm.whisperStatus = "failed"
         mm.referenceStatus = "not run"
         mm.flags = ["werRatio: big difference"]
-        mm.textQualityApple = TextQualityResult(
+        mm.textQualityChallenger = TextQualityResult(
             wordCount: 500, punctuationPer100Words: 12.5,
             sentenceCount: 30, sentenceStartCapitalizedShare: 0.95,
             midSentenceCapitalizedShare: 0.02,
@@ -110,6 +110,6 @@ struct ReportTests {
 
         #expect(decoded.meetingID == "m02")
         #expect(decoded.flags.count == 1)
-        #expect(decoded.textQualityApple?.wordCount == 500)
+        #expect(decoded.textQualityChallenger?.wordCount == 500)
     }
 }

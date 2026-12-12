@@ -123,7 +123,8 @@
     private struct PreviewTranscriber: Transcribing {
         func ensureModelsDownloaded(
             _: Set<ModelComponent>,
-            status _: (@Sendable (String) -> Void)?
+            status _: (@Sendable (String) -> Void)?,
+            progress _: (@Sendable (Double) -> Void)?
         ) async throws {}
 
         func modelsPresent(_: Set<ModelComponent>) async -> Bool {

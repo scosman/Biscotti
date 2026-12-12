@@ -16,6 +16,10 @@ public enum IntelligencePrompts {
     across multiple turns (for example, identifying the speakers, then writing a \
     summary). Answer each turn precisely, following exactly the format requested \
     in that turn.
+
+    Some words in the transcript are written as (A/B): the speech engine was \
+    unsure whether the speaker said A or B. Use the context to pick the likely \
+    one, and never write the (A/B) form in your output.
     """
 
     // MARK: - Meeting Details Block
@@ -135,6 +139,10 @@ public enum IntelligencePrompts {
     nothing else: no speaker mapping, no preamble, no commentary, and no \
     content that is not in the transcript. Output markdown only, and begin \
     your response directly with the summary.
+
+    Some words in the transcript are written as (A/B): the speech engine was \
+    unsure whether the speaker said A or B. Use the context to pick the likely \
+    one, and never write the (A/B) form in your output.
 
     Your summary should include the following sections (and optional \
     sub-sections at your discretion):

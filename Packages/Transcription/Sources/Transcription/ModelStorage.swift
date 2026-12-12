@@ -17,14 +17,30 @@ import Foundation
 /// (the app or the `BiscottiTranscriber` XPC service) creates it, so both share
 /// one cache.
 enum ModelStorage {
+    /// Test seam: when set, overrides `downloadBase` for the current task.
+    /// Used by `FluidModelStoreTests` to isolate file operations.
+    @TaskLocal static var overrideBase: URL?
+
     /// Base directory handed to WhisperKit / SpeakerKit as their `downloadBase`.
-    static let downloadBase: URL = {
+    static var downloadBase: URL {
+        if let override = overrideBase { return override }
+        return _defaultBase
+    }
+
+    private static let _defaultBase: URL = {
         let appSupport = FileManager.default.urls(
             for: .applicationSupportDirectory, in: .userDomainMask
         ).first ?? URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent("Library/Application Support", isDirectory: true)
         return appSupport.appendingPathComponent("Biscotti", isDirectory: true)
     }()
+
+    /// The directory the Hub layer fills with downloaded models
+    /// (`downloadBase/models/<repo>/…`). Also used by ``FluidModelStore`` for
+    /// Fluid model storage alongside Hub-managed models.
+    static var modelsDirectory: URL {
+        downloadBase.appendingPathComponent("models", isDirectory: true)
+    }
 
     /// Remove a specific directory from the model cache.
     /// No-op if the directory does not exist.

@@ -9,6 +9,7 @@ import LocalLLM
 import MCPServer
 import Permissions
 import ServiceManagement
+import TranscriptionService
 import Vocabulary
 
 /// A group of calendars from the same source for the settings UI.
@@ -64,6 +65,21 @@ public final class SettingsViewModel {
     /// Defaults to a live `NSSavePanel` pre-filled with that name
     /// (functional spec §5.2). Injected in tests.
     let presentSavePanel: @MainActor (String) -> URL?
+
+    /// Set to true by the sidebar upgrade prompt or the welcome alert to
+    /// open the speech model sheet when Settings next appears. Consumed by
+    /// `SettingsView` via `consumeSpeechModelsRequest()`.
+    public var showSpeechModelsRequested = false
+
+    /// Returns `true` exactly once per pending request and resets the flag.
+    /// Called by `SettingsView`'s `.onChange(initial: true)` so the sheet
+    /// opens both when Settings is already mounted *and* when it mounts
+    /// after the flag was set.
+    public func consumeSpeechModelsRequest() -> Bool {
+        guard showSpeechModelsRequested else { return false }
+        showSpeechModelsRequested = false
+        return true
+    }
 
     // MARK: - General
 
@@ -137,8 +153,14 @@ public final class SettingsViewModel {
         )
     }
 
-    /// Whether the "Requires Whisper Transcription" alert is showing.
-    public var showRequiresWhisperAlert: Bool = false
+    /// Whether the "Requires {VocabEngine}" alert is showing.
+    public var showRequiresVocabularyEngineAlert: Bool = false
+
+    /// The vocabulary-capable engine the app should offer when vocabulary
+    /// needs to be enabled but the target can't use it.
+    public var vocabularyEngine: SpeechEngine {
+        appCore.speechEngines.vocabularyEngine
+    }
 
     /// Whether calendar-derived terms are included.
     public private(set) var calendarVocabularyEnabled: Bool = true
@@ -721,35 +743,54 @@ public extension SettingsViewModel {
 
 public extension SettingsViewModel {
     /// Handles a request to toggle custom vocabulary. When turning on while
-    /// Apple is the target, shows the "Requires Whisper" alert instead of
-    /// flipping the toggle.
+    /// the target engine has no vocabulary support, shows the alert instead.
     func requestCustomVocabularyEnabled(_ enabled: Bool) async {
-        if enabled, appCore.speechEngines.target == .apple {
-            showRequiresWhisperAlert = true
+        if enabled, !appCore.speechEngines.isVocabularyCapable(appCore.speechEngines.target) {
+            showRequiresVocabularyEngineAlert = true
             return
         }
         await setCustomVocabularyEnabled(enabled)
     }
 
-    /// Switches to Whisper and enables custom vocabulary. Called from the
-    /// "Requires Whisper Transcription" alert's confirm action.
-    func switchToWhisperForVocabulary() async {
-        showRequiresWhisperAlert = false
-        if appCore.speechEngines.isReady(.whisper) {
-            await appCore.speechEngines.choose(.whisper)
+    /// Switches to the vocabulary-capable engine and enables custom vocabulary.
+    /// Called from the "Requires {VocabEngine}" alert's confirm action.
+    func switchToVocabularyEngine() async {
+        showRequiresVocabularyEngineAlert = false
+        let vocabEngine = appCore.speechEngines.vocabularyEngine
+        if appCore.speechEngines.isReady(vocabEngine) {
+            await appCore.speechEngines.writeSelectionChosen(vocabEngine)
         } else {
-            await appCore.speechEngines.download(.whisper)
+            await appCore.speechEngines.download(vocabEngine)
         }
         await setCustomVocabularyEnabled(true)
     }
 
-    /// Alert message for "Requires Whisper Transcription". Two variants
-    /// depending on whether Whisper is already downloaded.
-    var requiresWhisperAlertMessage: String {
-        if appCore.speechEngines.isReady(.whisper) {
-            "Custom vocabulary only works with the Whisper speech to text model. Switching uses Whisper for new transcripts."
+    /// Alert title: "Requires {VocabEngine}".
+    var requiresVocabularyEngineAlertTitle: String {
+        let engineName = SpeechEngineDisplay.name(appCore.speechEngines.vocabularyEngine)
+        return "Requires \(engineName)"
+    }
+
+    /// Button text: "Switch to {VocabEngine}".
+    var requiresVocabularyEngineButtonText: String {
+        let engineName = SpeechEngineDisplay.name(appCore.speechEngines.vocabularyEngine)
+        return "Switch to \(engineName)"
+    }
+
+    /// Alert message for "Requires {VocabEngine}". Two variants
+    /// depending on whether the vocabulary engine is already downloaded.
+    var requiresVocabularyEngineAlertMessage: String {
+        let vocabEngine = appCore.speechEngines.vocabularyEngine
+        let engineName = SpeechEngineDisplay.name(vocabEngine)
+        let capableNames = SpeechEngine.allCases
+            .filter(\.supportsCustomVocabulary)
+            .map { SpeechEngineDisplay.name($0) }
+            .joined(separator: " and ")
+        if appCore.speechEngines.isReady(vocabEngine) {
+            return "Custom vocabulary works with \(capableNames). Switching uses \(engineName) for new transcripts."
         } else {
-            "Custom vocabulary only works with the Whisper speech to text model. Switching downloads Whisper (626 MB) and uses it for new transcripts."
+            let size = SpeechEngineDisplay.sizeLabel(vocabEngine) ?? ""
+            return "Custom vocabulary works with \(capableNames). Switching downloads \(engineName) (\(size)) and uses it for new transcripts."
         }
     }
 

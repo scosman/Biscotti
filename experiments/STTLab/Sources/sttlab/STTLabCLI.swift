@@ -11,6 +11,8 @@ struct STTLabCLI: AsyncParsableCommand {
             ConfirmCommand.self,
             BundleCommand.self,
             WhisperCommand.self,
+            FluidCommand.self,
+            VocabCommand.self,
             DiarizeCommand.self,
             ReferenceCommand.self,
             HomeRunCommand.self,

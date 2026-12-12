@@ -13,18 +13,24 @@ public protocol TranscriptionEngine: Sendable {
     /// component that really downloads (e.g. "Downloading speech-to-text
     /// model"): at once for a missing or partial model, and for a complete one
     /// only if its update check starts transferring files. An update check
-    /// that finds nothing new reports nothing. There is no numeric
-    /// percentage: the underlying SDK only exposes file-count-weighted progress,
-    /// which is misleading for a repo with one multi-GB file among small ones.
+    /// that finds nothing new reports nothing. The `progress` callback
+    /// receives an overall mapped fraction in [0, 1] during Fluid model
+    /// downloads (Cohere, Parakeet). The fraction is mapped from FluidAudio's
+    /// per-call signals into one monotonic 0→1 value per engine download (not
+    /// raw byte counts). Whisper and Speaker ID downloads do not report
+    /// numeric progress.
     ///
     /// - Parameters:
     ///   - components: Which model components to download. Defaults to all.
     ///   - status: Status callback for download stages.
+    ///   - progress: Optional callback receiving overall download fraction in
+    ///     [0, 1]. `nil` disables numeric progress reporting.
     /// - Throws: `TranscriptionError.insufficientDisk` or `.downloadFailed`, or
     ///   `CancellationError` if the calling task is cancelled.
     func ensureModelsDownloaded(
         components: Set<ModelComponent>,
-        status: @escaping @Sendable (String) -> Void
+        status: @escaping @Sendable (String) -> Void,
+        progress: (@Sendable (Double) -> Void)?
     ) async throws
 
     /// Process audio files and return a diarized transcript.
@@ -36,7 +42,10 @@ public protocol TranscriptionEngine: Sendable {
     /// - Parameters:
     ///   - micPath: Path to the mic audio file, or nil if not recorded.
     ///   - systemPath: Path to the system audio file, or nil if not recorded.
-    ///   - customVocabulary: Custom vocabulary terms for biasing (Whisper only).
+    ///   - customVocabulary: Custom vocabulary terms forwarded to engines that
+    ///     support boosting. Whisper uses prompt tokens; Parakeet uses CTC
+    ///     vocabulary boosting with a two-tier gate
+    ///     (specs/projects/parakeet_vocab/).
     ///   - config: Per-call engine and locale. The engine's default when nil.
     /// - Throws: `TranscriptionError.invalidInput` if audio files are
     ///   empty/unreadable or both paths are nil.

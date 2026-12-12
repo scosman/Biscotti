@@ -607,6 +607,18 @@ struct IntelligencePromptsTests {
         #expect(!IntelligencePrompts.analysisSystem.isEmpty)
     }
 
+    @Test("analysisSystem contains (A/B) marker instruction")
+    func analysisSystemContainsABInstruction() {
+        #expect(IntelligencePrompts.analysisSystem.contains("(A/B)"))
+        #expect(IntelligencePrompts.analysisSystem.contains("never write the (A/B) form"))
+    }
+
+    @Test("summaryTaskInstructions contains (A/B) marker instruction")
+    func summaryContainsABInstruction() {
+        #expect(IntelligencePrompts.defaultSummaryPrompt.contains("(A/B)"))
+        #expect(IntelligencePrompts.defaultSummaryPrompt.contains("never write the (A/B) form"))
+    }
+
     @Test("meetingDetailsBlock includes title and date")
     func meetingDetailsBlockBasic() {
         let detail = MeetingDetailData(

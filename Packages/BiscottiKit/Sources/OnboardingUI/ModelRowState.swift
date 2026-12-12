@@ -175,6 +175,8 @@ public extension OnboardingViewModel {
         switch appCore.speechEngines.target {
         case .apple: appCore.speechEngines.apple
         case .whisper: appCore.speechEngines.whisper
+        case .cohere: appCore.speechEngines.cohere
+        case .parakeet: appCore.speechEngines.parakeet
         }
     }
 
@@ -197,6 +199,9 @@ public extension OnboardingViewModel {
             }
             return .downloading(.indeterminate(status: "Downloading\u{2026}"))
 
+        case .preparing:
+            return .downloading(.indeterminate(status: "Preparing\u{2026}"))
+
         case let .failed(message):
             return .failed(message: message)
 
@@ -208,13 +213,14 @@ public extension OnboardingViewModel {
             return .checking
         }
 
-        // Whisper: check disk
-        if target == .whisper, !engines.hasEnoughDiskForWhisper {
+        if !engines.hasEnoughDisk(for: target) {
             return .insufficientDisk
         }
 
         return .idle(
-            sizeCaption: target == .apple ? "System download" : "626 MB"
+            sizeCaption: target == .apple
+                ? "System download"
+                : (SpeechEngineDisplay.sizeLabel(target) ?? "626 MB")
         )
     }
 

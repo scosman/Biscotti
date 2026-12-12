@@ -383,6 +383,18 @@ struct AppShellUpcomingSearchTests {
         #expect(shellVM.route == .settings)
     }
 
+    @Test("handleUpgradePromptTapped routes to settings and requests speech model sheet")
+    @MainActor
+    func handleUpgradePromptTappedOpensSettings() throws {
+        let fix = try makeCoreFixture(testName: "AppShellUITests")
+        defer { fix.cleanup() }
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        shellVM.handleUpgradePromptTapped()
+        #expect(shellVM.route == .settings)
+        #expect(shellVM.settingsViewModel.showSpeechModelsRequested == true)
+    }
+
     @Test("selectEvent routes to event preview")
     @MainActor
     func selectEventRoutes() throws {
@@ -925,6 +937,133 @@ struct AppShellImportSidebarTests {
         await entered()
         #expect(shellVM.isImportConverting == true)
         resume()
+    }
+}
+
+// MARK: - Welcome alert tests
+
+@Suite("AppShellViewModel -- welcome alert")
+struct AppShellWelcomeAlertTests {
+    @Test("checkWelcomeAlert presents when both counters are 0 and onboarding is done")
+    @MainActor
+    func checksAndPresents() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellWelcome")
+        defer { fix.cleanup() }
+        // Mark onboarding complete so app doesn't show onboarding
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+        await fix.core.onLaunch()
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        #expect(shellVM.welcomeAlertPresented == false)
+
+        shellVM.checkWelcomeAlert()
+
+        #expect(shellVM.welcomeAlertPresented == true)
+    }
+
+    @Test("checkWelcomeAlert does not present during onboarding")
+    @MainActor
+    func doesNotPresentDuringOnboarding() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellWelcome")
+        defer { fix.cleanup() }
+        // onboarding NOT complete => showOnboarding is true
+        await fix.core.onLaunch()
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        shellVM.checkWelcomeAlert()
+
+        #expect(shellVM.welcomeAlertPresented == false)
+    }
+
+    @Test("checkWelcomeAlert does not present when user already chose (generation current)")
+    @MainActor
+    func doesNotPresentWhenUserChose() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellWelcome")
+        defer { fix.cleanup() }
+        try await fix.store.updateSettings {
+            $0.onboardingComplete = true
+            $0.sttEngineChosenInGeneration = 1
+        }
+        await fix.core.onLaunch()
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        shellVM.checkWelcomeAlert()
+
+        #expect(shellVM.welcomeAlertPresented == false)
+    }
+
+    @Test("checkWelcomeAlert does not present when already shown for this generation")
+    @MainActor
+    func doesNotPresentWhenAlreadyShown() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellWelcome")
+        defer { fix.cleanup() }
+        try await fix.store.updateSettings {
+            $0.onboardingComplete = true
+            $0.sttGenerationWelcomeShown = 1
+        }
+        await fix.core.onLaunch()
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        shellVM.checkWelcomeAlert()
+
+        #expect(shellVM.welcomeAlertPresented == false)
+    }
+
+    @Test("checkWelcomeAlert only fires once (guard on welcomeAlertChecked)")
+    @MainActor
+    func onlyFiresOnce() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellWelcome")
+        defer { fix.cleanup() }
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+        await fix.core.onLaunch()
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        shellVM.checkWelcomeAlert()
+        #expect(shellVM.welcomeAlertPresented == true)
+
+        shellVM.welcomeAlertDismiss()
+        #expect(shellVM.welcomeAlertPresented == false)
+
+        // Should not re-present (the welcomeAlertChecked session flag blocks it)
+        shellVM.checkWelcomeAlert()
+        #expect(shellVM.welcomeAlertPresented == false)
+    }
+
+    @Test("welcomeAlertSeeModels navigates to settings and requests model sheet")
+    @MainActor
+    func seeModelsNavigates() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellWelcome")
+        defer { fix.cleanup() }
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+        await fix.core.onLaunch()
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        shellVM.checkWelcomeAlert()
+        #expect(shellVM.welcomeAlertPresented == true)
+
+        shellVM.welcomeAlertSeeModels()
+
+        #expect(shellVM.welcomeAlertPresented == false)
+        #expect(shellVM.route == .settings)
+        #expect(shellVM.settingsViewModel.showSpeechModelsRequested == true)
+    }
+
+    @Test("welcomeAlertDismiss closes without navigating")
+    @MainActor
+    func dismissCloses() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellWelcome")
+        defer { fix.cleanup() }
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+        await fix.core.onLaunch()
+
+        let shellVM = AppShellViewModel(core: fix.core)
+        shellVM.checkWelcomeAlert()
+        let routeBefore = shellVM.route
+
+        shellVM.welcomeAlertDismiss()
+
+        #expect(shellVM.welcomeAlertPresented == false)
+        #expect(shellVM.route == routeBefore) // route unchanged
     }
 }
 

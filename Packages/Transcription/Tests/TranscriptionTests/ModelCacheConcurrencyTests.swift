@@ -10,7 +10,7 @@ struct EngineModelWorkTests {
 
     /// Starts a speaker-ID download on `engine` in a new task.
     private func startSpeakerDownload(_ engine: InProcessTranscriptionEngine) -> Task<Void, Error> {
-        Task { try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in }) }
+        Task { try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in }, progress: nil) }
     }
 
     /// Runs two overlapping repairs of a partial install (the first download
@@ -79,7 +79,7 @@ struct EngineModelWorkTests {
         await fixture.downloader.enqueue(.writeThenBlock([]))
 
         let whisperCall = Task {
-            try await engine.ensureModelsDownloaded(components: [.whisper], status: { _ in })
+            try await engine.ensureModelsDownloaded(components: [.whisper], status: { _ in }, progress: nil)
         }
         #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
         let speakerCall = startSpeakerDownload(engine)
@@ -89,7 +89,7 @@ struct EngineModelWorkTests {
         try await speakerCall.value
 
         #expect(await fixture.downloader.downloadedSources.map(\.component) == [.whisper, .speakerID])
-        #expect(await engine.modelsPresent(components: .all))
+        #expect(await engine.modelsPresent(components: [.whisper, .speakerID]))
     }
 
     @Test("a cancelled call throws CancellationError and does not fail the call queued behind it")
@@ -136,7 +136,7 @@ struct EngineModelWorkTests {
         let fixture = try ModelCacheFixture()
         defer { fixture.cleanUp() }
         let engine = fixture.makeEngine()
-        try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+        try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in }, progress: nil)
         await fixture.downloader.enqueue(.writeThenBlock([]))
         let updateCall = startSpeakerDownload(engine)
         #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
@@ -170,7 +170,7 @@ struct EngineModelWorkTests {
     func cancelledUpdateCheckKeepsReady() async throws {
         let fixture = try ModelCacheFixture()
         defer { fixture.cleanUp() }
-        try await fixture.makeEngine().ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+        try await fixture.makeEngine().ensureModelsDownloaded(components: [.speakerID], status: { _ in }, progress: nil)
         let engine = fixture.makeEngine(initialStatus: .ready)
         await fixture.downloader.enqueue(.transferThenBlock)
 
@@ -189,7 +189,7 @@ struct EngineModelWorkTests {
         let engine = fixture.makeEngine()
         await fixture.downloader.enqueue(.fail(FakeSeamError(message: "offline")), .writeThenBlock([]))
         await #expect(throws: TranscriptionError.self) {
-            try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+            try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in }, progress: nil)
         }
         guard case .error = await engine.status() else {
             Issue.record("Expected status .error after the failed download")
@@ -209,10 +209,10 @@ struct EngineModelWorkTests {
         let fixture = try ModelCacheFixture()
         defer { fixture.cleanUp() }
         let engine = fixture.makeEngine()
-        try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+        try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in }, progress: nil)
         await fixture.downloader.enqueue(.fail(FakeSeamError(message: "offline")))
 
-        try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+        try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in }, progress: nil)
 
         #expect(await engine.modelsPresent(components: [.speakerID]))
         if case .error = await engine.status() {
@@ -226,14 +226,14 @@ struct EngineModelWorkTests {
         defer { fixture.cleanUp() }
         await fixture.downloader.enqueue(.writeThenBlock([]))
         let whisperCall = Task {
-            try await fixture.makeEngine().ensureModelsDownloaded(components: [.whisper], status: { _ in })
+            try await fixture.makeEngine().ensureModelsDownloaded(components: [.whisper], status: { _ in }, progress: nil)
         }
         #expect(await eventually { await fixture.downloader.blockedDownloadStarted })
 
         // Another engine (another connection or process) gets Speaker ID meanwhile.
         let speakerFinished = Flag()
         let speakerCall = Task {
-            try await fixture.makeEngine().ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+            try await fixture.makeEngine().ensureModelsDownloaded(components: [.speakerID], status: { _ in }, progress: nil)
             await speakerFinished.set()
         }
         // Bounded, so a regression (Speaker ID waiting for Whisper's lock)
@@ -253,12 +253,12 @@ struct EngineModelWorkTests {
         let fixture = try ModelCacheFixture()
         defer { fixture.cleanUp() }
         let engine = fixture.makeEngine()
-        try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+        try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in }, progress: nil)
         try fixture.remove(files[0], in: .speakerID)
         #expect(await !engine.modelsPresent(components: [.speakerID]))
 
         let collector = StatusCollector()
-        try await engine.ensureModelsDownloaded(components: [.speakerID]) { collector.append($0) }
+        try await engine.ensureModelsDownloaded(components: [.speakerID], status: { collector.append($0) }, progress: nil)
 
         #expect(await engine.modelsPresent(components: [.speakerID]))
         #expect(collector.values == ["Downloading speaker ID model"])
@@ -273,7 +273,7 @@ struct EngineModelWorkTests {
         await fixture.downloader.enqueue(.writeAllExcept([files[0]]))
 
         await #expect(throws: TranscriptionError.self) {
-            try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+            try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in }, progress: nil)
         }
 
         guard case let .error(error) = await engine.status(), case .downloadFailed = error else {
@@ -289,14 +289,14 @@ struct EngineModelWorkTests {
         let engine = fixture.makeEngine()
         await fixture.downloader.enqueue(.writeAllExcept([files[0]]))
         await #expect(throws: TranscriptionError.self) {
-            try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+            try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in }, progress: nil)
         }
 
         try await engine.deleteModels([.speakerID])
 
         #expect(await !engine.modelsPresent(components: [.speakerID]))
         #expect(!fixture.records.isBreakerTripped(for: .speakerID, sdkVersion: ArgmaxSDK.version))
-        try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in })
+        try await engine.ensureModelsDownloaded(components: [.speakerID], status: { _ in }, progress: nil)
         #expect(await engine.modelsPresent(components: [.speakerID]))
     }
 }

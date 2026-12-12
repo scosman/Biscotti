@@ -267,6 +267,69 @@ public final class AppShellViewModel {
         core.updateChecker.isUpdateAvailable
     }
 
+    /// Whether the sidebar should show the upgrade prompt for Whisper users
+    /// who never chose their engine intentionally.
+    public var showUpgradePrompt: Bool {
+        core.speechEngines.showUpgradePrompt
+    }
+
+    /// Called when the user taps the sidebar upgrade prompt. Sets the
+    /// chosen-by-user flag and navigates to Settings with the speech
+    /// model sheet open.
+    public func handleUpgradePromptTapped() {
+        Task {
+            await core.speechEngines.handleUpgradePromptTapped()
+        }
+        core.showSettings()
+        settingsViewModel.showSpeechModelsRequested = true
+    }
+
+    // MARK: - Welcome alert (generation upgrade)
+
+    /// Whether the welcome alert should be presented. The alert shows
+    /// on the first main-window appearance when both
+    /// `sttGenerationWelcomeShown` and `sttEngineChosenInGeneration` are
+    /// behind the current model generation.
+    public var shouldShowWelcomeAlert: Bool {
+        core.speechEngines.showWelcomeAlert
+    }
+
+    /// Drives the welcome alert sheet presentation from AppShellView.
+    public var welcomeAlertPresented = false
+
+    /// Set once per app-launch session so we never re-check after the
+    /// alert has been shown (the persistence Task is async and may not
+    /// have completed before a second check).
+    @ObservationIgnored
+    private var welcomeAlertChecked = false
+
+    /// Call once after launch when the main window appears (not during
+    /// onboarding). If the welcome alert should show, stamps it as
+    /// shown and presents it.
+    public func checkWelcomeAlert() {
+        guard !welcomeAlertChecked else { return }
+        guard !showOnboarding else { return }
+        guard shouldShowWelcomeAlert else { return }
+        welcomeAlertChecked = true
+        welcomeAlertPresented = true
+        Task {
+            await core.speechEngines.markWelcomeAlertShown()
+        }
+    }
+
+    /// "See New Models" tapped: navigate to Settings and open the
+    /// model-choice sheet.
+    public func welcomeAlertSeeModels() {
+        welcomeAlertPresented = false
+        core.showSettings()
+        settingsViewModel.showSpeechModelsRequested = true
+    }
+
+    /// "Not Now" tapped or dismissed: close the alert.
+    public func welcomeAlertDismiss() {
+        welcomeAlertPresented = false
+    }
+
     // MARK: - Detail routing
 
     /// The current route determining which detail view to show.
@@ -360,26 +423,6 @@ public final class AppShellViewModel {
         core.consumeImportPanelRequest()
     }
 
-    /// Requests focus on the search field (Cmd+F).
-    public func focusSearch() {
-        core.focusSearch()
-    }
-
-    /// Opens a past meeting on the Meetings screen with it selected.
-    public func selectMeeting(_ id: UUID) {
-        core.select(id)
-    }
-
-    /// Routes to an upcoming event preview.
-    public func selectEvent(_ key: String) {
-        core.selectEvent(key)
-    }
-
-    /// Forwards toolbar search text to AppCore's meetings search.
-    public func setMeetingsQuery(_ query: String) {
-        core.setMeetingsQuery(query)
-    }
-
     /// Called on app launch to run recovery and load data.
     public func onLaunch() async {
         let isFirstCall = !didCallOnLaunch
@@ -391,25 +434,45 @@ public final class AppShellViewModel {
             completion?()
         }
     }
+}
 
-    // MARK: - Link errors
+// MARK: - Forwarding (extracted for type_body_length)
+
+public extension AppShellViewModel {
+    /// Requests focus on the search field (Cmd+F).
+    func focusSearch() {
+        core.focusSearch()
+    }
+
+    /// Opens a past meeting on the Meetings screen with it selected.
+    func selectMeeting(_ id: UUID) {
+        core.select(id)
+    }
+
+    /// Routes to an upcoming event preview.
+    func selectEvent(_ key: String) {
+        core.selectEvent(key)
+    }
+
+    /// Forwards toolbar search text to AppCore's meetings search.
+    func setMeetingsQuery(_ query: String) {
+        core.setMeetingsQuery(query)
+    }
 
     /// The pending app-link error driving the shell alert, if any.
-    public var linkError: AppLinkError? {
+    var linkError: AppLinkError? {
         core.linkError
     }
 
     /// Dismisses the app-link error alert.
-    public func dismissLinkError() {
+    func dismissLinkError() {
         core.dismissLinkError()
     }
-
-    // MARK: - Time formatting for upcoming events
 
     /// Formats a CalendarEvent's start time as coarse relative text
     /// ("in 2 days", "in 5h", "in 12m") or "now".
     /// Delegates to `TimeFormatting.coarseRelativeTimeText` (shared helper).
-    public static func timeText(
+    static func timeText(
         for event: CalendarEvent,
         relativeTo now: Date = Date()
     ) -> String {
@@ -418,7 +481,7 @@ public final class AppShellViewModel {
 
     /// Formats a CalendarEvent's start time relative to the
     /// minute-tick, ensuring the label refreshes every minute.
-    public func tickTimeText(for event: CalendarEvent) -> String {
+    func tickTimeText(for event: CalendarEvent) -> String {
         TimeFormatting.coarseRelativeTimeText(
             event.start, relativeTo: core.minuteTick
         )

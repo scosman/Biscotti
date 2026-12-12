@@ -9,14 +9,14 @@ public struct MeetingMetrics: Codable, Sendable {
     public var locale: String
 
     // Engine availability.
-    public var appleStatus: String   // "completed", "failed", "not run", "unsupported locale"
+    public var challengerStatus: String   // "completed", "failed", "not run", "unsupported locale"
     public var whisperStatus: String
     public var referenceStatus: String
 
     // WER.
-    public var werAppleVsRef: WERResult?
+    public var werChallengerVsRef: WERResult?
     public var werWhisperVsRef: WERResult?
-    public var werAppleVsWhisper: WERResult?
+    public var werChallengerVsWhisper: WERResult?
 
     // Tie-break.
     public var tieBreakCounts: TieBreakCounts?
@@ -29,53 +29,53 @@ public struct MeetingMetrics: Codable, Sendable {
     public var llmCounts: MeetingLLMCounts?
 
     // Text quality.
-    public var textQualityApple: TextQualityResult?
+    public var textQualityChallenger: TextQualityResult?
     public var textQualityWhisper: TextQualityResult?
     public var textQualityReference: TextQualityResult?
 
     // Timing.
-    public var timingAppleVsWhisper: TimingResult?
-    public var timingAppleVsRef: TimingResult?
+    public var timingChallengerVsWhisper: TimingResult?
+    public var timingChallengerVsRef: TimingResult?
     public var timingWhisperVsRef: TimingResult?
 
-    // Apple run stats.
-    public var appleRunStats: RunStats?
+    // Challenger run stats.
+    public var challengerRunStats: RunStats?
 
     // Speaker metrics.
-    public var speakerAgreementAW: SpeakerAgreement?
-    public var speakerAgreementAR: SpeakerAgreement?
+    public var speakerAgreementCW: SpeakerAgreement?
+    public var speakerAgreementCR: SpeakerAgreement?
     public var speakerAgreementWR: SpeakerAgreement?
-    public var segmentStatsApple: SegmentStats?
+    public var segmentStatsChallenger: SegmentStats?
     public var segmentStatsWhisper: SegmentStats?
     public var segmentStatsReference: SegmentStats?
     public var speakerDisagreementSample: [SpeakerDisagreementRun]?
 
     // Speed.
-    public var appleWallSeconds: Double?
+    public var challengerWallSeconds: Double?
     public var whisperWallSeconds: Double?
     public var referenceWallSeconds: Double?
-    public var appleRTF: Double?
+    public var challengerRTF: Double?
     public var whisperRTF: Double?
 
     // Memory.
-    public var appleMemory: MemoryReport?
+    public var challengerMemory: MemoryReport?
     public var whisperMemory: MemoryReport?
     public var diarizationMemory: MemoryReport?
 
     // Dropped untimed words per engine during speaker alignment.
-    public var droppedUntimedApple: Int?
+    public var droppedUntimedChallenger: Int?
     public var droppedUntimedWhisper: Int?
     public var droppedUntimedReference: Int?
 
     public init(meetingID: String, durationSeconds: Double = 0, speakerCount: Int = 0,
-                locale: String = "en_US", appleStatus: String = "not run",
+                locale: String = "en_US", challengerStatus: String = "not run",
                 whisperStatus: String = "not run", referenceStatus: String = "not run",
                 flags: [String] = []) {
         self.meetingID = meetingID
         self.durationSeconds = durationSeconds
         self.speakerCount = speakerCount
         self.locale = locale
-        self.appleStatus = appleStatus
+        self.challengerStatus = challengerStatus
         self.whisperStatus = whisperStatus
         self.referenceStatus = referenceStatus
         self.flags = flags
@@ -101,6 +101,9 @@ public struct ReportMachine: Codable, Sendable {
 public struct ReportModel: Codable, Sendable {
     // Run info.
     public var bundleID: String
+    public var challengerDisplayName: String
+    /// True when the challenger runs on the same Mac as Whisper (e.g. Fluid).
+    public var challengerSameMachine: Bool
     public var homeMachine: ReportMachine?
     public var runnerMachine: ReportMachine?
     public var referenceModel: String?
@@ -111,26 +114,26 @@ public struct ReportModel: Codable, Sendable {
     public var meetings: [MeetingMetrics]
 
     // Pooled WER.
-    public var pooledWerAppleVsRef: WERResult?
+    public var pooledWerChallengerVsRef: WERResult?
     public var pooledWerWhisperVsRef: WERResult?
-    public var pooledWerAppleVsWhisper: WERResult?
+    public var pooledWerChallengerVsWhisper: WERResult?
 
     // Aggregated tie-break.
     public var overallTieBreakCounts: TieBreakCounts?
     public var tieBreakSample: [DisagreementRegion]?
 
     // Speed summaries.
-    public var medianAppleRTF: Double?
+    public var medianChallengerRTF: Double?
     public var medianWhisperRTF: Double?
 
     // Timing summaries.
-    public var overallTimingAW: TimingResult?
-    public var overallTimingAR: TimingResult?
+    public var overallTimingCW: TimingResult?
+    public var overallTimingCR: TimingResult?
     public var overallTimingWR: TimingResult?
 
     // Speaker summaries.
-    public var overallSpeakerAgreementAW: SpeakerAgreement?
-    public var overallSpeakerAgreementAR: SpeakerAgreement?
+    public var overallSpeakerAgreementCW: SpeakerAgreement?
+    public var overallSpeakerAgreementCR: SpeakerAgreement?
     public var overallSpeakerAgreementWR: SpeakerAgreement?
 
     // Text quality summaries (pooled is not meaningful; per-meeting in the table).
@@ -146,9 +149,13 @@ public struct ReportModel: Codable, Sendable {
     // Errors.
     public var errors: [String]
 
-    public init(bundleID: String = "", meetings: [MeetingMetrics] = [],
+    public init(bundleID: String = "", challengerDisplayName: String = "Challenger",
+                challengerSameMachine: Bool = false,
+                meetings: [MeetingMetrics] = [],
                 caveats: [String] = [], errors: [String] = []) {
         self.bundleID = bundleID
+        self.challengerDisplayName = challengerDisplayName
+        self.challengerSameMachine = challengerSameMachine
         self.meetings = meetings
         self.caveats = caveats
         self.errors = errors

@@ -38,7 +38,7 @@ struct FluidRunCommand: AsyncParsableCommand {
 
     @Option(
         name: .long,
-        help: "Override Cohere transcript mode: verbatim or clean (default: verbatim)"
+        help: "Override Cohere transcript mode: verbatim or clean (catalog default: clean)"
     )
     var transcriptMode: String?
 

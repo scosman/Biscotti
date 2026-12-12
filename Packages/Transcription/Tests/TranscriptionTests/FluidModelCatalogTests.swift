@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import Transcription
+@_spi(STTLab) @testable import Transcription
 
 @Suite("FluidModelCatalog")
 struct FluidModelCatalogTests {
@@ -97,11 +97,16 @@ struct FluidModelCatalogTests {
         #expect(model?.melChunkContext == nil)
     }
 
-    @Test("catalog entries have nil cohereTranscriptMode by default")
+    @Test("Parakeet has nil cohereTranscriptMode, Cohere Nano defaults to clean")
     func catalogDefaultTranscriptMode() {
-        for model in FluidModelCatalog.all {
-            #expect(model.cohereTranscriptMode == nil, "\(model.id) should default to nil")
-        }
+        #expect(FluidModelCatalog.parakeetUltra.cohereTranscriptMode == nil)
+        #expect(FluidModelCatalog.cohereNano.cohereTranscriptMode == "clean")
+    }
+
+    @Test("explicit verbatim override replaces catalog clean default")
+    func verbatimOverrideReplacesClean() {
+        let model = FluidModelCatalog.cohereNano.with(cohereTranscriptMode: "verbatim")
+        #expect(model.cohereTranscriptMode == "verbatim")
     }
 
     @Test("catalog contains exactly two locked models")

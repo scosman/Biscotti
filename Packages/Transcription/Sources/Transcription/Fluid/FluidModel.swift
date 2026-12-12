@@ -66,8 +66,9 @@ public struct FluidModel: Sendable, Equatable, Identifiable {
 
     // -- Cohere only --
 
-    /// Override for the Cohere transcript mode ("verbatim" or "clean").
-    /// Nil = FluidAudio default (verbatim). STTLab override only.
+    /// Cohere transcript mode ("verbatim" or "clean").
+    /// Nil = FluidAudio default (verbatim). The catalog sets this to "clean"
+    /// for Cohere Nano; STTLab `--transcript-mode` can override it.
     let cohereTranscriptMode: String?
 }
 
@@ -185,7 +186,7 @@ public enum FluidModelCatalog {
             boostingFolder: nil,
             boostingRevision: nil,
             boostingEstimatedBytes: 0,
-            cohereTranscriptMode: nil
+            cohereTranscriptMode: "clean"
         )
     ]
 

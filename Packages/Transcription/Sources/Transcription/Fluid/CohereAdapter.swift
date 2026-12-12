@@ -5,7 +5,7 @@ import os.log
 /// Adapter for the Cohere Transcribe 2.0 model family (Nano).
 ///
 /// Wraps FluidAudio's `CoherePipeline` with pause-aligned chunking (20 s max),
-/// verbatim mode (default; overridable via `FluidModel.cohereTranscriptMode`),
+/// clean mode (catalog default; overridable via `FluidModel.cohereTranscriptMode`),
 /// and language detection off (Biscotti's `FluidLanguageLabeler` handles language
 /// post-decode). The adapter maps `tokenTimings` to `[FluidToken]` so the tokens
 /// go through `FluidWordBuilder` like Parakeet (punctuation end-time, monotonic
@@ -53,8 +53,9 @@ actor CohereAdapter: FluidFamilyAdapter {
             )
         }
 
-        // Map the model's transcript mode override to FluidAudio's enum.
-        // Nil or unrecognised values default to verbatim (the app default).
+        // Map the model's transcript mode to FluidAudio's enum.
+        // The catalog sets "clean" for Cohere Nano; nil or unrecognised values
+        // fall back to verbatim (the FluidAudio default).
         transcriptMode = model.cohereTranscriptMode
             .flatMap { CohereAsrConfig.TranscriptMode(rawValue: $0.lowercased()) }
             ?? .verbatim

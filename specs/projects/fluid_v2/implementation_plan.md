@@ -92,10 +92,10 @@ Phases follow the delivery stages in `functional_spec.md` §9. Details live in `
   - Tests (`app_integration.md` §4–6, §8, §10; UI design §8 checklist).
 
 ### Stage 7: Docs and manual tests
-- [ ] **Phase 11: Docs and manual-test pass.**
+- [x] **Phase 11: Docs and manual-test pass.**
   - `tx_fluid_*` manual-test steps (architecture §8).
   - CLAUDE.md and `specs/research/` updates (new engine, STTLab Fluid runbook).
   - Human hardware pass, including the XPC first-load check; commit the results.
-  - *Docs and manual-test-step definitions are done. The hardware pass is pending; carried forward to `specs/projects/parakeet_vocab/backlog.md` B2.*
+  - *Docs and manual-test-step definitions are done. The hardware pass was carried forward to `specs/projects/parakeet_vocab/backlog.md` B2 and done by the user on 2026-12-12 (all manual-test steps pass; commit `56a8f8d`).*
 
-- [ ] **Phase 12: Backlog.** Decide each open backlog item with the user, then close or dismiss them all. *Carried forward to `specs/projects/parakeet_vocab/backlog.md` (decided in that project's Backlog phase).*
+- [x] **Phase 12: Backlog.** Decide each open backlog item with the user, then close or dismiss them all. *Carried forward to `specs/projects/parakeet_vocab/backlog.md` and decided there (B1 closed; B2–B5 dismissed).*

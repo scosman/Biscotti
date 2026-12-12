@@ -161,8 +161,14 @@ Test it with the local model on one transcript that has markers. The summary mus
 6. **If a rule fails:** stop and decide with the user. Do not re-tune silently.
 7. Write `validation.md` in this project (counts only).
 
-## 11. Manual tests
+## 11. Manual tests and unit tests
 
-- New recordable step `tx_fluid_parakeet_vocab`: with Parakeet selected and a custom term that sounds like common words, transcribe the 3-speaker sample (or a short recording that says the term). Check that the transcript shows the term, or `(original/term)` where the engine was unsure, and that the summary reads cleanly.
-- New recordable step `tx_fluid_parakeet_ctc_upgrade`: with Parakeet already installed and the CTC model folder removed, transcribe with vocabulary on. Check that the CTC model downloads during the job and the job completes.
+- **`tx_fluid_parakeet_vocab` (action):** in the ManualTestApp, transcribe the 3-speaker fixture via XPC with Parakeet Ultra and a fixed vocabulary list (two spoken terms + one unspoken sound-alike). Displays the full transcript (segments with speaker labels and times), a per-term analysis (occurrence count and context excerpts), and LOW marker details.
+- **`tx_fluid_parakeet_vocab_ok` (humanQuestion):** asks the human to judge whether spoken terms appear correctly, the unspoken sound-alike is not forced in, and the transcript reads normally. Also covers the loaded-model success path end-to-end (real CTC `.mlmodelc` files on hardware).
+- **CTC upgrade path (unit tests, not manual):** covered by `FluidModelStoreCTCTests` in `Packages/Transcription`:
+  - `ensureBoostingModel` invokes the download when CTC is absent (recorded through the `_boostingDownloadOverride` seam).
+  - `loadBoostingModels` returns nil for a non-boosting model (Cohere).
+  - A CTC fetch failure causes `loadBoostingModels` to return nil — the job runs unboosted with `vocabularyApplied == false` (§4.7, §6.2).
+  - `ensureBoostingModel` is a no-op for non-boosting models.
+  - **Not unit-testable:** the CTC-present skip path (`boostingModelPresent` → true → no download) needs real `.mlmodelc` files; it is covered on hardware by `tx_fluid_parakeet_vocab`. The loaded-model success path (`CtcModels.load` → non-nil → `vocabularyApplied == true`) likewise needs real models and is covered by the same hardware step.
 - Existing `tx_*` steps that this change can affect are already `not-run`. Keep them `not-run`.

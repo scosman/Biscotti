@@ -19,7 +19,8 @@ Small project. Everything fits here; no component docs. Reference code: branch `
 | Policy | `Packages/BiscottiKit/Sources/TranscriptionService/SpeechEnginePolicies.swift` | `vocabularyEngine` fallback order (functional spec §7.3) |
 | UI | `.../ModelManagementUI/SpeechEngineRowBuilder.swift` | Per-engine vocabulary trait and help text |
 | Prompts | `.../Intelligence/IntelligencePrompts.swift` | `(A/B)` sentence (functional spec §8) |
-| Manual tests | `.../ManualTestKit/Scripts/TranscriptionScript.swift`, `ManualTestApp/Results/manual_test_results.json` | 2 new recordable steps, `not-run` |
+| Manual tests | `.../ManualTestKit/Scripts/TranscriptionScript.swift`, `ManualTestApp/Results/manual_test_results.json` | 1 action (`tx_fluid_parakeet_vocab`: full transcript + per-term analysis) + 1 humanQuestion (`tx_fluid_parakeet_vocab_ok`). Also covers the CTC loaded-model success path on hardware (real `.mlmodelc` files). |
+| CTC upgrade unit tests | `Packages/Transcription/Tests/TranscriptionTests/FluidModelStoreTests.swift` (`FluidModelStoreCTCTests`) | Download invoked when CTC absent; nil for non-boosting model; nil on download failure (§4.7); no-op for Cohere. CTC-present skip and loaded-model success need real models → covered by `tx_fluid_parakeet_vocab`. |
 | STTLab | `experiments/STTLab/Sources/...` | `fluid boost` uses production; `--gate off`; `vocab export` (§5) |
 | Eval scripts | `experiments/STTLab/scripts/vocab_eval/` | From the explore branch; `score.py` production-tier mode |
 | Docs | `CLAUDE.md`, `specs/projects/fluid_v2/results/vocabulary.md` (dated note), `SpeechEngine` doc comments | "Only Whisper supports custom vocabulary" text updated |

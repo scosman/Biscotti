@@ -701,6 +701,88 @@ enum WiredScripts {
                         )
                         reportTranscriptResult(result, engine: "Parakeet Ultra", status: status)
                     }
+                case "tx_fluid_parakeet_vocab":
+                    return .action(id: id, label: label) { status in
+                        let (mic, sys) = try audioFixtures()
+
+                        // Vocabulary: two terms actually spoken in the fixture,
+                        // plus one sound-alike that is NOT spoken (false-positive trap).
+                        // "Banana" (6 letters, said multiple times) and "James"
+                        // (5 letters, a name said twice) are real. "Janice" sounds
+                        // like "James" but does not appear in the fixture audio.
+                        let vocabulary = ["Banana", "James", "Janice"]
+
+                        status("Transcribing with Parakeet Ultra + vocabulary via XPC...")
+                        let result = try await transcriber.processAudio(
+                            mic: mic, system: sys,
+                            customVocabulary: vocabulary,
+                            config: .parakeet()
+                        )
+
+                        // Build a single combined output: full transcript, then
+                        // vocabulary analysis. Using TranscriptReportFormatter
+                        // directly (not reportTranscriptResult) so we can append
+                        // the vocabulary section before the final status() call.
+                        let segments = result.segments.map { seg in
+                            TranscriptReportFormatter.Segment(
+                                speakerLabel: seg.speakerLabel,
+                                startTime: seg.startTime,
+                                endTime: seg.endTime,
+                                text: seg.text
+                            )
+                        }
+                        let transcript = TranscriptReportFormatter.format(
+                            engine: "Parakeet Ultra (vocabulary)",
+                            method: result.transcriptionMethodId,
+                            language: result.language,
+                            segments: segments
+                        )
+
+                        let fullText = result.segments.map(\.text).joined(separator: " ")
+                        let applied = result.vocabularyApplied == true
+
+                        // Per-term analysis: count and contextual excerpts.
+                        var vocabLines = [
+                            "",
+                            "--- Vocabulary analysis ---",
+                            "Vocabulary applied: \(applied)",
+                            "Terms sent: \(vocabulary.joined(separator: ", "))"
+                        ]
+                        for term in vocabulary {
+                            let excerpts = termOccurrences(
+                                term, in: fullText, contextWords: 4
+                            )
+                            if excerpts.isEmpty {
+                                vocabLines.append(
+                                    "\(term): not in transcript"
+                                        + " — expected, not spoken"
+                                )
+                            } else {
+                                vocabLines.append(
+                                    "\(term): \(excerpts.count) occurrence(s)"
+                                )
+                                for e in excerpts {
+                                    vocabLines.append("  …\(e)…")
+                                }
+                            }
+                        }
+
+                        // LOW marker scan: (original/term) markers with context.
+                        let markerPattern = /\([^)]+\/[^)]+\)/
+                        let markers = fullText.matches(of: markerPattern)
+                        vocabLines.append("")
+                        vocabLines.append("LOW markers: \(markers.count)")
+                        for m in markers {
+                            let markerText = String(fullText[m.range])
+                            let excerpt = contextAround(
+                                range: m.range, in: fullText, contextWords: 4
+                            )
+                            vocabLines.append("  …\(excerpt)…")
+                            _ = markerText // silence unused warning
+                        }
+
+                        status(transcript + vocabLines.joined(separator: "\n"))
+                    }
                 case "tx_fluid_parakeet_delete":
                     return .action(id: id, label: label) { status in
                         status("Deleting Parakeet Ultra model files...")
@@ -756,6 +838,47 @@ enum WiredScripts {
             language: result.language,
             segments: segments
         ))
+    }
+
+    /// Returns contextual excerpts for every case-insensitive occurrence of
+    /// `term` in `text`, each padded with up to `contextWords` words on each side.
+    private static func termOccurrences(
+        _ term: String, in text: String, contextWords: Int
+    ) -> [String] {
+        let lower = text.lowercased()
+        let target = term.lowercased()
+        var results: [String] = []
+        var searchStart = lower.startIndex
+        while let range = lower.range(of: target, range: searchStart ..< lower.endIndex) {
+            results.append(
+                contextAround(range: range, in: text, contextWords: contextWords)
+            )
+            searchStart = range.upperBound
+        }
+        return results
+    }
+
+    /// Returns a snippet of `text` around `range`, padded with up to
+    /// `contextWords` whitespace-delimited words on each side.
+    private static func contextAround(
+        range: Range<String.Index>, in text: String, contextWords: Int
+    ) -> String {
+        // Walk backwards from the match to find leading context words.
+        var leading = range.lowerBound
+        var wordsFound = 0
+        while leading > text.startIndex, wordsFound < contextWords {
+            let prev = text.index(before: leading)
+            if text[prev] == " " { wordsFound += 1 }
+            if wordsFound < contextWords { leading = prev }
+        }
+        // Walk forwards from the match to find trailing context words.
+        var trailing = range.upperBound
+        wordsFound = 0
+        while trailing < text.endIndex, wordsFound < contextWords {
+            if text[trailing] == " " { wordsFound += 1 }
+            if wordsFound < contextWords { trailing = text.index(after: trailing) }
+        }
+        return String(text[leading ..< trailing])
     }
 
     /// Surfaced when the audio fixture files are not found in the app bundle.

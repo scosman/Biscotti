@@ -301,6 +301,11 @@ public enum FluidModelStore {
         return CtcModels.modelsExist(at: boostDir)
     }
 
+    // Test seam: when set, `ensureBoostingModel` calls this closure instead
+    // of downloading from HuggingFace. Package-internal; not visible to app code.
+    // swiftlint:disable:next identifier_name
+    @TaskLocal static var _boostingDownloadOverride: (@Sendable (FluidModel) async throws -> Void)?
+
     /// Download the CTC boosting model if not already present.
     ///
     /// Uses `CtcModels.download(to:, variant: .ctc110m)` which downloads from the
@@ -309,6 +314,11 @@ public enum FluidModelStore {
         _ model: FluidModel,
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws {
+        // Test seam: delegate to the override when set.
+        if let override = _boostingDownloadOverride {
+            try await override(model)
+            return
+        }
         guard let boostDir = boostingDirectory(for: model),
               let revision = model.boostingRevision
         else { return }
@@ -364,7 +374,11 @@ public enum FluidModelStore {
             return nil
         }
     }
+}
 
+// MARK: - Cohere presence check (extracted for type_body_length)
+
+private extension FluidModelStore {
     /// Check whether the Cohere Transcribe 2.0 Nano model files are present.
     ///
     /// Uses the same file set FluidAudio's `ModelNames.CohereTranscribe
@@ -372,7 +386,7 @@ public enum FluidModelStore {
     /// alignment outputs), v4 decoder (the x*x re-export), vocab, alignment
     /// head, and alignment tokenizer. Falls back to the v3 decoder if v4
     /// is absent (FluidAudio's `loadModels` does the same).
-    private static func cohereModelsExist(at dir: URL) -> Bool {
+    static func cohereModelsExist(at dir: URL) -> Bool {
         let fileManager = FileManager.default
         // Encoder: prefer v3, accept v2 or v1.
         let hasEncoder = fileManager.fileExists(

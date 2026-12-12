@@ -24,9 +24,9 @@ struct ScriptShapeTests {
         #expect(TestScript.audioCapture.steps.count == 17)
     }
 
-    @Test("Transcription script has exactly 22 steps")
+    @Test("Transcription script has exactly 21 steps")
     func transcriptionStepCount() {
-        #expect(TestScript.transcription.steps.count == 22)
+        #expect(TestScript.transcription.steps.count == 21)
     }
 
     /// Saved manual results must use these stable IDs.
@@ -77,8 +77,7 @@ struct ScriptShapeTests {
             "tx_fluid_parakeet_transcribe",
             "tx_fluid_parakeet_output_ok",
             "tx_fluid_parakeet_vocab",
-            "tx_fluid_parakeet_ctc_upgrade",
-            "tx_fluid_retranscribe",
+            "tx_fluid_parakeet_vocab_ok",
             "tx_fluid_cohere_delete",
             "tx_fluid_parakeet_delete"
         ]
@@ -95,7 +94,9 @@ struct ScriptShapeTests {
             "tx_custom_vocab",
             "tx_crash_setup",
             "tx_crash_host_survives",
-            "tx_crash_retry"
+            "tx_crash_retry",
+            "tx_fluid_parakeet_ctc_upgrade",
+            "tx_fluid_retranscribe"
         ]
         for cutID in cutIDs {
             #expect(!ids.contains(cutID), "Cut step '\(cutID)' should not be in the transcription script")

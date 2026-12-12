@@ -1,12 +1,13 @@
 /// The Transcription manual test script.
 ///
 /// Covers Whisper model download/cache steps, AI-test tracker, Apple Speech
-/// engine hardware spike steps, and Fluid engine (Cohere Nano + Parakeet Ultra)
-/// download/transcribe/delete validation.
+/// engine hardware spike steps, Fluid engine (Cohere Nano + Parakeet Ultra)
+/// download/transcribe/delete validation, and Parakeet vocabulary boosting.
 public extension TestScript {
     /// Transcription test script — covers model download and cache verification,
-    /// the automated AI test outcome, Apple Speech engine validation, and Fluid
-    /// engine (Cohere Nano, Parakeet Ultra) end-to-end checks.
+    /// the automated AI test outcome, Apple Speech engine validation, Fluid
+    /// engine (Cohere Nano, Parakeet Ultra) end-to-end checks, and Parakeet
+    /// vocabulary boosting via the XPC path.
     static let transcription = TestScript(
         id: "transcription",
         title: "Transcription",
@@ -120,33 +121,19 @@ public extension TestScript {
 
             // MARK: - Parakeet vocabulary boosting
 
-            .humanQuestion(
+            .action(
                 id: "tx_fluid_parakeet_vocab",
-                prompt: "With Parakeet selected and custom vocabulary on, add a term that "
-                    + "sounds like common words (e.g. a made-up company name). Transcribe "
-                    + "the 3-speaker sample or a short recording that says the term. Does "
-                    + "the transcript show the term directly (HIGH confidence) or as "
-                    + "(original/term) where the engine was unsure (LOW confidence)? Does "
-                    + "the meeting summary read cleanly with no (A/B) markers?"
+                label: "Parakeet Ultra: transcribe 3-speaker fixture with custom vocabulary via XPC",
+                run: { _ in /* wired by the app target */ }
             ),
             .humanQuestion(
-                id: "tx_fluid_parakeet_ctc_upgrade",
-                prompt: "With Parakeet already installed and vocabulary on, delete the CTC "
-                    + "model folder (models/FluidInference/parakeet-ctc-110m-coreml/) and "
-                    + "transcribe. Does the CTC model download during the job (status "
-                    + "message: \"Downloading custom vocabulary model\") and the job "
-                    + "complete with vocabulary applied?"
-            ),
-
-            // MARK: - Fluid engine re-transcribe
-
-            .humanQuestion(
-                id: "tx_fluid_retranscribe",
-                prompt: "In the Biscotti app, open an existing meeting that was transcribed "
-                    + "with Whisper. Use the Re-transcribe submenu to re-transcribe it with "
-                    + "Cohere Nano, then again with Parakeet Ultra. For each: does a new "
-                    + "transcript appear with the correct engine shown in the version picker "
-                    + "(\"cohere-nano-v1\" / \"parakeet-ultra-v2\")? Is the text readable?"
+                id: "tx_fluid_parakeet_vocab_ok",
+                prompt: "Above: the full transcript and a per-term analysis. "
+                    + "Check: (1) Are the spoken terms (Banana, James) correct where "
+                    + "they appear — either directly or as (original/term) LOW markers? "
+                    + "(2) Is the unspoken trap term (Janice) absent, or only present "
+                    + "as a LOW marker — not forced into the text? "
+                    + "(3) Does the transcript read normally overall?"
             ),
 
             // MARK: - Fluid engine delete steps

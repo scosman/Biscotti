@@ -1,30 +1,35 @@
 import Foundation
+import os
 import Testing
 @_spi(STTLab) @testable import Transcription
 
+// MARK: - Shared test helpers
+
+/// Creates a temporary directory to use as the model storage base.
+private func makeTempBase() throws -> URL {
+    let dir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("biscotti-fluid-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}
+
+/// Removes the temporary base directory.
+private func cleanupBase(_ base: URL) {
+    try? FileManager.default.removeItem(at: base)
+}
+
+/// Returns the Cohere catalog entry (fatal if absent — test-only).
+private var cohereTestModel: FluidModel {
+    guard let model = FluidModelCatalog.model(
+        forMethodID: TranscriptionMethod.cohereNanoV1.id
+    ) else {
+        fatalError("Cohere Nano must be in the catalog")
+    }
+    return model
+}
+
 @Suite("FluidModelStore", .serialized)
 struct FluidModelStoreTests {
-    // MARK: - Helpers
-
-    /// Creates a temporary directory to use as the model storage base.
-    private static func makeTempBase() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("biscotti-fluid-test-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
-    /// Removes the temporary base directory.
-    private static func cleanup(_ base: URL) {
-        try? FileManager.default.removeItem(at: base)
-    }
-
-    /// Returns the Cohere catalog entry (crashes if absent — test-only).
-    private static var cohereModel: FluidModel {
-        // swiftlint:disable:next force_unwrapping
-        FluidModelCatalog.model(forMethodID: TranscriptionMethod.cohereNanoV1.id)!
-    }
-
     // MARK: - Directory layout
 
     @Test("directory(for:) uses FluidInference/<folderName> layout for Parakeet")
@@ -38,7 +43,7 @@ struct FluidModelStoreTests {
 
     @Test("directory(for:) for Cohere includes the q8 variant subfolder")
     func directoryLayoutCohere() {
-        let model = Self.cohereModel
+        let model = cohereTestModel
         let dir = FluidModelStore.directory(for: model)
         let path = dir.path
         #expect(path.contains("FluidInference"))
@@ -52,8 +57,8 @@ struct FluidModelStoreTests {
 
     @Test("isPresent returns false when directory does not exist")
     func notPresentWhenMissing() throws {
-        let base = try Self.makeTempBase()
-        defer { Self.cleanup(base) }
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
             let model = FluidModelCatalog.all[0]
@@ -63,8 +68,8 @@ struct FluidModelStoreTests {
 
     @Test("isPresent returns false when directory exists but revision marker is missing")
     func notPresentWithoutRevision() throws {
-        let base = try Self.makeTempBase()
-        defer { Self.cleanup(base) }
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
             let model = FluidModelCatalog.all[0]
@@ -77,8 +82,8 @@ struct FluidModelStoreTests {
 
     @Test("isPresent returns false when revision marker has wrong SHA")
     func notPresentWithWrongRevision() throws {
-        let base = try Self.makeTempBase()
-        defer { Self.cleanup(base) }
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
             let model = FluidModelCatalog.all[0]
@@ -93,8 +98,8 @@ struct FluidModelStoreTests {
 
     @Test("isPresent for a melChunkContext variant matches the base model")
     func presenceUnchangedByMelChunkContext() throws {
-        let base = try Self.makeTempBase()
-        defer { Self.cleanup(base) }
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
             let baseModel = FluidModelCatalog.all[0] // parakeet-ultra-v2
@@ -132,11 +137,11 @@ struct FluidModelStoreTests {
 
     @Test("Cohere isPresent checks the q8 subfolder, not the parent")
     func coherePresentChecksVariantSubfolder() throws {
-        let base = try Self.makeTempBase()
-        defer { Self.cleanup(base) }
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
-            let model = Self.cohereModel
+            let model = cohereTestModel
             let dir = FluidModelStore.directory(for: model)
 
             // Create just the parent (cohere-transcribe-2.0-nano/) without q8/.
@@ -170,8 +175,8 @@ struct FluidModelStoreTests {
 
     @Test("delete removes the model directory")
     func deleteRemovesDirectory() throws {
-        let base = try Self.makeTempBase()
-        defer { Self.cleanup(base) }
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
             let model = FluidModelCatalog.all[0]
@@ -189,8 +194,8 @@ struct FluidModelStoreTests {
 
     @Test("delete is a no-op when directory does not exist")
     func deleteNoopWhenMissing() throws {
-        let base = try Self.makeTempBase()
-        defer { Self.cleanup(base) }
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
             let model = FluidModelCatalog.all[0]
@@ -201,11 +206,11 @@ struct FluidModelStoreTests {
 
     @Test("Cohere delete removes the q8 subfolder")
     func cohereDeleteRemovesSubfolder() throws {
-        let base = try Self.makeTempBase()
-        defer { Self.cleanup(base) }
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
-            let model = Self.cohereModel
+            let model = cohereTestModel
             let dir = FluidModelStore.directory(for: model)
             try FileManager.default.createDirectory(
                 at: dir, withIntermediateDirectories: true
@@ -232,7 +237,7 @@ struct FluidModelStoreTests {
 
     @Test("boostingDirectory returns nil for Cohere")
     func boostingDirectoryNilForCohere() {
-        let model = Self.cohereModel
+        let model = cohereTestModel
         let dir = FluidModelStore.boostingDirectory(for: model)
         #expect(dir == nil)
     }
@@ -246,8 +251,8 @@ struct FluidModelStoreTests {
         // fields set on the catalog entry doesn't cause isPresent to crash or
         // return a spurious result when the CTC directory is absent — the old
         // coupled check would have required CTC presence for isPresent to pass.
-        let base = try Self.makeTempBase()
-        defer { Self.cleanup(base) }
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
             let model = FluidModelCatalog.parakeetUltra
@@ -258,8 +263,8 @@ struct FluidModelStoreTests {
 
     @Test("boostingModelPresent returns false when directory is missing")
     func boostingModelPresentMissing() throws {
-        let base = try Self.makeTempBase()
-        defer { Self.cleanup(base) }
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
             let model = FluidModelCatalog.parakeetUltra
@@ -269,8 +274,8 @@ struct FluidModelStoreTests {
 
     @Test("boostingModelPresent returns false when revision marker is missing")
     func boostingModelPresentNoRevision() throws {
-        let base = try Self.makeTempBase()
-        defer { Self.cleanup(base) }
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
             let model = FluidModelCatalog.parakeetUltra
@@ -287,8 +292,8 @@ struct FluidModelStoreTests {
 
     @Test("delete removes the boosting directory along with primary")
     func deleteRemovesBoosting() throws {
-        let base = try Self.makeTempBase()
-        defer { Self.cleanup(base) }
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
 
         try ModelStorage.$overrideBase.withValue(base) {
             let model = FluidModelCatalog.parakeetUltra
@@ -319,5 +324,93 @@ struct FluidModelStoreTests {
         let model = FluidModelCatalog.cohereNano
         let weight = FluidModelStore.primaryProgressWeight(for: model)
         #expect(weight == 1.0)
+    }
+}
+
+/// CTC upgrade path tests (functional spec §4.7, §6.2).
+///
+/// Verifies the decision logic for the CTC boosting model lifecycle:
+/// - Non-boosting model (Cohere) → no-op.
+/// - Parakeet + CTC missing → `ensureBoostingModel` invokes the download.
+/// - Download failure → `loadBoostingModels` returns nil (job runs unboosted).
+///
+/// The CTC-already-present skip path (`boostingModelPresent` → true) needs real
+/// `.mlmodelc` bundles on disk (`CtcModels.modelsExist`), so it cannot be faked
+/// in a unit test. That path is covered by the `tx_fluid_parakeet_vocab` manual
+/// test step, which runs with real models on hardware.
+///
+/// Likewise, the loaded-model success path (`CtcModels.load` → non-nil)
+/// requires real model files; it is covered by `tx_fluid_parakeet_vocab` +
+/// `tx_fluid_parakeet_vocab_ok`.
+@Suite("FluidModelStore CTC upgrade path", .serialized)
+struct FluidModelStoreCTCTests {
+    @Test("loadBoostingModels returns nil for non-boosting model (Cohere)")
+    func loadBoostingModelsNilForCohere() async throws {
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
+
+        await ModelStorage.$overrideBase.withValue(base) {
+            let result = await FluidModelStore.loadBoostingModels(
+                cohereTestModel, status: { _ in }
+            )
+            #expect(result == nil)
+        }
+    }
+
+    @Test("loadBoostingModels returns nil when CTC download fails (§4.7)")
+    func loadBoostingModelsNilOnDownloadFailure() async throws {
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
+
+        // The override makes ensureBoostingModel throw, simulating a download
+        // failure (offline, disk full, etc.). loadBoostingModels must catch it
+        // and return nil — the job continues unboosted.
+        let failingDownload: @Sendable (FluidModel) async throws -> Void = { _ in
+            throw TranscriptionError.downloadFailed("simulated CTC download failure")
+        }
+
+        await ModelStorage.$overrideBase.withValue(base) {
+            await FluidModelStore.$_boostingDownloadOverride.withValue(failingDownload) {
+                let result = await FluidModelStore.loadBoostingModels(
+                    FluidModelCatalog.parakeetUltra, status: { _ in }
+                )
+                #expect(result == nil, "loadBoostingModels must return nil on CTC download failure")
+            }
+        }
+    }
+
+    @Test("ensureBoostingModel invokes download when CTC is missing")
+    func ensureBoostingModelInvokesDownload() async throws {
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
+
+        // Record whether the download seam was called and which model was passed.
+        let called = OSAllocatedUnfairLock(initialState: false)
+        let recordedID = OSAllocatedUnfairLock(initialState: "")
+        let recordingDownload: @Sendable (FluidModel) async throws -> Void = { model in
+            called.withLock { $0 = true }
+            recordedID.withLock { $0 = model.id }
+        }
+
+        try await ModelStorage.$overrideBase.withValue(base) {
+            try await FluidModelStore.$_boostingDownloadOverride.withValue(recordingDownload) {
+                try await FluidModelStore.ensureBoostingModel(FluidModelCatalog.parakeetUltra)
+            }
+        }
+
+        #expect(called.withLock { $0 } == true, "ensureBoostingModel must invoke download when CTC is absent")
+        #expect(recordedID.withLock { $0 } == FluidModelCatalog.parakeetUltra.id)
+    }
+
+    @Test("ensureBoostingModel is a no-op for non-boosting model")
+    func ensureBoostingModelNoOpForCohere() async throws {
+        // Cohere has no boosting fields; ensureBoostingModel should return
+        // immediately without throwing.
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
+
+        try await ModelStorage.$overrideBase.withValue(base) {
+            try await FluidModelStore.ensureBoostingModel(cohereTestModel)
+        }
     }
 }

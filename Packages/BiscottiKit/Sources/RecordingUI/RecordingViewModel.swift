@@ -21,6 +21,29 @@ public enum RemainingChip: Equatable, Sendable {
     case overtime(String)
 }
 
+// MARK: - Track chip state
+
+/// The display state of one track chip (Mic or Mac audio).
+public enum TrackChipState: Equatable, Sendable {
+    /// Capturing normally: the sage live dot.
+    case healthy
+    /// No buffers arriving (red, "No audio").
+    case noAudio
+    /// Exact digital zeros ("Silent"). Serious (red) for the mic;
+    /// informational (amber) for Mac audio, which is also silent whenever
+    /// nothing is playing.
+    case silent(serious: Bool)
+}
+
+/// What the recording pane shows to the left of the time chips.
+public enum TrackChipsDisplay: Equatable, Sendable {
+    /// One chip per track.
+    case tracks(mic: TrackChipState, system: TrackChipState)
+    /// A single "Reconnecting audio…" chip replacing both track chips.
+    /// Serious (red) once a track has had no audio long enough to warn.
+    case reconnecting(serious: Bool)
+}
+
 /// View model for the active-recording screen.
 ///
 /// Projects `AppCore.recording.state` into display-ready values,
@@ -430,5 +453,44 @@ public final class RecordingViewModel {
         _ seconds: TimeInterval
     ) -> String {
         formatChipTime(seconds)
+    }
+}
+
+// MARK: - Track chips
+
+public extension RecordingViewModel {
+    /// The track chips (or the reconnecting chip) for the current capture
+    /// status.
+    var trackChips: TrackChipsDisplay {
+        Self.trackChips(
+            pipelineState: core.recording.state.pipelineState,
+            warnings: core.recording.state.warnings
+        )
+    }
+
+    /// Maps the capture status to the track chips. Pure function, unit-tested.
+    static func trackChips(
+        pipelineState: PipelineState,
+        warnings: CaptureWarnings
+    ) -> TrackChipsDisplay {
+        if pipelineState == .reconnecting {
+            let noAudio = !warnings.isDisjoint(with: [.noMicAudio, .noSystemAudio])
+            return .reconnecting(serious: noAudio)
+        }
+        let mic: TrackChipState = if warnings.contains(.noMicAudio) {
+            .noAudio
+        } else if warnings.contains(.silentMicAudio) {
+            .silent(serious: true)
+        } else {
+            .healthy
+        }
+        let system: TrackChipState = if warnings.contains(.noSystemAudio) {
+            .noAudio
+        } else if warnings.contains(.silentSystemAudio) {
+            .silent(serious: false)
+        } else {
+            .healthy
+        }
+        return .tracks(mic: mic, system: system)
     }
 }

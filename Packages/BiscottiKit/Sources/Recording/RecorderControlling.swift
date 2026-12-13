@@ -40,3 +40,5 @@ public protocol RecorderControlling: Sendable {
 // public type aliases (e.g. `public typealias CapturePaths = AudioCapture.CapturePaths`).
 @_exported import struct AudioCapture.CapturePaths
 @_exported import struct AudioCapture.CaptureState
+@_exported import struct AudioCapture.CaptureWarnings
+@_exported import enum AudioCapture.PipelineState

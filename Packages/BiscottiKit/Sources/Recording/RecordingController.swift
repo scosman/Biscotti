@@ -403,14 +403,23 @@ public final class RecordingController {
         cleanupTask = nil
     }
 
-    /// Pumps the engine's `stateStream()` into our observable `state.elapsed`.
+    /// Pumps the engine's `stateStream()` into our observable `state`:
+    /// elapsed time, pipeline state and warnings.
     private func startStateStreamPump(recorder: any RecorderControlling) {
         stateStreamTask = Task { [weak self] in
             let stream = recorder.stateStream()
             for await captureState in stream {
                 guard !Task.isCancelled else { break }
                 guard let self else { break }
-                state.elapsed = captureState.elapsed
+                // One assignment per snapshot, and only on change, so
+                // observers see a single update rather than one per field.
+                var next = state
+                next.elapsed = captureState.elapsed
+                next.pipelineState = captureState.state
+                next.warnings = captureState.warnings
+                if next != state {
+                    state = next
+                }
             }
         }
     }

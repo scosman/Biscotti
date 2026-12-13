@@ -19,9 +19,6 @@ public struct RecordingView: View {
     @State private var editingNoteID: UUID?
     @State private var editingNoteText: String = ""
 
-    /// Ripple animation state
-    @State private var rippleActive: Bool = false
-
     public init(viewModel: RecordingViewModel) {
         self.viewModel = viewModel
     }
@@ -186,30 +183,7 @@ public struct RecordingView: View {
 
     private var recordingBadge: some View {
         HStack(spacing: 8) {
-            ZStack {
-                // Ripple rings (reduced motion: hidden)
-                if !reduceMotion {
-                    ForEach(0 ..< 2, id: \.self) { index in
-                        Circle()
-                            .stroke(Color.signalRed, lineWidth: 1)
-                            .frame(width: 11, height: 11)
-                            .scaleEffect(rippleActive ? 2.6 : 0.6)
-                            .opacity(rippleActive ? 0 : 0.4)
-                            .animation(
-                                .easeOut(duration: 2.0)
-                                    .repeatForever(autoreverses: false)
-                                    .delay(Double(index) * 1.0),
-                                value: rippleActive
-                            )
-                    }
-                }
-
-                // Solid dot
-                Circle()
-                    .fill(Color.signalRed)
-                    .frame(width: 11, height: 11)
-            }
-            .onAppear { rippleActive = true }
+            RecordingPulseDot(color: Color.signalRed, diameter: 11)
 
             Text("RECORDING")
                 .font(.biscottiMono(12.5, weight: .medium))

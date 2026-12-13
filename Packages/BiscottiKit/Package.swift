@@ -452,6 +452,7 @@ let package = Package(
                 "MeetingListUI",
                 "MeetingDetailUI",
                 "OnboardingUI",
+                "Recording",
                 "RecordingUI",
                 "SettingsUI"
             ],
@@ -543,7 +544,8 @@ let package = Package(
                 "Calendar",
                 "DataStore",
                 "DesignSystem",
-                "Formatting"
+                "Formatting",
+                "Recording"
             ],
             swiftSettings: warningsAsErrors
         ),

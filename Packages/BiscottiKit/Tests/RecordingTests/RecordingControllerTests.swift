@@ -765,6 +765,27 @@ struct RecordingStateRecoveryTests {
         #expect(fix.controller.state.elapsed == 42.5)
     }
 
+    @Test("Pipeline state and warnings pump from engine state stream; stop resets them")
+    @MainActor
+    func pumpCopiesPipelineStateAndWarnings() async throws {
+        let warnings: CaptureWarnings = [.noMicAudio, .silentSystemAudio]
+        let fix = try makeFixture(stateValues: [
+            .recording(state: .reconnecting, warnings: warnings)
+        ])
+        defer { fix.cleanup() }
+
+        await fix.controller.start()
+        try await pollUntil { fix.controller.state.warnings == warnings }
+
+        #expect(fix.controller.state.pipelineState == .reconnecting)
+        #expect(fix.controller.state.warnings == warnings)
+
+        await fix.controller.stop()
+
+        #expect(fix.controller.state.pipelineState == .recording)
+        #expect(fix.controller.state.warnings.isEmpty)
+    }
+
     @Test("Marker file exists during recording")
     @MainActor
     func markerFileDuringRecording() async throws {

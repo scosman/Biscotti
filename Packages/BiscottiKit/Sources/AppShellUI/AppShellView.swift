@@ -847,6 +847,17 @@ private struct RecordingNowSection: View {
         viewModel.route == .recording
     }
 
+    /// "Recording", with a serious capture issue appended in the heavier
+    /// face: "Recording · **No mic audio**".
+    private var subtitle: Text {
+        guard let note = viewModel.recordingStatusNote else {
+            return Text("Recording")
+        }
+        // Medium, not `.bold()`: only the Regular and Medium JetBrains Mono
+        // faces are bundled, so Medium is the heaviest weight that renders.
+        return Text("Recording \u{00B7} \(Text(note).font(.monoMetaMedium))")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("RECORDING NOW")
@@ -864,7 +875,7 @@ private struct RecordingNowSection: View {
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
 
-                    Text("Recording")
+                    subtitle
                         .font(.monoMeta)
                         .foregroundStyle(Color.inkSecondary)
                 }

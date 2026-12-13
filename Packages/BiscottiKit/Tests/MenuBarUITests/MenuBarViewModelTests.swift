@@ -1,3 +1,4 @@
+import AudioCapture
 import BiscottiTestSupport
 import Calendar
 import Foundation
@@ -404,6 +405,100 @@ struct MenuBarRecordActionIconTests {
 
         let model = MenuBarViewModel(core: fix.core)
         #expect(model.recordActionIcon == "record.circle.fill")
+    }
+}
+
+// MARK: - Recording alert text
+
+@Suite("MenuBarViewModel -- recording alert text")
+struct MenuBarRecordingAlertTextTests {
+    @Test("recordingAlertText is nil when idle")
+    @MainActor
+    func recordingAlertTextNilWhenIdle() throws {
+        let fix = try makeCoreFixture(testName: "MenuBarAlertTests")
+        defer { fix.cleanup() }
+
+        let model = MenuBarViewModel(core: fix.core)
+        #expect(model.recordingAlertText == nil)
+    }
+
+    @Test("recordingAlertText is nil while the next meeting is shown")
+    @MainActor
+    func recordingAlertTextNilForNextMeeting() async throws {
+        let now = Date()
+        let dtos = [
+            makeDTO(
+                eventIdentifier: "ev-1",
+                title: "Standup",
+                start: now.addingTimeInterval(30 * 60),
+                end: now.addingTimeInterval(60 * 60)
+            )
+        ]
+        let fix = try makeCoreFixture(
+            calendarEventDTOs: dtos,
+            testName: "MenuBarAlertTests"
+        )
+        defer { fix.cleanup() }
+
+        try await fix.store.updateSettings {
+            $0.onboardingComplete = true
+        }
+        await fix.core.onLaunch()
+
+        let model = MenuBarViewModel(core: fix.core)
+        guard case .nextMeeting = model.iconState else {
+            Issue.record("Expected nextMeeting, got \(model.iconState)")
+            return
+        }
+        #expect(model.recordingAlertText == nil)
+    }
+
+    @Test("recordingAlertText is nil while recording normally")
+    @MainActor
+    func recordingAlertTextNilWhenHealthy() async throws {
+        let fix = try makeCoreFixture(
+            stateValues: [.recording()],
+            testName: "MenuBarAlertTests"
+        )
+        defer { fix.cleanup() }
+
+        await fix.core.startRecording()
+
+        let model = MenuBarViewModel(core: fix.core)
+        #expect(model.iconState == .recording)
+        #expect(model.recordingAlertText == nil)
+    }
+
+    @Test("recordingAlertText is nil for silent Mac audio (informational)")
+    @MainActor
+    func recordingAlertTextNilForSilentSystemAudio() async throws {
+        let fix = try makeCoreFixture(
+            stateValues: [.recording(warnings: [.silentSystemAudio])],
+            testName: "MenuBarAlertTests"
+        )
+        defer { fix.cleanup() }
+
+        await fix.core.startRecording()
+        try await pollUntil { !fix.core.recording.state.warnings.isEmpty }
+
+        let model = MenuBarViewModel(core: fix.core)
+        #expect(model.recordingAlertText == nil)
+    }
+
+    @Test("recordingAlertText shows a long reconnect while recording")
+    @MainActor
+    func recordingAlertTextSetForSeriousWarning() async throws {
+        let fix = try makeCoreFixture(
+            stateValues: [.recording(state: .reconnecting, warnings: [.noSystemAudio])],
+            testName: "MenuBarAlertTests"
+        )
+        defer { fix.cleanup() }
+
+        await fix.core.startRecording()
+        try await pollUntil { !fix.core.recording.state.warnings.isEmpty }
+
+        let model = MenuBarViewModel(core: fix.core)
+        #expect(model.recordingAlertText == "Reconnecting audio\u{2026}")
     }
 }
 

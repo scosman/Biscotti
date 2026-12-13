@@ -1,3 +1,4 @@
+import AudioCapture
 import Foundation
 import Permissions
 
@@ -15,6 +16,12 @@ public struct RecordingState: Sendable, Equatable {
     /// (e.g. inside a `TimelineView`), keeping all chips in sync on the
     /// same frame rather than relying on the engine's async elapsed pump.
     public var startDate: Date?
+    /// The capture pipeline's state, pumped from `CaptureState.state`.
+    /// Carries no meaning when not recording.
+    public var pipelineState: PipelineState = .recording
+    /// The capture warnings, pumped from `CaptureState.warnings`.
+    /// Empty when not recording.
+    public var warnings: CaptureWarnings = []
 
     public init(
         isRecording: Bool,

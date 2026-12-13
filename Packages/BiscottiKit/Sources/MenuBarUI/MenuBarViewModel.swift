@@ -5,6 +5,7 @@ import DataStore
 import DesignSystem
 import Formatting
 import Foundation
+import Recording
 
 /// View model for the `MenuBarExtra` content and label views.
 ///
@@ -68,6 +69,16 @@ public final class MenuBarViewModel {
             return .nextMeeting(title: title, timeText: time)
         }
         return .idle
+    }
+
+    /// Short text beside the menu bar icon for a serious capture issue
+    /// while recording (e.g. "No mic audio"), or `nil`.
+    public var recordingAlertText: String? {
+        guard iconState == .recording else { return nil }
+        return RecordingStatusText.seriousNote(
+            pipelineState: core.recording.state.pipelineState,
+            warnings: core.recording.state.warnings
+        )
     }
 
     // MARK: - Body state

@@ -1,4 +1,5 @@
 import AppLinks
+import AudioCapture
 import AudioImport
 import BiscottiTestSupport
 import Calendar
@@ -90,6 +91,48 @@ struct AppShellRecordingStateTests {
 
         let viewModel = AppShellViewModel(core: fix.core)
         #expect(viewModel.recordingElapsedText == "0:00")
+    }
+
+    @Test("recordingStatusNote is nil when not recording")
+    @MainActor
+    func recordingStatusNoteNilWhenIdle() throws {
+        let fix = try makeCoreFixture(testName: "AppShellUITests")
+        defer { fix.cleanup() }
+
+        let viewModel = AppShellViewModel(core: fix.core)
+        #expect(viewModel.recordingStatusNote == nil)
+    }
+
+    @Test("recordingStatusNote is nil while recording with no serious issue")
+    @MainActor
+    func recordingStatusNoteNilWhenHealthy() async throws {
+        let fix = try makeCoreFixture(
+            stateValues: [.recording(warnings: [.silentSystemAudio])],
+            testName: "AppShellUITests"
+        )
+        defer { fix.cleanup() }
+
+        await fix.core.startRecording()
+        try await pollUntil { !fix.core.recording.state.warnings.isEmpty }
+
+        let viewModel = AppShellViewModel(core: fix.core)
+        #expect(viewModel.recordingStatusNote == nil)
+    }
+
+    @Test("recordingStatusNote names a serious issue while recording")
+    @MainActor
+    func recordingStatusNoteWhileRecording() async throws {
+        let fix = try makeCoreFixture(
+            stateValues: [.recording(warnings: [.noMicAudio])],
+            testName: "AppShellUITests"
+        )
+        defer { fix.cleanup() }
+
+        await fix.core.startRecording()
+        try await pollUntil { !fix.core.recording.state.warnings.isEmpty }
+
+        let viewModel = AppShellViewModel(core: fix.core)
+        #expect(viewModel.recordingStatusNote == "No mic audio")
     }
 
     @Test("formatElapsed handles minutes and seconds")

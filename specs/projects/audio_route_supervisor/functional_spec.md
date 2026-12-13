@@ -246,7 +246,7 @@ Subsystem `net.scosman.biscotti.audiocapture`, new category `Supervisor`, at `.n
 | Risk | Unit test | Manual test |
 |---|---|---|
 | Track alignment after reconnects (gap fill) | Real AAC files through the real 48 → 24 kHz path: supervisor-driven reconnects, decoded mic − system within 0.1 s | Route-change scenarios, measured with `aac_track_report.py` |
-| Gap fill on silence: no false fills during normal or silent capture | Exact-zero input for 30 s: no gap fill, no warnings except `silent_*` | Plain 5-minute recording: no gap fills, tracks within 0.05 s |
+| Gap fill on silence: no false fills during normal or silent capture | Exact-zero input for 30 s: no gap fill, no warnings except `silent_*` | Plain 5-minute recording: no gap fills, tracks within 0.1 s |
 | Flaps cause extra reconnects | AirPods-removal replay (+0, +0.88, +1.95 s): no more reconnects per engine than main; one mic reconnect when its reconnect spans the flap; a change missed by a served reconnect is still followed | AirPods in and out ×3 |
 | A reconnect is lost compared with today | Every default-device change still reconnects the affected engine | — |
 | Stop hangs or rebuilds after stop | Stop during debounce, retry wait, system reconnect, mic voice-processing wait | Bluetooth off then Stop within 1–2 s ×3 |
@@ -268,10 +268,10 @@ Every existing `AudioCapture` test keeps passing. Tests that use the device-chan
 
 Extend the existing Audio Capture script (no new script, no rewrite). All existing `ac_*` steps stay. Seven new recordable steps:
 
-- `ac_plain_baseline`: 5-minute recording, no device changes: no reconnects, no gap fills, tracks within 0.05 s.
+- `ac_plain_baseline`: 5-minute recording, no device changes: no reconnects, no gap fills, tracks within 0.1 s (about two 24 kHz AAC frames plus rounding).
 - `ac_output_format_change`: change the default output's format in Audio MIDI Setup (48 ↔ 44.1 kHz) mid-recording; the system track continues at the right speed.
 - `ac_output_format_check`: the measurements and log lines for the previous step.
-- `ac_airpods_flap`: AirPods in and out ×3; one reconnect per settled change; mic gaps no worse than #129's numbers.
+- `ac_airpods_flap`: AirPods in and out ×3; per track, reconnects for a device change (reasons `structural poke`, `structural poke while waiting for audio`, `default device switched`) are no more than that track's default-device pokes (`Poke: default input|output changed`), as on main; reconnects for `device rate changed`, `tap format changed`, a stall, `no hardware built` or a retry are specified behaviour, do not count, and are noted separately; mic gaps no worse than #129's numbers.
 - `ac_coreaudiod_restart_capture`: `sudo killall coreaudiod` mid-recording; both tracks recover.
 - `ac_sleep_wake`: close the lid for 30 s mid-recording; both tracks recover.
 - `ac_status_warnings`: mute the input, unplug the only USB mic, stop all playback; the expected state and warnings appear and clear.

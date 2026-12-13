@@ -1,74 +1,87 @@
 {
+  "ac_airpods_flap" : {
+    "status" : "not-run",
+    "stepID" : "ac_airpods_flap"
+  },
+  "ac_coreaudiod_restart_capture" : {
+    "status" : "not-run",
+    "stepID" : "ac_coreaudiod_restart_capture"
+  },
   "ac_crash_safety_check" : {
-    "status" : "pass",
-    "stepID" : "ac_crash_safety_check",
-    "timestamp" : "2026-12-10T02:04:09Z"
+    "status" : "not-run",
+    "stepID" : "ac_crash_safety_check"
   },
   "ac_device_sample_rate" : {
-    "status" : "pass",
-    "stepID" : "ac_device_sample_rate",
-    "timestamp" : "2026-12-10T02:19:49Z"
+    "status" : "not-run",
+    "stepID" : "ac_device_sample_rate"
   },
   "ac_files_exist" : {
-    "note" : "Both .aac files exist with sane sizes",
-    "status" : "pass",
-    "stepID" : "ac_files_exist",
-    "timestamp" : "2026-12-10T01:42:39Z"
+    "status" : "not-run",
+    "stepID" : "ac_files_exist"
   },
   "ac_meet_close_midcapture" : {
-    "status" : "pass",
-    "stepID" : "ac_meet_close_midcapture",
-    "timestamp" : "2026-12-10T01:45:37Z"
+    "status" : "not-run",
+    "stepID" : "ac_meet_close_midcapture"
   },
   "ac_meet_open_midcapture" : {
-    "status" : "pass",
-    "stepID" : "ac_meet_open_midcapture",
-    "timestamp" : "2026-12-10T01:46:21Z"
+    "status" : "not-run",
+    "stepID" : "ac_meet_open_midcapture"
   },
   "ac_mega_timing" : {
-    "status" : "pass",
-    "stepID" : "ac_mega_timing",
-    "timestamp" : "2026-12-10T01:51:09Z"
+    "status" : "not-run",
+    "stepID" : "ac_mega_timing"
   },
   "ac_mega_voice" : {
-    "status" : "pass",
-    "stepID" : "ac_mega_voice",
-    "timestamp" : "2026-12-10T01:51:00Z"
+    "status" : "not-run",
+    "stepID" : "ac_mega_voice"
+  },
+  "ac_output_format_change" : {
+    "status" : "not-run",
+    "stepID" : "ac_output_format_change"
+  },
+  "ac_output_format_check" : {
+    "status" : "not-run",
+    "stepID" : "ac_output_format_check"
+  },
+  "ac_plain_baseline" : {
+    "status" : "not-run",
+    "stepID" : "ac_plain_baseline"
   },
   "ac_playback_mic" : {
-    "status" : "pass",
-    "stepID" : "ac_playback_mic",
-    "timestamp" : "2026-12-10T01:43:16Z"
+    "status" : "not-run",
+    "stepID" : "ac_playback_mic"
   },
   "ac_playback_system" : {
-    "status" : "pass",
-    "stepID" : "ac_playback_system",
-    "timestamp" : "2026-12-10T01:43:18Z"
+    "status" : "not-run",
+    "stepID" : "ac_playback_system"
   },
   "ac_request_permissions" : {
-    "status" : "pass",
-    "stepID" : "ac_request_permissions",
-    "timestamp" : "2026-12-10T01:41:39Z"
+    "status" : "not-run",
+    "stepID" : "ac_request_permissions"
   },
   "ac_route_change" : {
-    "status" : "pass",
-    "stepID" : "ac_route_change",
-    "timestamp" : "2026-12-10T01:44:20Z"
+    "status" : "not-run",
+    "stepID" : "ac_route_change"
+  },
+  "ac_sleep_wake" : {
+    "status" : "not-run",
+    "stepID" : "ac_sleep_wake"
   },
   "ac_start_recording" : {
-    "status" : "pass",
-    "stepID" : "ac_start_recording",
-    "timestamp" : "2026-12-10T02:03:19Z"
+    "status" : "not-run",
+    "stepID" : "ac_start_recording"
+  },
+  "ac_status_warnings" : {
+    "status" : "not-run",
+    "stepID" : "ac_status_warnings"
   },
   "ac_stop_recording" : {
-    "status" : "pass",
-    "stepID" : "ac_stop_recording",
-    "timestamp" : "2026-12-10T02:03:59Z"
+    "status" : "not-run",
+    "stepID" : "ac_stop_recording"
   },
   "ac_two_dialogs" : {
-    "status" : "pass",
-    "stepID" : "ac_two_dialogs",
-    "timestamp" : "2026-12-10T01:41:41Z"
+    "status" : "not-run",
+    "stepID" : "ac_two_dialogs"
   },
   "au_background_check" : {
     "status" : "pass",
@@ -171,9 +184,8 @@
     "timestamp" : "2026-08-31T23:38:26Z"
   },
   "au_record_started" : {
-    "status" : "pass",
-    "stepID" : "au_record_started",
-    "timestamp" : "2026-12-10T02:20:08Z"
+    "status" : "not-run",
+    "stepID" : "au_record_started"
   },
   "au_search_filtered" : {
     "status" : "pass",

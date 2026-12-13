@@ -19,9 +19,9 @@ struct ScriptShapeTests {
         #expect(script.id == "transcription")
     }
 
-    @Test("Audio Capture script has exactly 17 steps")
+    @Test("Audio Capture script has exactly 24 steps")
     func audioCaptureStepCount() {
-        #expect(TestScript.audioCapture.steps.count == 17)
+        #expect(TestScript.audioCapture.steps.count == 24)
     }
 
     @Test("Transcription script has exactly 21 steps")
@@ -50,7 +50,14 @@ struct ScriptShapeTests {
             "ac_mega_voice",
             "ac_mega_timing",
             "ac_crash_safety_setup",
-            "ac_crash_safety_check"
+            "ac_crash_safety_check",
+            "ac_plain_baseline",
+            "ac_output_format_change",
+            "ac_output_format_check",
+            "ac_airpods_flap",
+            "ac_coreaudiod_restart_capture",
+            "ac_sleep_wake",
+            "ac_status_warnings"
         ]
         #expect(ids == expected)
     }
@@ -242,6 +249,68 @@ struct ScriptShapeTests {
     func mcpInternalUniqueness() {
         let ids = TestScript.mcp.steps.map(\.id)
         #expect(ids.count == Set(ids).count)
+    }
+}
+
+/// Route-supervisor additions to the Audio Capture script, in their own
+/// suite for the same `type_body_length` reason as App URLs below.
+@Suite("Audio Capture route-supervisor steps")
+struct AudioCaptureSupervisorStepsShapeTests {
+    /// The script is extended, not overhauled: these stay first, in order.
+    private static let originalStepIDs = [
+        "ac_request_permissions",
+        "ac_two_dialogs",
+        "ac_timed_capture",
+        "ac_start_recording",
+        "ac_stop_recording",
+        "ac_files_exist",
+        "ac_playback_mic",
+        "ac_playback_system",
+        "ac_route_change",
+        "ac_device_sample_rate",
+        "ac_meet_close_midcapture",
+        "ac_meet_open_midcapture",
+        "ac_mega_setup",
+        "ac_mega_voice",
+        "ac_mega_timing",
+        "ac_crash_safety_setup",
+        "ac_crash_safety_check"
+    ]
+
+    private static let supervisorStepIDs = [
+        "ac_plain_baseline",
+        "ac_output_format_change",
+        "ac_output_format_check",
+        "ac_airpods_flap",
+        "ac_coreaudiod_restart_capture",
+        "ac_sleep_wake",
+        "ac_status_warnings"
+    ]
+
+    @Test("The original 17 steps come first, unchanged and in order")
+    func originalStepsUnchanged() {
+        let ids = TestScript.audioCapture.steps.prefix(Self.originalStepIDs.count).map(\.id)
+        #expect(ids == Self.originalStepIDs)
+    }
+
+    @Test("The seven supervisor steps follow, in order, all recordable")
+    func supervisorStepsAppended() {
+        let steps = Array(TestScript.audioCapture.steps.dropFirst(Self.originalStepIDs.count))
+        #expect(steps.map(\.id) == Self.supervisorStepIDs)
+        #expect(steps.allSatisfy(\.isRecordable))
+    }
+
+    @Test("Each supervisor step is a question carrying the Supervisor log predicate")
+    func supervisorStepsCarryLogPredicate() {
+        let steps = TestScript.audioCapture.steps.dropFirst(Self.originalStepIDs.count)
+        for step in steps {
+            guard case let .humanQuestion(id, prompt) = step else {
+                Issue.record("\(step.id) should be a human question")
+                continue
+            }
+            #expect(prompt.contains("category == \"Supervisor\""), "\(id) lacks the Supervisor log predicate")
+            #expect(prompt.contains("net.scosman.biscotti.audiocapture"), "\(id) lacks the audiocapture subsystem")
+        }
     }
 }
 

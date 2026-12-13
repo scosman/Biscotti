@@ -94,6 +94,9 @@ enum WiredScripts {
                             activeRecorder.withLock { $0 = nil }
                             throw error
                         }
+                        // Feed the tab's live status line until this recording stops.
+                        let states = await recorder.stateStream()
+                        await MainActor.run { AudioCaptureLiveStatus.shared.follow(states) }
                     }
                 case "ac_stop_recording":
                     return .action(id: id, label: label) { _ in
@@ -134,6 +137,13 @@ enum WiredScripts {
         }
 
         return TestScript(id: script.id, title: script.title, steps: wiredSteps)
+    }
+
+    /// Asks the current recording, if any, to rebuild both tracks (the Audio
+    /// Capture tab's Force Reconnect button).
+    static func forceReconnect(reason: String) async {
+        let recorder = activeRecorder.withLock { $0 }
+        await recorder?.forceReconnect(reason: reason)
     }
 
     // MARK: - Local LLM wiring

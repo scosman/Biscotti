@@ -103,10 +103,10 @@ No output-rate helper: the format-change test uses Audio MIDI Setup by hand.
 
 | id | kind | content |
 |---|---|---|
-| `ac_plain_baseline` | question | 5-minute recording, no device changes: no `Reconnect` lines, no gap fills, tracks within 0.05 s, no warnings except `silentSystemAudio` while nothing plays |
+| `ac_plain_baseline` | question | 5-minute recording, no device changes: no `Reconnect` lines, no gap fills, tracks within 0.1 s, no warnings except `silentSystemAudio` while nothing plays |
 | `ac_output_format_change` | question | Built-in or wired output, music playing: in Audio MIDI Setup change the output's format 48 → 44.1 kHz, wait 8 s, change it back, wait 8 s, Stop. The system track plays at the right speed throughout (short gaps at each switch are fine) |
-| `ac_output_format_check` | question | For the previous recording: `aac_track_report.py` shows mic − system within ±0.1 s; the log shows `Check system: reconnect (deviceRateChanged)` or `(tapFormatChanged)` for each switch |
-| `ac_airpods_flap` | question | AirPods in and out ×3 with video playing: one reconnect per settled change per track; mic gaps no worse than #129's (≈2.5 s connect, ≈1.2 s disconnect); status shows `reconnecting` then clears |
+| `ac_output_format_check` | question | For the previous recording: `aac_track_report.py` shows mic − system within ±0.1 s; the log shows `Check system: reconnect (device rate changed)` or `(tap format changed)` for each switch |
+| `ac_airpods_flap` | question | AirPods in and out ×3 with video playing: per track, reconnects for a device change (`structural poke`, `structural poke while waiting for audio`, `default device switched`) no more than its `Poke: default input\|output changed` lines, as on main (`functional_spec.md` §6.1); reconnects for `device rate changed`, `tap format changed`, `stalled`, `no hardware built` or `retry` don't count and are noted separately, with any `Mic output rate request` line (category `LiveMicCapture`); mic gaps no worse than #129's (≈2.5 s connect, ≈1.2 s disconnect); status shows `reconnecting` then clears |
 | `ac_coreaudiod_restart_capture` | question | `sudo killall coreaudiod` mid-recording: both tracks recover; log shows `Poke: coreaudiod restarted` and the listeners registered again |
 | `ac_sleep_wake` | question | Close the lid for 30 s mid-recording, reopen: both tracks recover (via the check or the watchdog); tracks aligned with each other |
 | `ac_status_warnings` | question | (a) mute the input → `silentMicAudio` within ~5 s, clears on unmute; (b) unplug the only USB mic while it is the default → `reconnecting`, recovers on the built-in mic; (c) stop all playback → `silentSystemAudio` after ~10 s, clears when audio plays; (d) Force Reconnect → one reconnect per track, status returns to `recording` |
@@ -118,7 +118,7 @@ The steps' prompts carry the log predicate for the `Supervisor` category (see §
 ### 6.4 Results file and staleness
 `ManualTestApp/Results/manual_test_results.json`:
 - add the seven new ids as `not-run`;
-- reset to `not-run` every existing recordable `ac_*` step whose code path changes (all of them run through `AudioRecorder` start/stop and the supervisor), and `au_record_started` (stops a real recording through `AudioRecorder.stop()`);
+- reset to `not-run` every existing recordable `ac_*` step whose code path changes (all of them run through `AudioRecorder` start/stop and the supervisor, except `ac_request_permissions`/`ac_two_dialogs`, which start the system engine whose build path changed), and `au_record_started` (stops a real recording through `AudioRecorder.stop()`);
 - leave `md_*`, `tx_*`, `llm_*`, `mcp_*` untouched (meeting detection is out of scope).
 
 ### 6.5 Docs

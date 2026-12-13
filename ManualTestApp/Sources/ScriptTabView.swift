@@ -25,12 +25,15 @@ struct ScriptTabView: View {
         .padding()
     }
 
-    /// The standard step list, or the live playbook for scripts that need
-    /// their own panel above it.
+    /// The standard step list (with the live status header for Audio Capture), or the live playbook for Meeting Detection.
     @ViewBuilder
     private func runner(for script: TestScript) -> some View {
         if script.id == TestScript.meetingDetection.id {
             MeetingDetectionPlaybookView(script: script, store: resultsStore)
+        } else if script.id == TestScript.audioCapture.id {
+            ScriptRunnerView(script: script, store: resultsStore) {
+                AudioCaptureStatusHeader()
+            }
         } else {
             ScriptRunnerView(script: script, store: resultsStore)
         }

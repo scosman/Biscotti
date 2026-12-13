@@ -308,8 +308,12 @@ struct AudioCaptureSupervisorStepsShapeTests {
                 Issue.record("\(step.id) should be a human question")
                 continue
             }
-            #expect(prompt.contains("category == \"Supervisor\""), "\(id) lacks the Supervisor log predicate")
-            #expect(prompt.contains("net.scosman.biscotti.audiocapture"), "\(id) lacks the audiocapture subsystem")
+            // Evaluated outside #expect: inside the macro expansion, String.contains
+            // resolves to a rethrowing overload ("call can throw") without Foundation.
+            let hasSupervisorPredicate = prompt.contains("category == \"Supervisor\"")
+            let hasSubsystem = prompt.contains("net.scosman.biscotti.audiocapture")
+            #expect(hasSupervisorPredicate, "\(id) lacks the Supervisor log predicate")
+            #expect(hasSubsystem, "\(id) lacks the audiocapture subsystem")
         }
     }
 }

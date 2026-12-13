@@ -1,5 +1,5 @@
 ---
-status: draft
+status: complete
 ---
 
 # Functional Spec: Audio Route Supervisor
@@ -83,7 +83,7 @@ Derived conditions:
 | Condition | Rule | Effect |
 |---|---|---|
 | **Stalled** | No callback for **3 s** while the engine should be capturing (not mid-reconnect) | Reconnect; `no_*_audio` warning |
-| **Rate mismatch** | Measured rate differs from the rate the engine is using by more than **±5%** over a full window | Reconnect (re-reads the format); logged with the measured and expected rates |
+| **Rate mismatch** | Measured rate differs from the rate the engine is using by more than **±5%** over a full window | Reconnect (re-reads the format); logged with the measured and expected rates. **Loop guard:** after 2 consecutive rate-triggered reconnects that leave the mismatch in place, rate mismatches stop triggering reconnects for that engine until its next reconnect for another reason; logged at `.error`, and recording continues |
 | **Silent** | Exact zeros for **10 s** (system) or **5 s** (mic) | `silent_*_audio` warning only; never reconnects |
 
 Rationale for the rate check: real mismatches are ≥8% (48 vs 44.1 kHz) and up to 67% (48 vs 16 kHz); clock drift between hardware is far below 0.1%. It catches the "buffers flow but at the wrong rate" case (#88, #157's open question) that no notification reports, and the log line answers that open hardware question directly.
@@ -195,8 +195,8 @@ Ignored, no error.
 
 ```swift
 public enum PipelineState: Sendable, Equatable {
-    case recording      // capturing normally
-    case reconnecting   // at least one engine is being reconnected
+    case recording      // both tracks capturing normally
+    case reconnecting   // at least one track is being recovered (including backoff between attempts)
 }
 
 public struct CaptureWarnings: OptionSet, Sendable, Equatable {
@@ -214,11 +214,13 @@ Each track reports on its own bits; both tracks can warn at once.
 
 | Warning | Raised | Cleared |
 |---|---|---|
-| `noMicAudio` / `noSystemAudio` | That engine stalled (§4.3), or its reconnect failed and is in backoff. **Not** raised during a reconnect's expected window (from the start of a reconnect until 3 s after it completes) | The first callback after recovery |
+| `noMicAudio` / `noSystemAudio` | That track has had no callbacks for 3 s (stalled, §4.3), or it has been reconnecting for more than **5 s**, or a reconnect attempt failed. **Not** raised during an ordinary switch (a reconnect that succeeds within 5 s, plus 3 s for audio to resume) | The first callback after recovery |
 | `silentMicAudio` | Mic exact zeros for 5 s | The first non-zero sample |
-| `silentSystemAudio` | System exact zeros for 10 s. Informational: also true when nothing is playing (e.g. before the call starts) | The first non-zero sample |
+| `silentSystemAudio` | System exact zeros for 10 s. Informational: also true whenever nothing is playing (before the call starts, everyone on the far end muted) | The first non-zero sample |
 
-`state` is `.reconnecting` from the start of a reconnect until it completes or fails; a track in backoff with `no_*_audio` is `.recording` with that warning. When not recording (`CaptureState.idle`), `warnings` is empty and `state` carries no meaning.
+"Silent" means **exact digital zeros (0.0)**, not quiet. A quiet room or a quiet meeting still has a noise floor and never trips it: a real mic always delivers some noise, and an app playing a quiet call delivers small non-zero samples. Exact zeros mean nothing is being delivered at all: for the system track, no app is playing audio (or the tap is broken); for the mic, it is muted, revoked or broken.
+
+`state` is `.reconnecting` from the first reconnect attempt until the track is recovered, **including backoff between failed attempts**, so it doesn't flicker between attempts. There is no separate error or disconnected state: recording never gives up (§4.5), so there is no terminal failure. A long outage is `.reconnecting` plus a `no_*_audio` warning, which tells the UI which track is affected. The UI derives "short, expected switch" (reconnecting, no warning) from "a track is down" (a `no_*_audio` warning). When not recording (`CaptureState.idle`), `warnings` is empty and `state` carries no meaning.
 
 The exact field names and the idle representation are architecture decisions; the semantics above are fixed.
 
@@ -262,6 +264,8 @@ Subsystem `net.scosman.biscotti.audiocapture`, new category `Supervisor`, all at
 - Listener removal uses the stored listener block (the #151 fix); listener helpers are added next to the existing ones, not by changing them.
 - Cost: the 1 s tick reads about 15 properties. Negligible.
 
+- No runtime switch back to the old event-driven path. Before/after hardware comparisons use a build of `main`.
+
 ## 12. Testing plan
 
 ### 12.1 What could break, and how it's covered
@@ -275,13 +279,13 @@ Subsystem `net.scosman.biscotti.audiocapture`, new category `Supervisor`, all at
 | Stop hangs or rebuilds after stop | Stop during debounce, backoff, system reconnect, mic voice-processing wait, listener callback | Bluetooth off then Stop within 1–2 s ×3 |
 | Give-up regressions | Reconnect failing 10 times, then succeeding; never stops trying; the other track unaffected | — |
 | False stall during silence or a reconnect | Silence (exact zeros, buffers flowing) never stalls; no `no_*_audio` inside the reconnect window | — |
-| Rate check false positives | Bursty delivery, drift of 0.1%, window across a reconnect: no mismatch. 48 vs 44.1/24/16 kHz: mismatch | Output rate flip 48 ↔ 44.1 kHz mid-recording |
+| Rate check false positives and loops | Bursty delivery, drift of 0.1%, window across a reconnect: no mismatch. 48 vs 44.1/24/16 kHz: mismatch. A persistent mismatch stops after 2 reconnects | Output rate flip 48 ↔ 44.1 kHz mid-recording |
 | Format change mid-recording | Existing `SystemFormatChangeTests`, driven through a supervisor reconnect | AirPods call mode / 44.1 kHz device |
 | Listener leaks | Every listener added is removed at stop and on device switch (fake HAL counts) | Listener-removal log check |
 | coreaudiod restart | Structural poke and the missed-notification path (IDs change on the tick) both reconnect both engines | `sudo killall coreaudiod` mid-recording |
 | Sleep/wake | Wake poke reconnects both; alignment holds | Close the lid for 30 s mid-recording |
 | Our own rate change (`ensureOutputRateMatchesInput`) | At most one system reconnect | — |
-| Status correctness | Each warning's raise and clear rules (§7); state transitions | Status shown live in ManualTestApp |
+| Status correctness | Each warning's raise and clear rules (§7); state stays `.reconnecting` through backoff; no `no_*_audio` on a switch that recovers within 5 s; quiet (non-zero) audio never raises `silent_*` | Status shown live in ManualTestApp |
 
 ### 12.2 Carrying over existing tests
 

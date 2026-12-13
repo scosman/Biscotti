@@ -324,9 +324,12 @@ extension RouteSupervisor {
         let health = captureEngine.healthProbe.reading()
         let now = clock.nowNanos()
         if let recovery = tracks[track].recovery {
-            if let since = recovery.awaitingAudioSinceNanos, (health.lastBufferHostNanos ?? 0) > since {
-                // Recovered. Still decide below: a structural poke may have
-                // arrived while this track was waiting for audio.
+            // Audio since the latest attempt returned recovers the track, also
+            // audio that resumes while waiting to retry after a no-audio failure.
+            let lastBuffer = health.lastBufferHostNanos ?? 0
+            if let since = recovery.awaitingAudioSinceNanos ?? recovery.lastReturnedNanos, lastBuffer > since {
+                // Still decide below: a structural poke may have arrived while
+                // this track was waiting for audio.
                 recovered(track, now: now)
             } else {
                 await continueRecovery(track, recovery: recovery, now: now)
@@ -412,12 +415,16 @@ extension RouteSupervisor {
             tracks[track].stallBaseNanos = now
             tracks[track].lastAttemptReturnedNanos = now
             tracks[track].recovery?.awaitingAudioSinceNanos = now
+            tracks[track].recovery?.lastReturnedNanos = now
             tracks[track].lastDecision = nil
             logger.notice(
                 "Reconnect \("\(track)", privacy: .public) returned in \(formatSeconds(now - startedAt), privacy: .public)s; waiting for audio"
             )
         } catch {
             guard !stopping else { return }
+            // A graph from an attempt that threw is not trusted to be the one
+            // delivering audio.
+            tracks[track].recovery?.lastReturnedNanos = nil
             fail(track, why: error.localizedDescription, now: clock.nowNanos())
         }
         publishStatus()

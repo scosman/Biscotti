@@ -54,7 +54,7 @@ struct LiveMicEngineFailureTests {
         let engine = rig.engine
         let started = ContinuousClock.now
         let reconnect = Task { try await engine.reconnect(.rebuild) }
-        try await Task.sleep(for: .milliseconds(300))
+        try await waitUntil { engine.rebuildWaitsStarted == 1 }
         await engine.simulateRecoveryFailure(CaptureError.micEngineFailed("restart failed"))
         try await reconnect.value
 
@@ -84,13 +84,48 @@ struct LiveMicEngineFailureTests {
         let engine = rig.engine
         let started = ContinuousClock.now
         let reconnect = Task { try await engine.reconnect(.rebuild) }
-        try await Task.sleep(for: .milliseconds(300))
+        try await waitUntil { engine.rebuildWaitsStarted == 1 }
         await engine.simulateConfigurationRestart()
         try await reconnect.value
 
         #expect(ContinuousClock.now - started < .seconds(4), "the wait ends when the graph restarts")
         #expect(rig.graph.builds == 1)
         await rig.engine.stop()
+    }
+
+    @Test("a reconnect cancelled while its build waits behind another does not build; a later one does")
+    func cancelledQueuedReconnectDoesNotBuild() async throws {
+        let rig = MicFailureRig(settleTimeout: Self.settle)
+        defer { rig.dispose() }
+        try await rig.engine.start(writingTo: rig.url)
+        try rig.graph.deliver(atSeconds: 1)
+        await rig.engine.simulateRecoveryFailure(CaptureError.micEngineFailed("restart failed"))
+        #expect(rig.engine.buildInfo == nil)
+
+        // The first reconnect's build holds the engine's queue, then fails and
+        // releases the hardware again.
+        let engine = rig.engine
+        rig.graph.failNextBuilds(1)
+        rig.graph.holdNextBuild()
+        let first = Task { try await engine.reconnect(.followRoute) }
+        try await waitUntil { rig.graph.isHoldingBuild }
+
+        // The second queues its build behind it and is cancelled, as Stop does.
+        let queued = Task { try await engine.reconnect(.followRoute) }
+        try await waitUntil { engine.engineQueueWorkSubmitted == 2 }
+        queued.cancel()
+        rig.graph.releaseHeldBuild()
+        await #expect(throws: CaptureError.self) { try await first.value }
+        try await queued.value
+        #expect(rig.graph.builds == 2, "the cancelled reconnect built no graph")
+        #expect(rig.engine.buildInfo == nil)
+
+        try await rig.engine.reconnect(.followRoute)
+        #expect(rig.graph.builds == 3)
+        #expect(rig.engine.buildInfo == EngineBuildInfo(device: FakeMicGraph.input))
+        try rig.graph.deliver(atSeconds: 3)
+        await rig.engine.stop()
+        try rig.expectBothBuffers(lastAt: 3)
     }
 
     @Test("a failed configuration recovery keeps the file and asks for a reconnect, which records into it")

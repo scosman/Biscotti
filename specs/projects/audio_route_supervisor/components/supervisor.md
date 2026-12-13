@@ -225,6 +225,7 @@ struct Recovery: Sendable, Equatable {
     var hadFailedAttempt = false              // kept until recovered
     var nextAttemptNanos: UInt64 = 0          // 0 = now
     var awaitingAudioSinceNanos: UInt64?      // set when an attempt returns
+    var lastReturnedNanos: UInt64?            // when the latest attempt returned; nil once one threw; kept through a no-audio failure
     var startedWithoutAudio = false           // recovery began after > stall without buffers
 }
 var epoch: [Track: Int] = [.mic: 0, .system: 0], builtEpoch = epoch
@@ -256,7 +257,7 @@ for track in [.system, .mic]:                                   // system first:
     guard !stopping
     let health = engine(for: track).healthProbe.reading()
     if let r = recovery[track]:
-        if let since = r.awaitingAudioSinceNanos, (health.lastBufferHostNanos ?? 0) > since:
+        if let since = r.awaitingAudioSinceNanos ?? r.lastReturnedNanos, (health.lastBufferHostNanos ?? 0) > since:
             recovered(track)                                    // then decide below: a poke may have arrived meanwhile
         else:
             continueRecovery(track, r); continue
@@ -289,9 +290,11 @@ do {
     builtEpoch[track] = epoch[track]   // pokes are handled after this check, so the epoch cannot move during the attempt
     requestedMode[track] = .followRoute; stallBase[track] = now; lastAttemptReturned[track] = now
     recovery[track]!.awaitingAudioSinceNanos = now     // hadFailedAttempt is kept
+    recovery[track]!.lastReturnedNanos = now
     log "Reconnect <track> returned in …s; waiting for audio"
 } catch {
     guard !stopping else { return }
+    recovery[track]!.lastReturnedNanos = nil            // a graph from an attempt that threw is not trusted
     fail(track, error.localizedDescription)
 }
 publishStatus()
@@ -301,9 +304,11 @@ publishStatus()
 
 `recovered(track)`: `recovery[track] = nil`; log `Reconnect <track> recovered after …s, … attempt(s)`.
 
+Audio is looked for after the latest attempt that returned, also while waiting to retry after that attempt failed for lack of audio (`fail` clears `awaitingAudioSinceNanos`, not `lastReturnedNanos`). Audio that resumes late, during the retry wait, recovers the track at the next check instead of the retry tearing down a graph that now works; the decision below it still reconnects for a route change. A thrown attempt clears `lastReturnedNanos`, so only a returned graph's audio counts.
+
 ### 7.4 Status
 
-`publishStatus()`: compute with `StatusPolicy`; if changed, store, log raised/cleared warnings, call `onStatus`. Runs at every check and before and after each attempt, so time-based warnings appear within a second **except while an attempt is in flight**: the loop is busy (a mic reconnect can take about 3 s), so such a change appears when the attempt returns.
+`publishStatus()`: compute with `StatusPolicy`; if changed, store, log raised/cleared warnings, call `onStatus`. Runs at every check and before and after each attempt, so time-based warnings appear within a second **except while an attempt is in flight**: the loop is busy (a mic reconnect that waits out voice processing and then rebuilds can take about 5–9 s), so such a change appears when the attempt returns.
 
 ### 7.5 Stop
 
@@ -356,7 +361,7 @@ Fakes: `ManualSupervisorClock`, `FakeSnapshotReader` (settable snapshot), `FakeE
   - coreaudiod restart → `reregister()` once;
   - failure ×10 then success → retry delays 0.3, 0.3, 2, 2, …; the other track keeps being checked;
   - a poke while waiting to retry → immediate attempt;
-  - attempt returns but no audio in 3 s → counted as failed; audio arrives → recovered;
+  - attempt returns but no audio in 3 s → counted as failed; audio arrives → recovered; audio that resumes during the retry wait → recovered with no retry;
   - stall → rebuild; silence with buffers flowing → never a reconnect;
   - stop during the debounce, a retry wait, a hanging attempt, the grace period → no attempt after stop, `source.stop()` once, status reset;
   - poke after stop ignored; status callback only on change.

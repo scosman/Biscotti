@@ -98,7 +98,7 @@ Reconnect modes:
 - **Follow route** is today's `reconnect()` exactly: the mic may keep a current engine (`MicReconnectPolicy`) and waits up to 3 s for voice processing to restart the graph in place (#129).
 - **Rebuild** never keeps the mic engine, but still waits up to 3 s for a voice-processing restart before rebuilding (so voice processing is never disabled mid-reconfiguration, #124). For the system engine both modes are the same.
 
-A track counts as recovering from its first attempt until **audio actually flows again**. An attempt that returns but delivers no buffer within 3 s counts as failed.
+A track counts as recovering from its first attempt until **audio actually flows again**. An attempt that returns but delivers no buffer within 3 s counts as failed. If audio from that attempt's graph then arrives late, during the wait before the retry, the track is recovered and the retry does not run.
 
 ### 4.5 Retries
 
@@ -196,7 +196,7 @@ Each track reports on its own bits; both tracks can warn at once.
 
 `state` is `.reconnecting` from the first reconnect attempt until the track is recovered, **including backoff between failed attempts**, so it doesn't flicker between attempts. There is no separate error or disconnected state: recording never gives up (§4.5), so there is no terminal failure. A long outage is `.reconnecting` plus a `no_*_audio` warning, which tells the UI which track is affected. The UI derives "short, expected switch" (reconnecting, no warning) from "a track is down" (a `no_*_audio` warning). When not recording (`CaptureState.idle`), `warnings` is empty and `state` carries no meaning.
 
-Status is recomputed at every check (at least once a second) and around each attempt. It is not republished while an attempt is in flight (a mic reconnect can take up to about 3 s), so a time-based change during an attempt appears when the attempt returns.
+Status is recomputed at every check (at least once a second) and around each attempt. It is not republished while an attempt is in flight (a mic reconnect that waits out voice processing and then rebuilds can take about 5–9 s), so a time-based change during an attempt appears when the attempt returns.
 
 The exact field names and the idle representation are architecture decisions; the semantics above are fixed.
 

@@ -23,8 +23,9 @@ struct RouteSupervisorStallStatusTests {
         #expect(harness.statuses.all == [down])
 
         harness.signal[.mic] = .sound
-        await harness.advance(.seconds(2)) // retried at 8.3, audio by 9.0
+        await harness.advance(.seconds(2)) // audio from 8.0 recovers the track at the 8.3 retry check
         #expect(harness.statuses.all == [down, PipelineStatus()])
+        #expect(harness.mic.reconnectModes == [.rebuild])
     }
 
     @Test("when both tracks stall, both warnings are raised together and never blink")

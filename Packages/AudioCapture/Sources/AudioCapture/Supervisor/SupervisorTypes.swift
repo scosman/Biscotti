@@ -68,6 +68,11 @@ struct Recovery: Equatable {
     var nextAttemptNanos: UInt64 = 0
     /// Set when an attempt returns: audio must arrive after this time.
     var awaitingAudioSinceNanos: UInt64?
+    /// When the latest attempt in this recovery returned; nil once one threw.
+    /// Kept while waiting to retry after a no-audio failure, so audio that
+    /// resumes during the wait recovers the track instead of being torn down
+    /// by the retry.
+    var lastReturnedNanos: UInt64?
     /// The track had already gone without buffers for longer than the stall
     /// limit when recovery began, so it reports no audio from the start.
     var startedWithoutAudio = false

@@ -50,6 +50,11 @@ final class LiveMicCaptureEngine: CaptureEngine, @unchecked Sendable { // swiftl
     /// configuration-change path has already restarted the graph.
     private let graphGeneration = Atomic<Int>(0)
 
+    #if DEBUG
+        private let rebuildWaitCount = Atomic<Int>(0)
+        private let engineQueueWorkCount = Atomic<Int>(0)
+    #endif
+
     /// Default devices the current engine was built for. Nil when there is no
     /// engine or the devices could not be read. Owned by engineQueue.
     private var engineRoute: MicRoute?
@@ -213,6 +218,9 @@ final class LiveMicCaptureEngine: CaptureEngine, @unchecked Sendable { // swiftl
             return
         }
         let generation = graphGeneration.load(ordering: .acquiring)
+        #if DEBUG
+            rebuildWaitCount.wrappingAdd(1, ordering: .releasing)
+        #endif
         let waitStart = Date()
         if mode == .followRoute, await keepsEngineForStaleRequest(since: waitStart) { return }
         // The wait also ends if the engine's own recovery releases the
@@ -240,7 +248,7 @@ final class LiveMicCaptureEngine: CaptureEngine, @unchecked Sendable { // swiftl
             try await buildAfterRelease()
             return
         }
-        try await onEngineQueue { [self] in
+        try await onEngineQueueUnlessCancelled { [self] in
             try rebuildUnlessRestarted(since: generation, waited: waited, force: mode == .rebuild)
         }
     }
@@ -251,7 +259,7 @@ final class LiveMicCaptureEngine: CaptureEngine, @unchecked Sendable { // swiftl
             isCancelled: Task.isCancelled,
             isCapturing: capturingFlag.load(ordering: .acquiring)
         ) else { return }
-        try await onEngineQueue { [self] in
+        try await onEngineQueueUnlessCancelled { [self] in
             guard !isTearingDown, capturingFlag.load(ordering: .acquiring), buildInfo == nil else { return }
             logger.notice("Mic reconnect: no graph built (an earlier attempt released the hardware); building now")
             teardownEngine() // any partial engine left by the failed attempt
@@ -264,17 +272,33 @@ final class LiveMicCaptureEngine: CaptureEngine, @unchecked Sendable { // swiftl
         }
     }
 
-    /// Runs `work` on engineQueue and waits for it; rethrows its error.
-    private func onEngineQueue(_ work: @escaping @Sendable () throws -> Void) async throws {
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            engineQueue.async {
-                do {
-                    try work()
-                    cont.resume()
-                } catch {
-                    cont.resume(throwing: error)
+    /// Runs a reconnect's hardware `work` on engineQueue and waits for it;
+    /// rethrows its error. Skips `work` if the calling task is cancelled
+    /// before it starts: queued behind another block, it can start after
+    /// Stop cancelled the reconnect, while `capturingFlag` is still set.
+    private func onEngineQueueUnlessCancelled(_ work: @escaping @Sendable () throws -> Void) async throws {
+        let cancellation = CancellationFlag()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                #if DEBUG
+                    engineQueueWorkCount.wrappingAdd(1, ordering: .releasing)
+                #endif
+                engineQueue.async {
+                    guard !cancellation.isSet else {
+                        logger.notice("Mic reconnect: cancelled while queued; not rebuilding")
+                        cont.resume()
+                        return
+                    }
+                    do {
+                        try work()
+                        cont.resume()
+                    } catch {
+                        cont.resume(throwing: error)
+                    }
                 }
             }
+        } onCancel: {
+            cancellation.set()
         }
     }
 
@@ -592,6 +616,18 @@ final class LiveMicCaptureEngine: CaptureEngine, @unchecked Sendable { // swiftl
     }
 
     #if DEBUG
+        /// Reconnects that have read the graph generation, before any wait: a
+        /// graph change after this is seen by that reconnect. Tests wait for it
+        /// before they change the graph under a reconnect's wait.
+        var rebuildWaitsStarted: Int {
+            rebuildWaitCount.load(ordering: .acquiring)
+        }
+
+        /// Reconnect blocks submitted to engineQueue, run or skipped.
+        var engineQueueWorkSubmitted: Int {
+            engineQueueWorkCount.load(ordering: .acquiring)
+        }
+
         /// Runs the recovery-failure path on engineQueue, as a failed
         /// configuration-change recovery would. Tests only: that path needs
         /// a real voice-processing engine to reach.
@@ -859,5 +895,19 @@ enum VPIOBufferHelper {
             logger.error("ExtAudioFileWrite error: \(status)")
         }
         return status
+    }
+}
+
+/// Set from a task cancellation handler, read on engineQueue. `Atomic` is
+/// noncopyable, so a closure cannot capture one directly.
+private final class CancellationFlag: Sendable {
+    private let flag = Atomic<Bool>(false)
+
+    var isSet: Bool {
+        flag.load(ordering: .acquiring)
+    }
+
+    func set() {
+        flag.store(true, ordering: .releasing)
     }
 }

@@ -91,6 +91,25 @@ struct RouteSupervisorRecoveryTests {
         ])
     }
 
+    @Test("audio that resumes while waiting to retry after a no-audio failure recovers the track without the retry")
+    func audioResumesDuringRetryWait() async {
+        let harness = Harness()
+        harness.signal[.system] = .noBuffers
+        await harness.start()
+        await harness.fire(Harness.outputChanged)
+        await harness.advance(.seconds(4)) // 0.3: reconnect returns; 4.0: no audio, retry due at 4.3
+        #expect(harness.system.reconnectCount == 1)
+        #expect(harness.statuses.latest == PipelineStatus(state: .reconnecting, warnings: .noSystemAudio))
+
+        harness.signal[.system] = .sound // from 4.0
+        await harness.advance(.milliseconds(500)) // 4.3: the retry check finds the audio
+        #expect(harness.system.reconnectCount == 1)
+        #expect(harness.statuses.latest == PipelineStatus())
+
+        await harness.advance(.seconds(3))
+        #expect(harness.system.reconnectCount == 1)
+    }
+
     // MARK: - Status
 
     @Test("an ordinary switch is reconnecting, then recording, with no warning, each published once")

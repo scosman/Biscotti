@@ -14,11 +14,14 @@ final class FakeMicGraph: Sendable {
     private struct State {
         var builds = 0
         var failuresRemaining = 0
+        var holdsNextBuild = false
+        var isHoldingBuild = false
         var input = FakeMicGraph.input
         var tap: (@Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void)?
     }
 
     private let state = Mutex(State())
+    private let heldBuild = DispatchSemaphore(value: 0)
 
     /// Build attempts so far, including the ones that failed.
     var builds: Int {
@@ -30,8 +33,23 @@ final class FakeMicGraph: Sendable {
         state.withLock { $0.tap != nil }
     }
 
+    /// True while a held build blocks the engine's queue.
+    var isHoldingBuild: Bool {
+        state.withLock { $0.isHoldingBuild }
+    }
+
     func failNextBuilds(_ count: Int) {
         state.withLock { $0.failuresRemaining = count }
+    }
+
+    /// Makes the next build block the engine's queue until
+    /// `releaseHeldBuild()`, then go on as it would have.
+    func holdNextBuild() {
+        state.withLock { $0.holdsNextBuild = true }
+    }
+
+    func releaseHeldBuild() {
+        heldBuild.signal()
     }
 
     /// The default input the next successful build records, as a device
@@ -42,8 +60,17 @@ final class FakeMicGraph: Sendable {
 
     /// The `buildGraph` closure body. Runs on the engine's queue.
     func build(_ engine: LiveMicCaptureEngine) throws {
-        let fails = state.withLock { locked -> Bool in
+        let holds = state.withLock { locked -> Bool in
             locked.builds += 1
+            locked.isHoldingBuild = locked.holdsNextBuild
+            locked.holdsNextBuild = false
+            return locked.isHoldingBuild
+        }
+        if holds {
+            heldBuild.wait()
+            state.withLock { $0.isHoldingBuild = false }
+        }
+        let fails = state.withLock { locked -> Bool in
             guard locked.failuresRemaining > 0 else { return false }
             locked.failuresRemaining -= 1
             return true

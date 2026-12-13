@@ -5,7 +5,7 @@ import Synchronization
 /// A fake `CaptureEngine` that records start/stop/reconnect calls for assertions.
 ///
 /// Uses `Mutex` for state so it's safe from both sync and async contexts.
-final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
+final class FakeCaptureEngine: CaptureEngine, SupervisedEngine, @unchecked Sendable {
     struct State {
         var startCount = 0
         var stopCount = 0
@@ -33,9 +33,24 @@ final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
         var reconnectInFlight = false
         /// `stop()` calls that arrived while a `reconnect()` was running.
         var stopsDuringReconnect = 0
+        /// The mode of every reconnect, in order.
+        var reconnectModes: [ReconnectMode] = []
+        /// What the engine was last built against.
+        var buildInfo: EngineBuildInfo?
+        /// Recorded as `buildInfo` by each successful reconnect; nil keeps it.
+        var reconnectBuildInfo: EngineBuildInfo?
+        /// While true, each reconnect waits for `releaseHangingReconnect()`
+        /// or its task's cancellation.
+        var reconnectHangs = false
+        var hangingReconnect: CheckedContinuation<Void, any Error>?
+        /// Called at the start of every reconnect.
+        var onReconnect: (@Sendable () -> Void)?
     }
 
     private let state = Mutex(State())
+
+    /// Real probe; tests record buffers with `feed(hostNanos:zeros:)`.
+    let healthProbe = TrackHealthProbe()
 
     /// Callback fired once when the engine delivers its first buffer.
     /// For fakes used as the mic engine in tests, setting this and then
@@ -192,8 +207,13 @@ final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
     }
 
     func reconnect() async throws {
+        try await reconnect(.followRoute)
+    }
+
+    func reconnect(_ mode: ReconnectMode) async throws {
         let (error, duration) = state.withLock { locked -> ((any Error)?, Duration?) in
             locked.reconnectCount += 1
+            locked.reconnectModes.append(mode)
             locked.reconnectInFlight = true
             if let err = locked.reconnectError {
                 if locked.reconnectFailuresRemaining > 0 {
@@ -206,11 +226,94 @@ final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
             }
             return (nil, locked.reconnectDuration)
         }
+        state.withLock { $0.onReconnect }?()
+        if state.withLock({ $0.reconnectHangs }) {
+            do {
+                try await hangUntilReleased()
+            } catch {
+                state.withLock { $0.reconnectInFlight = false }
+                throw error
+            }
+        }
         if let duration {
             // A detached task is not cancelled along with the caller.
             await Task.detached { try? await Task.sleep(for: duration) }.value
         }
-        state.withLock { $0.reconnectInFlight = false }
+        state.withLock { locked in
+            locked.reconnectInFlight = false
+            if error == nil, let info = locked.reconnectBuildInfo {
+                locked.buildInfo = info
+            }
+        }
         if let error { throw error }
+    }
+
+    // MARK: - Supervisor controls
+
+    /// The mode of every reconnect so far, in order.
+    var reconnectModes: [ReconnectMode] {
+        state.withLock { $0.reconnectModes }
+    }
+
+    var buildInfo: EngineBuildInfo? {
+        state.withLock { $0.buildInfo }
+    }
+
+    func setBuildInfo(_ info: EngineBuildInfo?) {
+        state.withLock { $0.buildInfo = info }
+    }
+
+    /// Makes each later successful reconnect record `info` as its build info.
+    func setReconnectBuildInfo(_ info: EngineBuildInfo?) {
+        state.withLock { $0.reconnectBuildInfo = info }
+    }
+
+    /// Calls `callback` at the start of every reconnect.
+    func setOnReconnect(_ callback: (@Sendable () -> Void)?) {
+        state.withLock { $0.onReconnect = callback }
+    }
+
+    /// While `hangs`, each reconnect waits until released or cancelled.
+    func setReconnectHangs(_ hangs: Bool) {
+        state.withLock { $0.reconnectHangs = hangs }
+    }
+
+    /// True while a reconnect is waiting to be released.
+    var isReconnectHanging: Bool {
+        state.withLock { $0.hangingReconnect != nil }
+    }
+
+    /// Lets the waiting reconnect continue to its scripted outcome.
+    func releaseHangingReconnect() {
+        let waiter = state.withLock { locked in
+            defer { locked.hangingReconnect = nil }
+            return locked.hangingReconnect
+        }
+        waiter?.resume()
+    }
+
+    /// Records one buffer of sound (or exact zeros) in the health probe.
+    func feed(hostNanos: UInt64, zeros: Bool = false) {
+        let samples = [Float](repeating: zeros ? 0 : 0.01, count: 32)
+        samples.withUnsafeBufferPointer { healthProbe.record(hostNanos: hostNanos, samples: $0) }
+    }
+
+    private func hangUntilReleased() async throws {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                let cancelled = state.withLock { locked -> Bool in
+                    if Task.isCancelled { return true }
+                    locked.hangingReconnect = continuation
+                    return false
+                }
+                if cancelled { continuation.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            let waiter = state.withLock { locked in
+                defer { locked.hangingReconnect = nil }
+                return locked.hangingReconnect
+            }
+            waiter?.resume(throwing: CancellationError())
+        }
     }
 }

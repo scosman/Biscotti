@@ -167,6 +167,25 @@ struct AudioRecorderTests {
         #expect(idle.micLevel == 0)
         #expect(idle.systemLevel == 0)
         #expect(idle.startTimestamp == 0)
+        #expect(idle.state == .recording)
+        #expect(idle.warnings.isEmpty)
+    }
+
+    @Test("CaptureState defaults state and warnings, and carries them when given")
+    func captureStateStatusFields() {
+        let plain = CaptureState(isRecording: true, elapsed: 1, micLevel: 0, systemLevel: 0, startTimestamp: 5)
+        #expect(plain.state == .recording)
+        #expect(plain.warnings.isEmpty)
+
+        let warned = CaptureState(
+            isRecording: true, elapsed: 1, micLevel: 0, systemLevel: 0, startTimestamp: 5,
+            state: .reconnecting, warnings: [.noMicAudio, .silentSystemAudio]
+        )
+        #expect(warned.state == .reconnecting)
+        #expect(warned.warnings.contains(.noMicAudio))
+        #expect(warned.warnings.contains(.silentSystemAudio))
+        #expect(!warned.warnings.contains(.noSystemAudio))
+        #expect(warned != plain)
     }
 
     @Test("CapturePaths stores URLs correctly")

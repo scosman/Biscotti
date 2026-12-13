@@ -14,7 +14,7 @@ This project replaces event-driven reconnects with one **supervisor** that, whil
 
 1. **Read state; don't interpret events.** A notification never decides what to rebuild. It only wakes the supervisor.
 2. **Anyone in the package can poke.** Listeners, the timer, the engines and the Force Reconnect button all use one internal `poke`. Pokes are cheap, idempotent and carry only a reason for logging.
-3. **No fewer reconnects than today.** The events that reconnect an engine today (default input or output changed) still always reconnect it (a *structural* poke). The only reduction is collapsing flaps into one reconnect after the state settles.
+3. **No fewer reconnects than today.** The events that reconnect an engine today (default input or output changed) still always reconnect it (a *structural* poke). The only reductions: pokes closer together than the debounce collapse into one reconnect, and a default-device poke that arrives while that engine's reconnect is in progress is served by that reconnect (§6.1).
 4. **Never give up while recording.** A track that can't be recovered keeps retrying until `stop()`, and is reported.
 5. **Engines own the how; the supervisor owns whether and when.** Mic restart-in-place vs. rebuild, tap rebuild, format conversion and gap fill stay in the engines, unchanged.
 6. **Failures are visible.** The recorder publishes a pipeline state and a set of warnings that the UI can show.
@@ -47,7 +47,7 @@ This project replaces event-driven reconnects with one **supervisor** that, whil
 | **Structural poke** | A poke that marks one or both engines out of date regardless of the snapshot (bumps that engine's epoch). Only: default input/output changed, coreaudiod restarted, Force Reconnect. |
 | **Route snapshot** | The audio state relevant to capture, read fresh by the supervisor (§4.2). |
 | **builtFor** | The snapshot fields an engine was (re)built against, recorded by the engine at build time. |
-| **Epoch** | A per-engine counter. Structural pokes bump it. An engine built at an older epoch is out of date. |
+| **Epoch** | A per-engine counter. Structural pokes bump it, except a follow-route poke that arrived while that engine's reconnect was in progress (§6.1). An engine built at an older epoch is out of date. |
 | **Health** | Per-engine buffer-flow facts: time of the last buffer, and whether recent audio was exact zeros (§4.3). |
 
 ## 4. Behaviour
@@ -138,7 +138,12 @@ Everything else (rate or format changes on the same device, a device dying, our 
 ## 6. Edge cases
 
 ### 6.1 Flaps
-AirPods removal can move the default input AirPods → built-in → AirPods → built-in within about 2 s. Each structural poke bumps the epoch; the debounce collapses them into one check and one reconnect against the settled route.
+AirPods removal can move the default input AirPods → built-in → AirPods → built-in within about 2 s (recorded: input changes at +0, +0.88 and +1.95 s). The changes are further apart than the 300 ms debounce, so the debounce alone does not collapse them. Two rules keep a flap to **no more reconnects per engine than main** (which reconnects once per default-device change):
+
+- A follow-route structural poke (default input or output changed) that arrives while that engine's reconnect is in progress does not bump the epoch: that reconnect serves it. The next check still compares the default device with what the engine was built for (§4.4 rule 3), so a change the reconnect missed is followed then. Rebuild pokes (coreaudiod restart, Force Reconnect) always bump the epoch.
+- Pokes closer together than the debounce collapse into one check.
+
+Result for the recorded flap: the mic gets **one** reconnect when its reconnect spans the flap (voice processing configures for 0.7–2.4 s, waited for up to 3 s), and otherwise one per settled change, as on main. The system engine reconnects fast and first, so for an output flap on the same timings it typically gets **two** (main: three).
 
 ### 6.2 Our own changes
 `ensureOutputRateMatchesInput` changes the output device's rate during a mic build. The system engine sees a nominal-rate difference at the next check and reconnects once.
@@ -183,13 +188,15 @@ Each track reports on its own bits; both tracks can warn at once.
 
 | Warning | Raised | Cleared |
 |---|---|---|
-| `noMicAudio` / `noSystemAudio` | That track has had no callbacks for 3 s (stalled, §4.3), or it has been reconnecting for more than **5 s**, or a reconnect attempt failed. **Not** raised during an ordinary switch (a reconnect that succeeds within 5 s, plus 3 s for audio to resume) | The first callback after recovery |
+| `noMicAudio` / `noSystemAudio` | That track has had no callbacks for 3 s (stalled, §4.3); or its recovery started from a stall or with no audio for 3 s (raised at once, at the check that finds it); or recovery has run for more than **5 s** since its first attempt started, whether or not that attempt has returned; or any attempt in the recovery failed (it then stays raised until audio returns, even while a later attempt waits for audio). **Not** raised during an ordinary switch (recovery that gets audio back within 5 s of its first attempt, with no failed attempt) | The first callback after recovery |
 | `silentMicAudio` | Mic exact zeros for 5 s | The first non-zero sample |
 | `silentSystemAudio` | System exact zeros for 10 s. Informational: also true whenever nothing is playing (before the call starts, everyone on the far end muted) | The first non-zero sample |
 
 "Silent" means **exact digital zeros (0.0)**, not quiet. A quiet room or a quiet meeting still has a noise floor and never trips it: a real mic always delivers some noise, and an app playing a quiet call delivers small non-zero samples. Exact zeros mean nothing is being delivered at all: for the system track, no app is playing audio (or the tap is broken); for the mic, it is muted, revoked or broken.
 
 `state` is `.reconnecting` from the first reconnect attempt until the track is recovered, **including backoff between failed attempts**, so it doesn't flicker between attempts. There is no separate error or disconnected state: recording never gives up (§4.5), so there is no terminal failure. A long outage is `.reconnecting` plus a `no_*_audio` warning, which tells the UI which track is affected. The UI derives "short, expected switch" (reconnecting, no warning) from "a track is down" (a `no_*_audio` warning). When not recording (`CaptureState.idle`), `warnings` is empty and `state` carries no meaning.
+
+Status is recomputed at every check (at least once a second) and around each attempt. It is not republished while an attempt is in flight (a mic reconnect can take up to about 3 s), so a time-based change during an attempt appears when the attempt returns.
 
 The exact field names and the idle representation are architecture decisions; the semantics above are fixed.
 
@@ -230,7 +237,7 @@ Subsystem `net.scosman.biscotti.audiocapture`, new category `Supervisor`, at `.n
 - No Core Audio calls while holding a lock.
 - Listener removal uses the stored listener block (the #151 fix); new helpers are added next to the existing ones.
 - No runtime switch back to the old event-driven path. Before/after hardware comparisons use a build of `main`.
-- Known cost vs. main: the 300 ms debounce adds up to 0.3 s to the system-track gap on a single device switch; a flap now causes one system reconnect instead of one per event.
+- Known cost vs. main: the 300 ms debounce adds up to 0.3 s to the system-track gap on a single device switch. A flap never causes more reconnects per engine than main (§6.1).
 
 ## 12. Testing plan
 
@@ -240,7 +247,7 @@ Subsystem `net.scosman.biscotti.audiocapture`, new category `Supervisor`, at `.n
 |---|---|---|
 | Track alignment after reconnects (gap fill) | Real AAC files through the real 48 → 24 kHz path: supervisor-driven reconnects, decoded mic − system within 0.1 s | Route-change scenarios, measured with `aac_track_report.py` |
 | Gap fill on silence: no false fills during normal or silent capture | Exact-zero input for 30 s: no gap fill, no warnings except `silent_*` | Plain 5-minute recording: no gap fills, tracks within 0.05 s |
-| Flaps cause extra reconnects | AirPods-removal replay (4 events in 2 s) gives exactly one reconnect per engine | AirPods in and out ×3 |
+| Flaps cause extra reconnects | AirPods-removal replay (+0, +0.88, +1.95 s): no more reconnects per engine than main; one mic reconnect when its reconnect spans the flap; a change missed by a served reconnect is still followed | AirPods in and out ×3 |
 | A reconnect is lost compared with today | Every default-device change still reconnects the affected engine | — |
 | Stop hangs or rebuilds after stop | Stop during debounce, retry wait, system reconnect, mic voice-processing wait | Bluetooth off then Stop within 1–2 s ×3 |
 | Give-up regressions | Reconnect failing 10 times, then succeeding; retry schedule 0.3, 0.3, 2, 2…; the other track unaffected | — |

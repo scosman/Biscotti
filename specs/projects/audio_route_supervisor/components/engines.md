@@ -9,7 +9,7 @@ Scope: `CaptureEngine.swift`, `LiveSystemCaptureEngine.swift`, `LiveMicCaptureEn
 ## 1. `CaptureEngine` protocol
 
 ```swift
-protocol CaptureEngine: Sendable {                                 // now internal
+protocol CaptureEngine: SupervisedEngine {                         // now internal; refines the supervisor's seam (supervisor.md §7)
     func start(writingTo url: URL) async throws
     func stop() async
     func reconnect(_ mode: ReconnectMode) async throws          // was reconnect()

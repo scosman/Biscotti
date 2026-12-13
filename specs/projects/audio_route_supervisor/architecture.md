@@ -14,13 +14,13 @@ Capture code stays in `Packages/AudioCapture/Sources/AudioCapture`; new files in
 
 | File | Contents |
 |---|---|
-| `Supervisor/RouteSupervisor.swift` | the actor: event loop, debounce, tick, attempts, retries, epochs, status |
+| `Supervisor/RouteSupervisor.swift` | `SupervisedEngine` (the engine seam), the actor: event loop, debounce, tick, attempts, retries, epochs, status |
 | `Supervisor/SupervisorTypes.swift` | `Track`, `ReconnectMode`, `Poke`, `SupervisorTiming`, `PipelineStatus` |
 | `Supervisor/RouteSnapshot.swift` | `DeviceFacts`, `TapShape`, `RouteSnapshot`, `EngineBuildInfo`, `RouteSnapshotReader`, `LiveRouteSnapshotReader` |
 | `Supervisor/TrackHealth.swift` | `TrackHealthProbe`, `TrackHealthReading` |
 | `Supervisor/ReconnectPolicy.swift`, `Supervisor/StatusPolicy.swift` | pure decision and status functions |
 | `Supervisor/AudioEventSource.swift`, `Supervisor/CoreAudioEventSource.swift` | the three system-object listeners |
-| `Supervisor/SupervisorClock.swift` | `SupervisorClock`, `HostSupervisorClock` |
+| `Supervisor/SupervisorClock.swift` | `SupervisorClock`, `SupervisorTimer`, `HostSupervisorClock` |
 | `CaptureState.swift` | `PipelineState`, `CaptureWarnings`, two new fields |
 | `CaptureEngine.swift` | `CaptureEngine` becomes internal; gains `reconnect(_:)`, `buildInfo`, `healthProbe`, `setOnNeedsReconnect`. `DeviceChangeProvider`/`DeviceChangeEvent` deleted |
 | `CoreAudioHelpers+Supervisor.swift` | one new read helper: `tapFormat(_:)` |
@@ -67,7 +67,7 @@ The engine-injecting `AudioRecorder.init` becomes internal and takes `supervisor
 
 **Start.** Unchanged mic and system start → `lifecycle = .recording` → state timer → create the supervisor, wire engine failure callbacks → `supervisor.start()` (registers the three listeners, starts the loop and the 1 s tick).
 
-**Device change.** Default-device listener → structural poke (epoch bump) → 300 ms debounce (restarted by more pokes, so a flap collapses) → check → `reconnect(.followRoute)` on the stale engine(s), system first → the track is "recovering" until its first new buffer → status pushed to `AudioRecorder` and emitted.
+**Device change.** Default-device listener → structural poke (epoch bump) → 300 ms debounce (restarted by more pokes, so a burst collapses; a poke arriving during that engine's reconnect is served by it, functional spec §6.1) → check → `reconnect(.followRoute)` on the stale engine(s), system first → the track is "recovering" until its first new buffer → status pushed to `AudioRecorder` and emitted.
 
 **Silent breakage** (same-device rate change, dead device, sleep/wake, coreaudiod restart without a notification). The 1 s check sees a different device ID or rate, or a different tap format, or the watchdog sees no buffers for 3 s → `reconnect(.rebuild)`.
 
@@ -104,7 +104,7 @@ The baseline is **main**, not #157 or #109 (both unmerged; nothing is taken from
 | #151 (`0b78794b`) | Listeners removed by the stored block; no HAL calls under a lock | The supervisor reuses those helpers unchanged; meeting-detection code untouched |
 | #145 / #151 / #147 | Meeting detection re-registration, active mic confirmation | Out of scope; files untouched; `md_*` not reset |
 
-Two behaviours deliberately change: retries never give up (today: 3 attempts), and a failed mic rebuild keeps the mic file open (today: the mic track ends). One small cost: the 300 ms debounce can add up to 0.3 s to a single device switch's system-track gap; a flap now costs one system reconnect instead of one per event.
+Two behaviours deliberately change: retries never give up (today: 3 attempts), and a failed mic rebuild keeps the mic file open (today: the mic track ends). One small cost: the 300 ms debounce can add up to 0.3 s to a single device switch's system-track gap; a flap never costs more reconnects per engine than main (functional spec §6.1).
 
 ## 7. Error handling
 

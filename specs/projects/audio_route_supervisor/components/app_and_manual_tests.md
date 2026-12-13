@@ -1,5 +1,5 @@
 ---
-status: draft
+status: complete
 ---
 
 # Component: App UI and Manual Test App

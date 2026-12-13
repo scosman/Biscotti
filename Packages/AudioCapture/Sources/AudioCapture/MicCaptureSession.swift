@@ -24,6 +24,9 @@ final class MicCaptureSession: @unchecked Sendable { // swiftlint:disable:this t
 
     private let processingFormat: AVAudioFormat
     private let onFirstBuffer: (@Sendable (Double) -> Void)?
+    /// Records every buffer the writer takes from the ring, for the route
+    /// supervisor. Nil in tests that do not need it.
+    private let healthProbe: TrackHealthProbe?
 
     // -- Tap ownership (tapLock) --
     private let tapLock = OSAllocatedUnfairLock()
@@ -92,9 +95,15 @@ final class MicCaptureSession: @unchecked Sendable { // swiftlint:disable:this t
     /// Opens a new file, starts the writer thread, and captures this
     /// attempt's callback immutably. A later recorder retry cannot redirect
     /// an old tap to its own file or callback.
-    init(url: URL, encoder: EncoderSettings, onFirstBuffer: (@Sendable (Double) -> Void)?) throws {
+    init(
+        url: URL,
+        encoder: EncoderSettings,
+        onFirstBuffer: (@Sendable (Double) -> Void)?,
+        healthProbe: TrackHealthProbe? = nil
+    ) throws {
         processingFormat = encoder.processingFormat
         self.onFirstBuffer = onFirstBuffer
+        self.healthProbe = healthProbe
 
         slotByteSize = Int(Self.slotMaxFrames) * MemoryLayout<Float>.size
         slotData = .allocate(
@@ -328,6 +337,12 @@ final class MicCaptureSession: @unchecked Sendable { // swiftlint:disable:this t
     /// Processes one ring buffer entry on the writer thread: converts,
     /// fills gaps, writes to file, and fires the first-buffer anchor.
     private func processEntry(_ entry: WriteEntry) {
+        // A tap buffer without a valid host time is still a buffer: record it
+        // at the current host time so it never looks like a stall.
+        healthProbe?.record(
+            hostNanos: entry.hostTimeNanos != 0 ? entry.hostTimeNanos : AudioConvertHostTimeToNanos(AudioGetCurrentHostTime()),
+            samples: UnsafeBufferPointer(start: entry.data, count: Int(entry.frameCount))
+        )
         guard let file else { return }
         guard let mono = inputBuffer(for: entry) else { return }
 

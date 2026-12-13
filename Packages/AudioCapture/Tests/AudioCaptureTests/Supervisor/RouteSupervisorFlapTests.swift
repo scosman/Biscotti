@@ -112,7 +112,7 @@ struct RouteSupervisorFlapTests {
         #expect(harness.mic.reconnectModes == [.followRoute, .followRoute])
     }
 
-    @Test("an engine that releases its hardware while waiting for audio is rebuilt within one debounce")
+    @Test("an engine that releases its hardware while waiting for audio fails that attempt and is rebuilt within one debounce")
     func hardwareReleasedWhileWaitingForAudio() async {
         let harness = Harness()
         harness.signal[.system] = .noBuffers
@@ -120,10 +120,24 @@ struct RouteSupervisorFlapTests {
         await harness.fire(Harness.outputChanged)
         await harness.advance(.milliseconds(1500)) // 0.3: reconnect returns; no audio follows
         #expect(harness.system.reconnectModes == [.followRoute])
+        #expect(harness.statuses.latest == PipelineStatus(state: .reconnecting, warnings: []))
 
         harness.system.setBuildInfo(nil) // 1.5: hardware released; the engine pokes
         await harness.fire(Harness.plain)
         await harness.advance(.milliseconds(300))
         #expect(harness.system.reconnectModes == [.followRoute, .rebuild])
+        // The release counted as a failed attempt (functional spec §4.4).
+        #expect(harness.statuses.latest == PipelineStatus(state: .reconnecting, warnings: .noSystemAudio))
+
+        // Released again after each rebuild (the mic loop after a reconnect):
+        // every release is another failure, and the rebuilds keep coming.
+        harness.system.setReconnectBuildInfo(nil)
+        harness.system.setBuildInfo(nil)
+        await harness.fire(Harness.plain)
+        await harness.advance(.milliseconds(300))
+        await harness.fire(Harness.plain)
+        await harness.advance(.milliseconds(300))
+        #expect(harness.system.reconnectModes == [.followRoute, .rebuild, .rebuild, .rebuild])
+        #expect(harness.statuses.latest == PipelineStatus(state: .reconnecting, warnings: .noSystemAudio))
     }
 }

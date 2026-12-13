@@ -37,8 +37,6 @@ struct StartAlignmentTests {
         let now = CACurrentMediaTime()
         #expect(now - timestamp < 10.0)
         #expect(now - timestamp >= 0)
-
-        ctx.deviceChangeProvider.finish()
     }
 
     @Test("Mic engine starts before system engine")
@@ -56,8 +54,6 @@ struct StartAlignmentTests {
         #expect(ctx.micEngine.lastURL == ctx.paths.micAAC)
         // System was given the system AAC URL
         #expect(ctx.systemEngine.lastURL == ctx.paths.systemAAC)
-
-        ctx.deviceChangeProvider.finish()
     }
 
     /// A thrown hardware error must be preserved while cleaning up mic resources.
@@ -114,8 +110,6 @@ struct StartAlignmentTests {
         // The mic anchor should have been forwarded to the system engine.
         #expect(ctx.systemEngine.micAnchor == anchor)
         #expect(ctx.micEngine.startCount == 1)
-
-        ctx.deviceChangeProvider.finish()
     }
 
     // MARK: - Mic startup recovery
@@ -212,7 +206,6 @@ struct StartAlignmentTests {
             break
         }
 
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
     }
 
@@ -252,7 +245,5 @@ struct StartAlignmentTests {
         // available.
         #expect(ctx.micEngine.startCount == 1)
         #expect(ctx.systemEngine.startCount == 1)
-
-        ctx.deviceChangeProvider.finish()
     }
 }

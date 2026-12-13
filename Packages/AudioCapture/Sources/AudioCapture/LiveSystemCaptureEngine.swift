@@ -13,11 +13,14 @@ private let logger = Logger(subsystem: "net.scosman.biscotti.audiocapture", cate
 /// Creates a process tap + aggregate device, installs an IOProc that
 /// copies buffers through a lock-free ring buffer to a writer thread
 /// which writes ADTS AAC via `ExtAudioFile`. Thin hardware adapter --
-/// orchestration lives in `AudioRecorder`. Tested by Manual Test App.
+/// orchestration lives in `AudioRecorder` and `RouteSupervisor`. Tested by
+/// Manual Test App.
 ///
 /// **Thread-safety:** `@unchecked Sendable` — mutable state serialized
-/// by the owning `AudioRecorder` actor, except that `stop()` can run while
-/// `reconnect()` is suspended, so teardown also takes `teardownLock`.
+/// by the owning `AudioRecorder` actor and its `RouteSupervisor` (one call
+/// at a time), except that `stop()` can run while `reconnect(_:)` is
+/// suspended, so teardown also takes `teardownLock`. `buildInfo` and
+/// `healthProbe` are lock-protected and read from any thread.
 /// Writer-thread errors flow through `_lock`-protected `_writeError`,
 /// read after the writer joins.
 final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swiftlint:disable:this type_body_length
@@ -30,8 +33,8 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
     private var writerThread: Thread?
     private let writerRunning = Atomic<Int>(0)
     private let writerDone = DispatchSemaphore(value: 0)
-    /// Serializes `teardownHardware()` and `teardown()`. `reconnect()` runs
-    /// off its caller's actor, so `stop()` can run while `reconnect()` still
+    /// Serializes `teardownHardware()` and `teardown()`. `reconnect(_:)` runs
+    /// off its caller's actor, so `stop()` can run while `reconnect(_:)` still
     /// waits for the writer to drain. The writer signals `writerDone` only
     /// once, so without this lock both calls would wait for it and one would
     /// never return.
@@ -74,8 +77,17 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
     #endif
 
     private let capturingFlag = Atomic<Bool>(false)
+    private let buildInfoBox = Mutex<EngineBuildInfo?>(nil)
     private var _lock = os_unfair_lock()
     private var _writeError: OSStatus?
+
+    /// Buffer flow, recorded by the writer thread for the route supervisor.
+    let healthProbe = TrackHealthProbe()
+
+    /// What the current tap was built against; nil while there is none.
+    var buildInfo: EngineBuildInfo? {
+        buildInfoBox.withLock { $0 }
+    }
 
     /// Buffer samples fed to the permission checker for zero-detection.
     let permissionChecker: LiveSystemPermissionChecker
@@ -125,8 +137,10 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
         systemStartWall = CACurrentMediaTime()
         didWriteLeadingSilence = false
         gapFillWriter.reset()
+        healthProbe.reset()
 
         do {
+            let output = tapHardware.outputFacts()
             try tapHardware.create(self)
 
             #if DEBUG
@@ -137,9 +151,10 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
                     )
                 }
             #endif
-            try openAudioFile(url: url)
+            let tapFormat = try openAudioFile(url: url)
             startWriterThread()
             try tapHardware.startIO(self, ringBuffer)
+            recordBuildInfo(output: output, tapFormat: tapFormat)
         } catch {
             // Partial-start cleanup. `startWriterThread()` launches a thread and
             // `openAudioFile()` opens the file *before* `startIOProc()`, so a
@@ -166,7 +181,8 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
     /// device-graph reconfiguration times (typically 100-200ms).
     static let reconnectSettleDelay: Duration = .milliseconds(200)
 
-    /// Reconnects hardware without reopening the audio file.
+    /// Reconnects hardware without reopening the audio file. Both modes do
+    /// the same: the tap and aggregate device are always rebuilt.
     ///
     /// Re-queries the new tap's format and updates `tapSampleRate`, so the
     /// writer reads the new IOProc's buffers at the right rate. The file's
@@ -175,12 +191,11 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
     ///
     /// A failed attempt releases the hardware but keeps the recording: the
     /// file stays open and `capturingFlag` stays set, so the next attempt (a
-    /// retry or a later route change) rebuilds the tap and `stop()` still
-    /// closes the file.
+    /// supervisor retry) rebuilds the tap and `stop()` still closes the file.
     ///
     /// Leading silence is NOT re-written: alignment was established on
     /// the first buffer of the session.
-    func reconnect() async throws {
+    func reconnect(_: ReconnectMode) async throws {
         guard capturingFlag.load(ordering: .acquiring) else { return }
 
         teardownHardware()
@@ -194,6 +209,7 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
         guard capturingFlag.load(ordering: .acquiring) else { return }
 
         do {
+            let output = tapHardware.outputFacts()
             try tapHardware.create(self)
 
             // Without the new tap's rate, its buffers would be read at the
@@ -216,6 +232,7 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
 
             startWriterThread()
             try tapHardware.startIO(self, ringBuffer)
+            recordBuildInfo(output: output, tapFormat: tapFormat)
         } catch {
             // Partial-reconnect cleanup: tear down any hardware and the
             // writer thread created before the throw. The recording stays
@@ -239,6 +256,20 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
         logger.notice(
             "Reconnect: tap format \(format.mSampleRate, privacy: .public) Hz \(format.mChannelsPerFrame, privacy: .public) ch (was \(previousRate, privacy: .public) Hz)"
         )
+    }
+
+    /// Records what a started tap was built against: the tap, its format and
+    /// `output`, the default output device read *before* the tap was created.
+    /// A device that changes during the build then shows up as a mismatch at
+    /// the next check (one extra reconnect) rather than being recorded as
+    /// built for (a missed one).
+    private func recordBuildInfo(output: DeviceFacts?, tapFormat: AudioStreamBasicDescription) {
+        let info = EngineBuildInfo(
+            device: output ?? DeviceFacts(id: kAudioObjectUnknown, nominalRate: nil),
+            tap: tapObjectID,
+            tapFormat: TapShape(sampleRate: tapFormat.mSampleRate, channels: tapFormat.mChannelsPerFrame)
+        )
+        buildInfoBox.withLock { $0 = info }
     }
 
     // MARK: - Setup
@@ -333,6 +364,16 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
                 let duration = Double(frameCount) / tapSampleRate
                 permissionChecker.ingestSamples(bufferPointer, duration: duration)
             }
+        }
+
+        // Buffer flow for the route supervisor's stall watchdog and silence
+        // warnings. Only the samples the entry actually holds are read.
+        let recordedCount = min(sampleCount, Int(entry.dataByteSize) / MemoryLayout<Float>.size)
+        entry.data.withMemoryRebound(to: Float.self, capacity: recordedCount) { samples in
+            healthProbe.record(
+                hostNanos: AudioConvertHostTimeToNanos(entry.hostTime),
+                samples: UnsafeBufferPointer(start: samples, count: recordedCount)
+            )
         }
 
         guard let file = audioFile else { return }
@@ -501,15 +542,16 @@ final class LiveSystemCaptureEngine: CaptureEngine, @unchecked Sendable { // swi
     // MARK: - Teardown
 
     /// Stops the IOProc, joins the writer and releases the tap and aggregate.
-    /// The file stays open: `reconnect()` uses this.
+    /// The file stays open: `reconnect(_:)` uses this.
     ///
-    /// Internal so tests can run the teardowns of `reconnect()` and `stop()`.
+    /// Internal so tests can run the teardowns of `reconnect(_:)` and `stop()`.
     func teardownHardware() {
         teardownLock.withLock { _ in releaseHardware() }
     }
 
     /// Only call with `teardownLock` held, so only one caller joins the writer.
     private func releaseHardware() {
+        buildInfoBox.withLock { $0 = nil }
         if let procID = ioProcID {
             AudioDeviceStop(aggregateDeviceID, procID)
             AudioDeviceDestroyIOProcID(aggregateDeviceID, procID)
@@ -595,11 +637,13 @@ extension LiveSystemCaptureEngine {
     }
 
     /// Opens the recording's file for the tap that `start()` just created.
-    private func openAudioFile(url: URL) throws {
+    /// Returns the tap's format.
+    private func openAudioFile(url: URL) throws -> AudioStreamBasicDescription {
         guard let tapFormat = usableTapFormat() else {
             throw CaptureError.tapCreationFailed(-2)
         }
         try openAudioFile(url: url, tapSampleRate: tapFormat.mSampleRate)
+        return tapFormat
     }
 
     /// The tap's format, or nil when it cannot be read or its rate is not a
@@ -661,16 +705,7 @@ extension LiveSystemCaptureEngine {
     /// Reads the tap's stream format (`kAudioTapPropertyFormat`), or nil
     /// if the query fails.
     private func queryTapFormat() -> AudioStreamBasicDescription? {
-        var format = AudioStreamBasicDescription()
-        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioTapPropertyFormat,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let status = AudioObjectGetPropertyData(tapObjectID, &address, 0, nil, &size, &format)
-        guard status == noErr else { return nil }
-        return format
+        CoreAudioHelpers.tapFormat(tapObjectID)
     }
 }
 
@@ -678,7 +713,7 @@ extension LiveSystemCaptureEngine {
 
 extension LiveSystemCaptureEngine {
     /// The calls that need a real process tap. Production uses `live`; tests
-    /// replace them to run `start()`, `reconnect()` and `stop()`, with the
+    /// replace them to run `start()`, `reconnect(_:)` and `stop()`, with the
     /// real writer thread and file, on a machine without a tap.
     struct TapHardware {
         /// Creates the process tap and its aggregate device.
@@ -687,12 +722,16 @@ extension LiveSystemCaptureEngine {
         var format: @Sendable (LiveSystemCaptureEngine) -> AudioStreamBasicDescription?
         /// Starts the IOProc that enqueues tap buffers into the ring buffer.
         var startIO: @Sendable (LiveSystemCaptureEngine, AudioRingBuffer) throws -> Void
+        /// The default output device, recorded as what a started tap was
+        /// built against; nil when unreadable.
+        var outputFacts: @Sendable () -> DeviceFacts?
 
         /// The Core Audio implementation.
         static let live = TapHardware(
             create: { try $0.createTapAndAggregate() },
             format: { $0.queryTapFormat() },
-            startIO: { engine, _ in try engine.startIOProc() }
+            startIO: { engine, _ in try engine.startIOProc() },
+            outputFacts: { LiveRouteSnapshotReader.defaultDeviceFacts(input: false) }
         )
     }
 }

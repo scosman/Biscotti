@@ -43,6 +43,26 @@ struct RouteSupervisorRecoveryTests {
         #expect(harness.systemReconnectTimes.gapsInSeconds.last == 0.6)
     }
 
+    @Test("a retry that falls due during the other track's attempt runs as soon as that attempt returns")
+    func overdueRetryWakesAtOnce() async {
+        let harness = await Harness.started()
+        harness.system.setReconnectError(ReconnectFailed())
+        harness.mic.setReconnectHangs(true)
+        await harness.fire(Harness.forceReconnect)
+        await harness.advance(.milliseconds(300)) // 0.3: system fails (retry due 0.6); the mic's attempt hangs
+        #expect(harness.system.reconnectCount == 1)
+        #expect(harness.mic.isReconnectHanging)
+
+        await harness.advance(.milliseconds(500)) // 0.8: the mic's attempt is still running
+        harness.mic.setReconnectHangs(false)
+        harness.mic.releaseHangingReconnect()
+        await harness.settle()
+        await harness.advance(.milliseconds(100)) // before the 1.0 tick
+
+        #expect(harness.system.reconnectCount == 2)
+        #expect(harness.systemReconnectTimes.gapsInSeconds == [0.5])
+    }
+
     @Test("an attempt that returns without audio for 3 s counts as failed; audio then recovers the track")
     func noAudioAfterReconnect() async {
         let harness = Harness()

@@ -41,6 +41,27 @@ protocol RouteSnapshotReader: Sendable {
     func read(tap: AudioObjectID?) -> RouteSnapshot
 }
 
+/// Reads the snapshot from Core Audio. Holds no lock around any read.
+struct LiveRouteSnapshotReader: RouteSnapshotReader {
+    func read(tap: AudioObjectID?) -> RouteSnapshot {
+        let tapFormat = tap.flatMap { $0 == kAudioObjectUnknown ? nil : CoreAudioHelpers.tapFormat($0) }
+        return RouteSnapshot(
+            input: Self.defaultDeviceFacts(input: true),
+            output: Self.defaultDeviceFacts(input: false),
+            tapFormat: tapFormat.map { TapShape(sampleRate: $0.mSampleRate, channels: $0.mChannelsPerFrame) }
+        )
+    }
+
+    /// The default input (or output) device's ID and nominal rate; nil when
+    /// there is none or it cannot be read. The engines record this at build
+    /// time, so a check compares like with like.
+    static func defaultDeviceFacts(input: Bool) -> DeviceFacts? {
+        let deviceID = input ? CoreAudioHelpers.defaultInputDeviceID() : CoreAudioHelpers.defaultOutputDeviceID()
+        guard let deviceID, deviceID != kAudioObjectUnknown else { return nil }
+        return DeviceFacts(id: deviceID, nominalRate: CoreAudioHelpers.nominalSampleRate(for: deviceID))
+    }
+}
+
 extension DeviceFacts: CustomStringConvertible {
     var description: String {
         "#\(id)@\(nominalRate.map { String(format: "%.0fHz", $0) } ?? "?Hz")"

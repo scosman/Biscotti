@@ -17,14 +17,15 @@ private let logger = Logger(subsystem: "net.scosman.biscotti.audiocapture", cate
 /// if the mic still delivers no audio; an empty track is never a successful start.
 ///
 /// Each stream writes ADTS AAC directly during capture via `ExtAudioFile` —
-/// no post-recording encode step. Route-change events are handled by
-/// reconnecting the affected engine without tearing down the session.
+/// no post-recording encode step. While recording, a `RouteSupervisor`
+/// decides when each engine reconnects (without tearing down the session)
+/// and reports the pipeline's state and warnings through `CaptureState`.
 public actor AudioRecorder {
     // MARK: - Dependencies (injected via seams)
 
     private let systemEngine: any CaptureEngine
     private let micEngine: any CaptureEngine
-    private let deviceChangeProvider: any DeviceChangeProvider
+    private let supervisorDependencies: SupervisorDependencies
     private let permissionChecker: any SystemPermissionChecker
     private let micPermissionChecker: any MicPermissionChecker
     private let encoder: EncoderSettings
@@ -53,7 +54,10 @@ public actor AudioRecorder {
     }
 
     private var stateTimer: Task<Void, Never>?
-    private var routeChangeTask: Task<Void, Never>?
+    /// One per recording: created at the end of `start()`, ended in `stop()`.
+    private var supervisor: RouteSupervisor?
+    /// The supervisor's latest status, written on its executor.
+    private let statusBox = StatusBox()
     private var stateContinuations: [UUID: AsyncStream<CaptureState>.Continuation] = [:]
 
     /// Timeout for waiting on the mic engine's first buffer before
@@ -78,73 +82,25 @@ public actor AudioRecorder {
     /// HAL settle time on Apple Silicon after VPIO reclocks the output device.
     static let systemStartRetryDelay: Duration = .milliseconds(250)
 
-    /// Maximum number of retry attempts for system engine reconnect failures
-    /// during route changes. Same rationale as `systemStartMaxRetries`.
-    static let systemReconnectMaxRetries = 2
-
-    /// Delay between system engine reconnect retries. Slightly longer than
-    /// start retries because the reconnect path already includes its own
-    /// 200ms settle delay inside the engine, so this is additive back-off.
-    static let systemReconnectRetryDelay: Duration = .milliseconds(300)
-
     // MARK: - Init
 
-    /// Creates a recorder with injected capture engines and seams.
-    ///
-    /// For production use, prefer `AudioRecorder.live(encoder:)` which
-    /// wires the real Core Audio / AVAudioEngine implementations.
-    public init(
+    /// Creates a recorder with injected capture engines and seams. Internal:
+    /// production uses `AudioRecorder.live(encoder:)`, which wires the real
+    /// Core Audio / AVAudioEngine implementations; tests inject fakes.
+    init(
         systemEngine: some CaptureEngine,
         micEngine: some CaptureEngine,
-        deviceChangeProvider: some DeviceChangeProvider,
         permissionChecker: some SystemPermissionChecker,
         micPermissionChecker: some MicPermissionChecker,
+        supervisor: SupervisorDependencies,
         encoder: EncoderSettings = .voice
     ) {
         self.systemEngine = systemEngine
         self.micEngine = micEngine
-        self.deviceChangeProvider = deviceChangeProvider
+        supervisorDependencies = supervisor
         self.permissionChecker = permissionChecker
         self.micPermissionChecker = micPermissionChecker
         self.encoder = encoder
-    }
-
-    // MARK: - Permissions
-
-    /// Surfaces both TCC permission prompts (microphone + system audio) **without**
-    /// running the recording pipeline.
-    ///
-    /// The microphone prompt comes from the real authorization API. System-audio
-    /// capture has **no** permission API — the prompt only appears when a Core Audio
-    /// process tap is created — so it's surfaced by briefly starting and stopping the
-    /// *system* engine alone. The microphone `AVAudioEngine`/AAC encoder is never
-    /// touched here, so this can't fail for capture-pipeline reasons.
-    ///
-    /// - Parameter systemProbePath: scratch file the system engine writes during the
-    ///   brief probe (safe to discard; a real recording overwrites the real paths).
-    /// - Returns: whether microphone access is authorized.
-    @discardableResult
-    public func requestPermissions(systemProbePath: URL) async -> Bool {
-        // Microphone: real authorization API → dialog only when not yet determined.
-        let micGranted: Bool = switch micPermissionChecker.authorizationStatus() {
-        case .authorized:
-            true
-        case .notDetermined:
-            await micPermissionChecker.requestAccess()
-        default:
-            false
-        }
-
-        // System audio: no API — creating the process tap triggers the prompt.
-        // Start + stop ONLY the system engine; never the mic engine.
-        do {
-            try await systemEngine.start(writingTo: systemProbePath)
-            await systemEngine.stop()
-        } catch {
-            logger.error("System-audio permission probe failed: \(error.localizedDescription, privacy: .public)")
-        }
-
-        return micGranted
     }
 
     // MARK: - Start / Stop
@@ -224,7 +180,7 @@ public actor AudioRecorder {
         logger.info("Capture started, timestamp=\(timestamp)")
         emitState()
         startStateTimer()
-        startRouteChangeListener()
+        await startSupervisor()
     }
 
     /// Requires a delivered buffer, not just a successful engine.start().
@@ -346,7 +302,7 @@ public actor AudioRecorder {
         guard lifecycle == .recording else { return }
 
         lifecycle = .finished
-        await stopRouteChangeListener()
+        await stopSupervisor()
         stateTimer?.cancel()
         stateTimer = nil
 
@@ -405,12 +361,15 @@ public actor AudioRecorder {
         } else {
             0
         }
+        let status = isRecording ? statusBox.status : PipelineStatus()
         return CaptureState(
             isRecording: isRecording,
             elapsed: elapsed,
             micLevel: 0, // RMS unwired per phase 9
             systemLevel: 0, // RMS unwired per phase 9
-            startTimestamp: _startTimestamp
+            startTimestamp: _startTimestamp,
+            state: status.state,
+            warnings: status.warnings
         )
     }
 
@@ -443,9 +402,45 @@ public actor AudioRecorder {
     }
 }
 
-// MARK: - Permission inference & tone probe
+// MARK: - Permissions, permission inference & tone probe
 
 public extension AudioRecorder {
+    /// Surfaces both TCC permission prompts (microphone + system audio) **without**
+    /// running the recording pipeline.
+    ///
+    /// The microphone prompt comes from the real authorization API. System-audio
+    /// capture has **no** permission API — the prompt only appears when a Core Audio
+    /// process tap is created — so it's surfaced by briefly starting and stopping the
+    /// *system* engine alone. The microphone `AVAudioEngine`/AAC encoder is never
+    /// touched here, so this can't fail for capture-pipeline reasons.
+    ///
+    /// - Parameter systemProbePath: scratch file the system engine writes during the
+    ///   brief probe (safe to discard; a real recording overwrites the real paths).
+    /// - Returns: whether microphone access is authorized.
+    @discardableResult
+    func requestPermissions(systemProbePath: URL) async -> Bool {
+        // Microphone: real authorization API → dialog only when not yet determined.
+        let micGranted: Bool = switch micPermissionChecker.authorizationStatus() {
+        case .authorized:
+            true
+        case .notDetermined:
+            await micPermissionChecker.requestAccess()
+        default:
+            false
+        }
+
+        // System audio: no API — creating the process tap triggers the prompt.
+        // Start + stop ONLY the system engine; never the mic engine.
+        do {
+            try await systemEngine.start(writingTo: systemProbePath)
+            await systemEngine.stop()
+        } catch {
+            logger.error("System-audio permission probe failed: \(error.localizedDescription, privacy: .public)")
+        }
+
+        return micGranted
+    }
+
     /// Returns `true` if the system audio buffers in the first ~2 s were
     /// all-zero, indicating a probable missing screen-recording permission.
     ///
@@ -541,136 +536,67 @@ public extension AudioRecorder {
     }
 }
 
-// MARK: - Route-change handling
+// MARK: - Route supervision
 
 extension AudioRecorder {
-    private func startRouteChangeListener() {
-        routeChangeTask = Task { [weak self] in
-            guard let self else { return }
-            let stream = deviceChangeProvider.deviceChanges()
-            for await event in stream {
-                guard !Task.isCancelled else { break }
-                await handleDeviceChange(event)
-            }
-        }
-    }
-
-    /// Cancels the listener and waits for a reconnect it has in progress.
-    /// `stop()` calls this before stopping the engines: otherwise a reconnect
-    /// can build a tap after the system file is closed, and nothing would
-    /// tear that tap down.
-    private func stopRouteChangeListener() async {
-        let task = routeChangeTask
-        routeChangeTask = nil
-        task?.cancel()
-        await task?.value
-    }
-
-    /// Maximum number of retry attempts for mic engine reconnect failures
-    /// during input-device changes.
-    static let micReconnectMaxRetries = 2
-
-    /// Delay between mic engine reconnect retries.
-    static let micReconnectRetryDelay: Duration = .milliseconds(300)
-
-    /// Handles a device-change event by reconnecting the affected engine.
-    ///
-    /// On OUTPUT change: reconnect the system tap + aggregate device (file-preserving)
-    /// with retry on transient failures. The reconnect includes a settle delay
-    /// (inside the engine) to let the HAL stabilize.
-    /// On INPUT change: reconnect the mic engine so it picks up the new default
-    /// input device and its format. Voice processing follows the new device by
-    /// itself first, and the mic engine waits for that (up to a few seconds)
-    /// and restarts the existing graph; see `LiveMicCaptureEngine.reconnect()`.
-    /// Events are handled in order, each after the previous reconnect, so some
-    /// are stale by then; the mic engine keeps its graph for those.
-    /// `isRecording` stays `true` throughout -- no audio loss.
-    private func handleDeviceChange(_ event: DeviceChangeEvent) async {
+    /// Asks for both tracks to be rebuilt, as if both engines were out of
+    /// date (the Manual Test App's Force Reconnect). No-op unless recording.
+    public func forceReconnect(reason: String) {
         guard isRecording else { return }
-
-        switch event {
-        case .outputChanged:
-            logger.notice("Output device changed -- reconnecting system capture (file-preserving)")
-            await reconnectSystemEngineWithRetry()
-
-        case .inputChanged:
-            logger.info("Input device changed -- reconnecting mic capture (file-preserving)")
-            await reconnectMicEngineWithRetry()
-        }
+        supervisor?.poke(Poke(reason: reason, structural: [.mic, .system], mode: .rebuild))
     }
 
-    /// Reconnects the system engine with retry on transient failures.
-    ///
-    /// The system engine's `reconnect()` includes its own settle delay to let
-    /// the HAL stabilize. On failure, retries up to `systemReconnectMaxRetries`
-    /// times with an additional delay between attempts. If every attempt
-    /// fails, the system track pauses until the next output change starts
-    /// another reconnect; the mic track continues.
-    private func reconnectSystemEngineWithRetry() async {
-        var lastError: (any Error)?
-        for attempt in 0 ... Self.systemReconnectMaxRetries {
-            if attempt > 0 {
-                logger.notice(
-                    "Retrying system engine reconnect (attempt \(attempt + 1, privacy: .public)/\(Self.systemReconnectMaxRetries + 1, privacy: .public))"
-                )
-                do {
-                    try await Task.sleep(for: Self.systemReconnectRetryDelay)
-                } catch {
-                    return // Task cancelled (recorder stopping)
-                }
-            }
-            do {
-                try await systemEngine.reconnect()
-                if attempt > 0 {
-                    logger.notice("System engine reconnect succeeded on retry \(attempt, privacy: .public)")
-                }
-                return
-            } catch {
-                lastError = error
-                logger.warning(
-                    "System engine reconnect failed (attempt \(attempt + 1, privacy: .public)): \(error.localizedDescription, privacy: .public)"
-                )
-            }
-        }
-        logger.error(
-            "System engine reconnect failed after \(Self.systemReconnectMaxRetries + 1, privacy: .public) attempts — system track paused until the next output change, mic continues: \(lastError?.localizedDescription ?? "unknown", privacy: .public)"
-        )
+    /// Supervisor events accepted but not yet handled; 0 when not recording.
+    /// Test hook: lets a test wait until the supervisor has caught up.
+    var pendingSupervisorEvents: Int {
+        supervisor?.pendingEventCount ?? 0
     }
 
-    /// Reconnects the mic engine with retry on transient failures.
-    ///
-    /// The mic engine's `reconnect()` tears down the AVAudioEngine and rebuilds
-    /// it, which picks up the new default input device. If all retries are
-    /// exhausted, the mic track is lost but the system track continues.
-    private func reconnectMicEngineWithRetry() async {
-        var lastError: (any Error)?
-        for attempt in 0 ... Self.micReconnectMaxRetries {
-            if attempt > 0 {
-                logger.info(
-                    "Retrying mic engine reconnect (attempt \(attempt + 1, privacy: .public)/\(Self.micReconnectMaxRetries + 1, privacy: .public))"
-                )
-                do {
-                    try await Task.sleep(for: Self.micReconnectRetryDelay)
-                } catch {
-                    return // Task cancelled (recorder stopping)
-                }
+    /// Creates this recording's supervisor, routes each engine's own
+    /// recovery failures to it as plain pokes, and starts it.
+    private func startSupervisor() async {
+        let box = statusBox
+        box.status = PipelineStatus()
+        let created = RouteSupervisor(
+            mic: micEngine,
+            system: systemEngine,
+            dependencies: supervisorDependencies,
+            onStatus: { [weak self] status in
+                box.status = status
+                Task { [weak self] in await self?.emitState() }
             }
-            do {
-                try await micEngine.reconnect()
-                if attempt > 0 {
-                    logger.info("Mic engine reconnect succeeded on retry \(attempt, privacy: .public)")
-                }
-                return
-            } catch {
-                lastError = error
-                logger.warning(
-                    "Mic engine reconnect failed (attempt \(attempt + 1, privacy: .public)): \(error.localizedDescription, privacy: .public)"
-                )
+        )
+        supervisor = created
+        for engine in [micEngine, systemEngine] {
+            engine.setOnNeedsReconnect { [weak created] reason in
+                created?.poke(Poke(reason: reason))
             }
         }
-        logger.error(
-            "Mic engine reconnect failed after \(Self.micReconnectMaxRetries + 1, privacy: .public) attempts — mic track lost, system continues: \(lastError?.localizedDescription ?? "unknown", privacy: .public)"
-        )
+        await created.start()
+    }
+
+    /// Ends supervision before the engines stop: drops further pokes, cancels
+    /// and waits for a reconnect in progress (otherwise it could build a tap
+    /// after `stop()` closed the system file, and nothing would tear that tap
+    /// down), and removes the listeners.
+    private func stopSupervisor() async {
+        let running = supervisor
+        supervisor = nil
+        await running?.stop()
+        for engine in [micEngine, systemEngine] {
+            engine.setOnNeedsReconnect(nil)
+        }
+        statusBox.status = PipelineStatus()
+    }
+}
+
+/// The supervisor's latest status, shared with its status callback.
+private final class StatusBox: Sendable {
+    private let value = Mutex(PipelineStatus())
+
+    var status: PipelineStatus {
+        get { value.withLock { $0 } }
+        set { value.withLock { $0 = newValue } }
     }
 }
 
@@ -679,15 +605,15 @@ extension AudioRecorder {
 public extension AudioRecorder {
     /// Creates a recorder wired to real Core Audio / AVAudioEngine backends.
     ///
-    /// Use this for production; use the main `init` with fakes for tests.
+    /// Use this for production; tests use the internal `init` with fakes.
     static func live(encoder: EncoderSettings = .voice) -> AudioRecorder {
         let permissionChecker = LiveSystemPermissionChecker()
         return AudioRecorder(
             systemEngine: LiveSystemCaptureEngine(permissionChecker: permissionChecker, encoder: encoder),
             micEngine: LiveMicCaptureEngine(encoder: encoder),
-            deviceChangeProvider: LiveDeviceChangeProvider(),
             permissionChecker: permissionChecker,
             micPermissionChecker: LiveMicPermissionChecker(),
+            supervisor: .live(),
             encoder: encoder
         )
     }

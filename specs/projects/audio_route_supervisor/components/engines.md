@@ -33,7 +33,7 @@ Nothing outside `Packages/AudioCapture` uses `CaptureEngine` or `AudioRecorder`'
 ## 2. `LiveSystemCaptureEngine`
 
 - **Build info.** `private let buildInfoBox = Mutex<EngineBuildInfo?>(nil)`; `var buildInfo` reads it.
-  - Set in `start()` and `reconnect(_:)` after create, the usable-format check and `startIO` all succeed: `EngineBuildInfo(device: tapHardware.outputFacts() ?? DeviceFacts(id: 0, nominalRate: nil), tap: tapObjectID, tapFormat: TapShape(sampleRate: format.mSampleRate, channels: format.mChannelsPerFrame))`.
+  - Set in `start()` and `reconnect(_:)` after create, the usable-format check and `startIO` all succeed: `EngineBuildInfo(device: output ?? DeviceFacts(id: 0, nominalRate: nil), tap: tapObjectID, tapFormat: TapShape(sampleRate: format.mSampleRate, channels: format.mChannelsPerFrame))`, where `output = tapHardware.outputFacts()` is read **before** `tapHardware.create`. A default-output change during the build then shows up as a mismatch at the next check (one extra reconnect) instead of being recorded as built for (a missed one).
   - Cleared in `teardownHardware()` / `teardown()` and on a failed attempt.
 - **`TapHardware` seam** gains `var outputFacts: @Sendable () -> DeviceFacts?`; live = `LiveRouteSnapshotReader.defaultDeviceFacts(input: false)`; `FakeTapHardware` returns a settable fixture.
 - **Health.** `let healthProbe = TrackHealthProbe()`; `start()` calls `reset()`. In `processEntry` (writer thread), next to the permission-checker block: `healthProbe.record(hostNanos: AudioConvertHostTimeToNanos(entry.hostTime), samples: <the entry's samples>)`. The IOProc is unchanged.
@@ -73,7 +73,7 @@ logger.error("Mic hardware released after failure; recording continues: \(reason
 - `handleConfigurationChange` ignores notifications while `engine == nil` (existing `ObjectIdentifier(engine) == engineID` guard already does).
 
 ### 3.5 Test seam
-To test 3.3–3.4 without VPIO, the engine gets one injectable closure, `buildGraph: @Sendable (LiveMicCaptureEngine) throws -> Void` (live: today's VPIO enable, ducking and `installCaptureGraphAndStart`), and an injectable `voiceProcessingSettleTimeout` (default 3 s). `init(encoder:buildGraph:voiceProcessingSettleTimeout:)` with defaults; production behaviour is identical.
+To test 3.3–3.4 without VPIO, the engine gets one injectable closure, `buildGraph: @Sendable (LiveMicCaptureEngine) throws -> Void` (live: today's `ensureOutputRateMatchesInput`, VPIO enable, ducking and `installCaptureGraphAndStart`; the rate match sits inside the seam so tests never change the machine's output rate), and an injectable `voiceProcessingSettleTimeout` (default 3 s). `init(encoder:buildGraph:voiceProcessingSettleTimeout:)` with defaults; production behaviour is identical.
 
 ## 4. Fakes
 

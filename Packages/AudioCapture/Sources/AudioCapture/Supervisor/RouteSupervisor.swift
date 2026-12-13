@@ -4,11 +4,8 @@ import Synchronization
 
 private let logger = Logger(subsystem: "net.scosman.biscotti.audiocapture", category: "Supervisor")
 
-/// What the supervisor needs from a capture engine.
-///
-/// TODO: when the live engines record build info and health (the port to
-/// the supervisor), `CaptureEngine` becomes internal and refines this
-/// protocol, so `any CaptureEngine` passes straight in.
+/// What the supervisor needs from a capture engine. `CaptureEngine` refines
+/// it, so `any CaptureEngine` passes straight in.
 protocol SupervisedEngine: Sendable {
     /// Reconnects the hardware without reopening the recording file.
     func reconnect(_ mode: ReconnectMode) async throws
@@ -85,6 +82,7 @@ actor RouteSupervisor {
     private var stopping = false
     private var debounceGeneration = 0
     private var debouncePending = false
+    private var retryingListeners = false
     private var loopTask: Task<Void, Never>?
     private var tickTimer: SupervisorTimer?
     private var debounceTimer: SupervisorTimer?
@@ -270,20 +268,20 @@ actor RouteSupervisor {
         }
     }
 
-    /// Wakes the loop when the earliest retry wait ends.
+    /// Wakes the loop when the earliest retry wait ends. A retry that fell
+    /// due while this check ran (the other track's attempt outlasted the
+    /// wait) wakes it at once rather than at the next tick.
     private func scheduleRetryWake() {
         retryTimer?.cancel()
         retryTimer = nil
         guard !stopping else { return }
         let now = clock.nowNanos()
         let due = Track.allCases.compactMap { track -> UInt64? in
-            guard let recovery = tracks[track].recovery, recovery.awaitingAudioSinceNanos == nil,
-                  recovery.nextAttemptNanos > now
-            else { return nil }
+            guard let recovery = tracks[track].recovery, recovery.awaitingAudioSinceNanos == nil else { return nil }
             return recovery.nextAttemptNanos
         }.min()
         guard let due else { return }
-        retryTimer = clock.schedule(after: .nanoseconds(due - now)) { [weak self] in
+        retryTimer = clock.schedule(after: .nanoseconds(due > now ? due - now : 0)) { [weak self] in
             self?.emit(.retryDue)
         }
     }
@@ -306,8 +304,14 @@ extension RouteSupervisor {
         }
         guard !stopping else { return }
         if source.hasMissingListeners {
-            logger.notice("Retrying listener registration")
+            // Logged once per outage: this retries at every check.
+            if !retryingListeners {
+                retryingListeners = true
+                logger.notice("Retrying listener registration at each check until it succeeds")
+            }
             source.reregister()
+        } else {
+            retryingListeners = false
         }
         publishStatus()
         scheduleRetryWake()
@@ -351,7 +355,8 @@ extension RouteSupervisor {
 
     /// Moves on a recovering track that has no new audio:
     /// - waiting for audio after an attempt returned: an engine that has
-    ///   released its hardware meanwhile is rebuilt at once; a structural poke that
+    ///   released its hardware meanwhile counts as a failed attempt and is
+    ///   rebuilt at once; a structural poke that
     ///   arrived meanwhile reconnects at once with the mode it asked for (a
     ///   default-device change stays `.followRoute`, #129); otherwise the
     ///   attempt fails once `stall` passes without audio, scheduling a retry;
@@ -364,7 +369,12 @@ extension RouteSupervisor {
             return
         }
         if engine(for: track).buildInfo == nil {
-            await attempt(track, mode: .rebuild, reason: "hardware released while waiting for audio")
+            // The attempt delivered no audio, so it failed (functional spec
+            // §4.4). Counting it keeps `attempts` and `no…Audio` right when
+            // the mic keeps losing its hardware after each reconnect.
+            fail(track, why: "hardware released while waiting for audio", now: now)
+            let failures = tracks[track].recovery?.attempts ?? 0
+            await attempt(track, mode: .rebuild, reason: "retry \(failures + 1)")
         } else if tracks[track].epoch != tracks[track].builtEpoch {
             await attempt(track, mode: tracks[track].requestedMode, reason: "structural poke while waiting for audio")
         } else if now > since, now - since > timing.stall.wholeNanoseconds {

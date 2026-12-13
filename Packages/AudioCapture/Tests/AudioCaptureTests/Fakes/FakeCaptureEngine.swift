@@ -5,7 +5,7 @@ import Synchronization
 /// A fake `CaptureEngine` that records start/stop/reconnect calls for assertions.
 ///
 /// Uses `Mutex` for state so it's safe from both sync and async contexts.
-final class FakeCaptureEngine: CaptureEngine, SupervisedEngine, @unchecked Sendable {
+final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
     struct State {
         var startCount = 0
         var stopCount = 0
@@ -45,6 +45,8 @@ final class FakeCaptureEngine: CaptureEngine, SupervisedEngine, @unchecked Senda
         var hangingReconnect: CheckedContinuation<Void, any Error>?
         /// Called at the start of every reconnect.
         var onReconnect: (@Sendable () -> Void)?
+        /// Registered with `setOnNeedsReconnect(_:)`.
+        var onNeedsReconnect: (@Sendable (String) -> Void)?
     }
 
     private let state = Mutex(State())
@@ -290,6 +292,21 @@ final class FakeCaptureEngine: CaptureEngine, SupervisedEngine, @unchecked Senda
             return locked.hangingReconnect
         }
         waiter?.resume()
+    }
+
+    func setOnNeedsReconnect(_ callback: (@Sendable (String) -> Void)?) {
+        state.withLock { $0.onNeedsReconnect = callback }
+    }
+
+    /// True while a needs-reconnect callback is registered.
+    var hasNeedsReconnectCallback: Bool {
+        state.withLock { $0.onNeedsReconnect != nil }
+    }
+
+    /// Calls the registered needs-reconnect callback, as an engine does after
+    /// its own recovery failed and released the hardware.
+    func triggerNeedsReconnect(_ reason: String) {
+        state.withLock { $0.onNeedsReconnect }?(reason)
     }
 
     /// Records one buffer of sound (or exact zeros) in the health probe.

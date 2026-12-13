@@ -40,10 +40,10 @@ enum MicReconnectDecision: Equatable {
 ///
 /// Requests can be stale. When AirPods are removed, macOS can move the
 /// default devices between AirPods and the built-in devices several times
-/// in about 2 s. `AudioRecorder` handles each input change in turn, after
-/// the previous rebuild has finished. Each voice-processing rebuild stops
-/// mic audio for 2–4 s, so a rebuild for a route the engine already uses
-/// only adds a gap.
+/// in about 2 s. The route supervisor reconnects one engine at a time, after
+/// a 300 ms debounce, so a request can arrive after the flap is over. Each
+/// voice-processing rebuild stops mic audio for 2–4 s, so a rebuild for a
+/// route the engine already uses only adds a gap.
 enum MicReconnectPolicy {
     /// Keeps the engine only when it runs on the route it was built for:
     /// `.keepEngine` once its tap has delivered audio, `.awaitFirstBuffer`

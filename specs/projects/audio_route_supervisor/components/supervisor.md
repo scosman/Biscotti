@@ -124,7 +124,7 @@ protocol AudioEventSource: AnyObject, Sendable {
 | `kAudioHardwarePropertyDefaultInputDevice` | `Poke(reason: "default input changed", structural: [.mic], mode: .followRoute)` |
 | `kAudioHardwarePropertyServiceRestarted` | `Poke(reason: "coreaudiod restarted", structural: [.mic, .system], mode: .rebuild, reregistersListeners: true)` |
 
-A failed add is logged at `.error` and remembered; `reregister()` (called after a restart poke, and at every check while any add is missing) tries again.
+A failed add is logged at `.error` and remembered; `reregister()` (called after a restart poke, and at every check while any add is missing) tries again. Only changes are logged (first registration, first failure, recovery), and the supervisor logs its retrying once per outage, so a listener that keeps failing does not log every second.
 
 Tests use `FakeEventSource`: records `start`/`reregister`/`stop` calls and exposes `fire(_ poke:)`.
 
@@ -265,13 +265,14 @@ for track in [.system, .mic]:                                   // system first:
     if case .reconnect(let mode, let reason) = decision { await attempt(track, mode: mode, reason: "\(reason)") }
 if source.hasMissingListeners { source.reregister() }
 publishStatus()
-scheduleRetryWake()        // retryTimer fires .retryDue at the earliest future nextAttemptNanos
+scheduleRetryWake()        // retryTimer fires .retryDue at the earliest nextAttemptNanos; one already due fires at once
 ```
 
 `continueRecovery(track, r)` (a recovering track with no new audio):
 ```
 if let since = r.awaitingAudioSinceNanos:                       // an attempt returned; waiting for audio
-    if engine.buildInfo == nil:        await attempt(track, mode: .rebuild, …)              // hardware released meanwhile: rebuild now
+    if engine.buildInfo == nil:        fail(track, "hardware released while waiting for audio")   // the attempt delivered no audio (§4.4)
+                                       await attempt(track, mode: .rebuild, reason: "retry \(r.attempts + 1)")  // rebuild now
     else if epoch != builtEpoch:       await attempt(track, mode: requestedMode[track], …)  // structural poke: a default-device change stays .followRoute (#129)
     else if now − since > stall:       fail(track, "no audio after reconnect")              // else: grace
 else if now >= r.nextAttemptNanos:     await attempt(track, mode: .rebuild, reason: "retry \(r.attempts + 1)")
@@ -336,7 +337,7 @@ if status != PipelineStatus() { status = PipelineStatus(); onStatus(status) }
 | recovered | `Reconnect <track> recovered after <s>s, <n> attempt(s)` |
 | failure (.error) | `Reconnect <track> failed (attempt <n>): <error>; next in <s>s` |
 | status | `Status: <state> warnings=[…]` |
-| listeners | `Listener registered|failed: <selector>` (failed at .error) |
+| listeners | `Listener registered|failed|recovered: <selector>`, on change only (failed at .error) |
 
 ## 10. Tests (phase 1, `Tests/AudioCaptureTests/Supervisor/`)
 

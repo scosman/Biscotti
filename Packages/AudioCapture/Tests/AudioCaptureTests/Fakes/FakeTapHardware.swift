@@ -12,6 +12,10 @@ import Foundation
 final class FakeTapHardware: @unchecked Sendable {
     /// The tap's sample rate; nil makes the format query fail.
     var rate: Double? = 48000
+    /// The default output device a started tap records as built for.
+    var outputFacts: DeviceFacts? = DeviceFacts(id: 20, nominalRate: 48000)
+    /// Runs inside each tap creation, as a device change during it would.
+    var duringCreate: (() -> Void)?
     /// Number of upcoming tap creations that throw.
     var failNextCreates = 0
     /// Tap creations attempted, including the ones that failed.
@@ -24,6 +28,7 @@ final class FakeTapHardware: @unchecked Sendable {
         LiveSystemCaptureEngine.TapHardware(
             create: { [self] _ in
                 createCount += 1
+                duringCreate?()
                 if failNextCreates > 0 {
                     failNextCreates -= 1
                     throw CaptureError.tapCreationFailed(-1)
@@ -39,7 +44,8 @@ final class FakeTapHardware: @unchecked Sendable {
             },
             startIO: { [self] _, ring in
                 self.ring = ring
-            }
+            },
+            outputFacts: { [self] in outputFacts }
         )
     }
 }

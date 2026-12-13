@@ -82,6 +82,18 @@ struct SupervisorDependencies {
     var timing = SupervisorTiming()
 }
 
+extension SupervisorDependencies {
+    /// Core Audio seams on the host clock, with a listener source of its
+    /// own. `AudioRecorder.live()` builds one per recorder.
+    static func live() -> SupervisorDependencies {
+        SupervisorDependencies(
+            reader: LiveRouteSnapshotReader(),
+            source: CoreAudioEventSource(),
+            clock: HostSupervisorClock()
+        )
+    }
+}
+
 extension Duration {
     /// This duration in whole nanoseconds; negative durations are 0.
     var wholeNanoseconds: UInt64 {

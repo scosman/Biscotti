@@ -19,7 +19,6 @@ struct AudioRecorderTests {
             break
         }
 
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
 
         // Engines were stopped.
@@ -45,7 +44,6 @@ struct AudioRecorderTests {
         defer { TestRecorderFactory.cleanup(ctx) }
 
         try await ctx.recorder.start(paths: ctx.paths)
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
 
         do {
@@ -72,7 +70,6 @@ struct AudioRecorderTests {
         #expect(ctx.systemEngine.startCount == 1)
         #expect(ctx.micEngine.startCount == 1)
 
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
     }
 
@@ -104,7 +101,6 @@ struct AudioRecorderTests {
         try await ctx.recorder.start(paths: ctx.paths)
         #expect(ctx.systemEngine.startCount == retriedStarts + 1)
 
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
     }
 
@@ -120,7 +116,6 @@ struct AudioRecorderTests {
         try await ctx.recorder.start(paths: ctx.paths)
         #expect(ctx.micEngine.startCount == 1)
 
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
     }
 
@@ -141,8 +136,6 @@ struct AudioRecorderTests {
         #expect(!receivedStates.isEmpty)
         #expect(receivedStates[0].isRecording == true)
         #expect(receivedStates[0].startTimestamp > 0)
-
-        ctx.deviceChangeProvider.finish()
     }
 
     @Test("Idle state before start")
@@ -202,13 +195,6 @@ struct AudioRecorderTests {
         #expect(paths.systemAAC == sysAAC)
     }
 
-    @Test("DeviceChangeEvent equality")
-    func deviceChangeEventEquality() {
-        #expect(DeviceChangeEvent.outputChanged == DeviceChangeEvent.outputChanged)
-        #expect(DeviceChangeEvent.inputChanged == DeviceChangeEvent.inputChanged)
-        #expect(DeviceChangeEvent.outputChanged != DeviceChangeEvent.inputChanged)
-    }
-
     @Test("start() throws micPermissionDenied when denied")
     func startThrowsOnMicDenied() async throws {
         let ctx = try TestRecorderFactory.make(micAuthStatus: .denied)
@@ -237,7 +223,6 @@ struct AudioRecorderTests {
         #expect(ctx.systemEngine.startCount == 1)
         #expect(ctx.micEngine.startCount == 1)
 
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
     }
 
@@ -284,7 +269,6 @@ struct AudioRecorderTests {
 
         try await ctx.recorder.start(paths: ctx.paths)
         ctx.systemEngine.setWriteError(-50)
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
 
         #expect(await ctx.recorder.lastSystemWriteError == -50)
@@ -298,7 +282,6 @@ struct AudioRecorderTests {
 
         try await ctx.recorder.start(paths: ctx.paths)
         ctx.micEngine.setWriteError(-43)
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
 
         #expect(await ctx.recorder.lastMicWriteError == -43)
@@ -313,7 +296,6 @@ struct AudioRecorderTests {
         try await ctx.recorder.start(paths: ctx.paths)
         ctx.systemEngine.setWriteError(-50)
         ctx.micEngine.setWriteError(-43)
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
 
         #expect(await ctx.recorder.lastSystemWriteError == -50)

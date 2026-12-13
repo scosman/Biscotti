@@ -296,8 +296,13 @@ struct AudioCaptureSupervisorStepsShapeTests {
     @Test("The seven supervisor steps follow, in order, all recordable")
     func supervisorStepsAppended() {
         let steps = Array(TestScript.audioCapture.steps.dropFirst(Self.originalStepIDs.count))
-        #expect(steps.map(\.id) == Self.supervisorStepIDs)
-        #expect(steps.allSatisfy(\.isRecordable))
+        // Evaluated outside #expect: the macro wraps a call like
+        // `allSatisfy(\.isRecordable)` in a closure whose rethrowing callee then
+        // counts as throwing ("call can throw, but it is not marked with 'try'").
+        let ids = steps.map(\.id)
+        let allRecordable = steps.allSatisfy(\.isRecordable)
+        #expect(ids == Self.supervisorStepIDs)
+        #expect(allRecordable)
     }
 
     @Test("Each supervisor step is a question carrying the Supervisor log predicate")
@@ -308,12 +313,8 @@ struct AudioCaptureSupervisorStepsShapeTests {
                 Issue.record("\(step.id) should be a human question")
                 continue
             }
-            // Evaluated outside #expect: inside the macro expansion, String.contains
-            // resolves to a rethrowing overload ("call can throw") without Foundation.
-            let hasSupervisorPredicate = prompt.contains("category == \"Supervisor\"")
-            let hasSubsystem = prompt.contains("net.scosman.biscotti.audiocapture")
-            #expect(hasSupervisorPredicate, "\(id) lacks the Supervisor log predicate")
-            #expect(hasSubsystem, "\(id) lacks the audiocapture subsystem")
+            #expect(prompt.contains("category == \"Supervisor\""), "\(id) lacks the Supervisor log predicate")
+            #expect(prompt.contains("net.scosman.biscotti.audiocapture"), "\(id) lacks the audiocapture subsystem")
         }
     }
 }

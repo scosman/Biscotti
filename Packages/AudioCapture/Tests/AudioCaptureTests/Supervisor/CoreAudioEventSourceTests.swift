@@ -9,7 +9,10 @@ struct CoreAudioEventSourceTests {
     @Test("three system-object listeners, each with the spec's poke")
     func registrations() {
         let table = CoreAudioEventSource.registrations
-        #expect(table.map(\.selector) == [
+        // map(\.selector) is evaluated outside #expect: inside the macro a
+        // rethrowing call with a key-path argument counts as throwing.
+        let selectors = table.map(\.selector)
+        #expect(selectors == [
             kAudioHardwarePropertyDefaultOutputDevice,
             kAudioHardwarePropertyDefaultInputDevice,
             kAudioHardwarePropertyServiceRestarted

@@ -4,69 +4,82 @@ status: draft
 
 # UI Design: Audio Route Supervisor
 
-Mocks: the **Recording Audio Status** page in the Biscotti design file (https://claude.ai/artifact/Ev5UFTFwCHWPsUhfAubMX5#page-Recording-Audio-Status). It builds on the shipped *E · Quiet* recording pane (`RecordingUI/RecordingView.swift`) and the auto-stop countdown card (`AutoStopCountdownCard.swift`).
+Mocks: the **Recording Audio Status** page in the Biscotti design file, section **"Round 2 · Chosen — status chips"** and **"Round 2 · Menu bar label"** (https://claude.ai/artifact/Ev5UFTFwCHWPsUhfAubMX5#page-Recording-Audio-Status). The sections below them are earlier explorations (cards, status tag, menu rows, notifications) and are **not** to be built.
+
+**The macOS app's current code and look win over the mocks.** The mocks are rough: they show placement, states and copy. Where they differ from the shipped SwiftUI (`RecordingUI/RecordingView.swift`, `RecordingTimeChips.swift`, `AppShellUI/AppShellView.swift` `RecordingNowSection`, `MenuBarUI/MenuBarLabelView.swift`) in colour, font, spacing or row style, match the app. For example, the sidebar's selected recording row uses the app's accent wash, not the mock's red. This is not a licence for a redesign: change only what this document lists.
 
 The UI consumes `CaptureState.state` and `CaptureState.warnings` (functional spec §7). Nothing here changes capture behaviour.
 
 ## 1. Severity
 
-| Status | Level | Colour |
+| Status | Level | Shown as |
 |---|---|---|
-| `state == .reconnecting` | Normal, transient | Neutral sage |
-| `.reconnecting` + `noMicAudio` / `noSystemAudio` (after 5 s) | Error | Red |
-| `noMicAudio`, `noSystemAudio`, `silentMicAudio` | Error | Red (`signalRed` family) |
-| `silentSystemAudio` | Informational | Amber (the "last 5 minutes" amber, never red) |
+| `state == .reconnecting`, ≤ 5 s | Normal, transient | Grey reconnecting chip |
+| `state == .reconnecting`, > 5 s | Serious | Red reconnecting chip, sidebar note, menu bar text |
+| `noMicAudio`, `silentMicAudio` | Serious | Red Mic chip, sidebar note, menu bar text |
+| `noSystemAudio` | Serious | Red Mac audio chip, sidebar note, menu bar text |
+| `silentSystemAudio` | Informational | Amber Mac audio chip only |
 
-Red stays reserved for recording and errors, as in the Active Recording handoff.
+"> 5 s" is the same threshold that raises `noMicAudio` / `noSystemAudio` during a reconnect (functional spec §7), so the UI can treat "reconnecting and a `no*Audio` warning is set" as the long case. No separate UI timer.
 
-## 2. Options explored
+## 2. Recording pane: status chips
 
-- **A · Warning card:** a card in the auto-stop slot, one row per warning, with an explanation and one action.
-- **B · Track chips:** two always-present chips beside Elapsed / Left, `Mic` and `Mac audio`, with a small live meter when healthy and a coloured one-word state when not.
-- **C · Status lockup:** a tag beside the RECORDING badge. Rejected: one tag can say only one thing, with no room for an explanation or an action.
+The time-chip row (`RecordingTimeChips`) gains track chips **to the left of** Elapsed / Left, in the same pill style, with **no divider**:
 
-## 3. Recommended design (B + A for errors + menu bar)
+`[Mic ▮▮▮▮] [Mac audio ▮▮▮▮] [Elapsed 14:52] [Left 15:08]`
 
-### 3.1 Recording pane
-- **Track chips (always):** after the time chips, separated by a hairline: `[mic] MIC ▮▮▮▮` and `[speaker] MAC AUDIO ▮▮▮▮`. The meter is decorative (no level data needed; levels stay unwired) and stops under Reduce Motion.
-  - Error warning on that track: chip turns red, icon slashed, value `No audio` or `Silent`.
-  - `silentSystemAudio`: Mac audio chip turns amber, value `Silent`. **Nothing else** shows for this warning.
-- **Reconnecting card:** while `state == .reconnecting`, a card in the auto-stop slot (above the status row): spinner, **"Reconnecting audio…"**, body "Your audio devices changed. Recording continues.", and an indeterminate bar (mirrors the countdown bar). Neutral sage. No button.
-  - If a track raises `noMicAudio`/`noSystemAudio` while reconnecting, the card turns red: **"Still reconnecting your microphone…"** (or "…audio from your Mac…"), body "No mic audio for {n}s. Biscotti keeps trying, and the rest of the recording continues."
-- **Error card:** for any red warning while recording normally, a card in the same slot with one row per red warning (amber is never in the card). Rows: slashed track icon in a red tile, title, one-line body. The first row may carry one action button.
-- **Slot priority** (one card at a time): auto-stop countdown > reconnecting > error card. Auto-stop wins because it ends the recording in seconds.
+- **Healthy:** each chip shows a track icon (`mic` / `speaker.wave.2`), the kicker label (`MIC`, `MAC AUDIO`) and a small decorative meter (four bars, sage). The meter is animation only (levels stay unwired) and is static under Reduce Motion.
+- **Warning on a track:** that chip turns red (`noMicAudio`, `silentMicAudio`, `noSystemAudio`) or amber (`silentSystemAudio`). The icon becomes the slashed variant (`mic.slash` / `speaker.slash`) and the meter is replaced by a one-word value: `No audio` or `Silent`. Use the app's existing red-wash and amber-warning chip treatments (the amber is the same as the last-5-minutes "Left" chip).
+- **Reconnecting:** the two track chips are replaced by **one** chip: a small spinner and **"Reconnecting audio…"**.
+  - ≤ 5 s: the same light grey pill as Elapsed.
+  - > 5 s: red text and red wash, red spinner.
+- Ad-hoc recordings (no "Left" chip) keep the track chips and Elapsed.
+- No cards. The auto-stop countdown card is unchanged.
 
-### 3.2 Chrome
-- **Sidebar "Recording now" row:** the "Recording" subtitle becomes the status: `Reconnecting audio…` (neutral), `⚠ No mic audio` / `⚠ No Mac audio` / `⚠ Mic is silent` / `⚠ 2 audio problems` (red). Amber shows nothing here.
-- **Header REC pill:** a small warning glyph after the time for red warnings only.
+## 3. Sidebar "Recording now" row
 
-### 3.3 Away from the window
-- **Menu bar icon:** a small red dot on the recording icon for red warnings only.
-- **Menu bar menu:** while recording, a status row under the recording header: neutral "Reconnecting audio…", red error title, or amber "Nothing is playing on this Mac".
-- **Notification:** a red warning that persists **15 s** while the main window isn't frontmost posts one macOS notification (title and body from §4), **once per warning per recording**. Clicking it opens the recording. Amber and reconnecting never notify.
+Keep the current design (title, then the mono "Recording" subtitle, current colours and selection style). For serious issues only, append the status to the subtitle in bold:
 
-## 4. Copy
+`Recording · **No mic audio**`
 
-| Status | Title | Body | Chip | Action |
-|---|---|---|---|---|
-| reconnecting | Reconnecting audio… | Your audio devices changed. Recording continues. | — | — |
-| reconnecting + no audio | Still reconnecting your microphone… / Still reconnecting audio from your Mac… | No mic audio for {n}s. Biscotti keeps trying, and the rest of the recording continues. | — | — |
-| `noMicAudio` | No audio from your microphone | Your voice isn't being recorded right now. Biscotti is trying to reconnect. | No audio | Sound Settings… |
-| `noSystemAudio` | Can't record audio from your Mac | Other people on the call aren't being recorded right now. Biscotti is trying to reconnect. | No audio | — |
-| `silentMicAudio` | Your microphone is silent | Biscotti is only receiving silence. Check that your mic or headset isn't muted. | Silent | Sound Settings… |
-| `silentSystemAudio` | Nothing is playing on this Mac | That's normal before the call starts or when everyone else is muted. | Silent | — |
+Nothing is appended for a short reconnect or for `silentSystemAudio`.
 
-"Sound Settings…" opens System Settings › Sound (input). "Mac audio" is the user-facing name for the system track.
+## 4. Menu bar label
 
-## 5. Behaviour
+`MenuBarLabelView` currently shows only the recording icon while recording. For serious issues only, show short text beside the icon, in the same style as the existing next-meeting text. The menu itself is **not** changed.
+
+## 5. Strings
+
+Sidebar note and menu bar text use the same string. When several apply, show one, by priority:
+
+| Priority | Case | String |
+|---|---|---|
+| 1 | Reconnecting > 5 s | Reconnecting audio… |
+| 2 | `noMicAudio` | No mic audio |
+| 3 | `silentMicAudio` | Mic is silent |
+| 4 | `noSystemAudio` | No Mac audio |
+
+Chip strings:
+
+| Chip | Label | Value |
+|---|---|---|
+| Mic, healthy | MIC | (meter) |
+| Mac audio, healthy | MAC AUDIO | (meter) |
+| `noMicAudio` / `noSystemAudio` | MIC / MAC AUDIO | No audio |
+| `silentMicAudio` / `silentSystemAudio` | MIC / MAC AUDIO | Silent |
+| Reconnecting | — | Reconnecting audio… |
+
+"Mac audio" is the user-facing name for the system track.
+
+## 6. Behaviour
 
 - Everything follows `stateStream()`; no polling in the UI.
-- Cards appear and disappear with the existing card transition; under Reduce Motion, no spinner rotation, bar slide or meter animation.
-- A warning that clears removes its row/chip state immediately. No "recovered" toast.
-- Accessibility: the reconnecting card is `role=status` (polite); the error card announces once when it appears. Chips have labels like "Microphone: no audio".
-- Dark mode: use the existing dark tokens (`red`, `amber-*`, `sage`) — no new colours.
+- A warning that clears restores the chip immediately. No "recovered" message.
+- Accessibility: each chip has a label ("Microphone: recording", "Microphone: no audio", "Reconnecting audio"); the reconnecting chip is a polite live region.
+- Dark mode: the existing dark tokens; no new colours.
 
-## 6. Out of scope
+## 7. Not in this project
 
-- Real audio level meters (levels stay unwired).
-- A post-recording summary of outages on the meeting detail page (possible follow-up: "Mic audio missing 0:42–1:10").
+- Cards, notifications, menu items, a status tag beside RECORDING (explored, rejected).
+- Real audio level meters.
+- A post-recording summary of outages on the meeting detail page.

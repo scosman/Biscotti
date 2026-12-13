@@ -22,6 +22,11 @@ public struct FakeRecorder: RecorderControlling, @unchecked Sendable {
         /// Canned result for `probeSystemAudioWithTone(timeout:)`.
         public var probeResult: Bool
         public var probeSystemAudioWithToneCalled = false
+        /// State streams handed out and not yet finished by a `stop()`.
+        /// Locked: `stateStream()` runs in the controller's pump task while
+        /// `stop()` runs off the main actor.
+        private var openStreams: [AsyncStream<CaptureState>.Continuation] = []
+        private let lock = NSLock()
 
         public init(
             startError: (any Error)? = nil,
@@ -35,6 +40,17 @@ public struct FakeRecorder: RecorderControlling, @unchecked Sendable {
             self.stateValues = stateValues
             self.observedSystemAudio = observedSystemAudio
             self.probeResult = probeResult
+        }
+
+        func addOpenStream(_ continuation: AsyncStream<CaptureState>.Continuation) {
+            lock.withLock { openStreams.append(continuation) }
+        }
+
+        func takeOpenStreams() -> [AsyncStream<CaptureState>.Continuation] {
+            lock.withLock {
+                defer { openStreams = [] }
+                return openStreams
+            }
         }
     }
 
@@ -64,18 +80,27 @@ public struct FakeRecorder: RecorderControlling, @unchecked Sendable {
         }
     }
 
+    /// Like `AudioRecorder.stop()`, emits a final not-recording snapshot
+    /// (elapsed 0) to every open state stream, then finishes them.
     public func stop() async {
         backing.stopCalled = true
         backing.stopCallCount += 1
+        for continuation in backing.takeOpenStreams() {
+            continuation.yield(.idle)
+            continuation.finish()
+        }
     }
 
+    /// Yields `stateValues`, then stays open until the next `stop()`, as the
+    /// real recorder's stream does. Streams are finished per stop, so a fake
+    /// reused across sessions serves each session's stream.
     public func stateStream() -> AsyncStream<CaptureState> {
         let values = backing.stateValues
         return AsyncStream { continuation in
             for value in values {
                 continuation.yield(value)
             }
-            continuation.finish()
+            backing.addOpenStream(continuation)
         }
     }
 

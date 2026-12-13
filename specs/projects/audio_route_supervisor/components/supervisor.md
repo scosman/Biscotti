@@ -4,49 +4,33 @@ status: draft
 
 # Component: RouteSupervisor
 
-Everything under `Packages/AudioCapture/Sources/AudioCapture/Supervisor/`. All types are `internal` unless marked `public`.
+Everything under `Packages/AudioCapture/Sources/AudioCapture/Supervisor/`. All types are `internal` (tests use `@testable import`).
 
-## 1. Types
+## 1. Types (`SupervisorTypes.swift`)
 
 ```swift
-// SupervisorTypes.swift
-public enum Track: Sendable, Hashable, CaseIterable { case mic, system }
+enum Track: Sendable, Hashable, CaseIterable { case mic, system }
 
-public struct Tracks: OptionSet, Sendable, Hashable {
-    public let rawValue: Int
-    public init(rawValue: Int)
-    public static let mic = Tracks(rawValue: 1 << 0)
-    public static let system = Tracks(rawValue: 1 << 1)
-    public static let all: Tracks = [.mic, .system]
-    func contains(_ track: Track) -> Bool
-}
-
-/// How hard a reconnect should try. `followRoute` is today's reconnect
-/// (the mic may keep a current engine); `rebuild` never keeps it.
+/// How hard a reconnect tries. `followRoute` is today's reconnect (the mic may
+/// keep a current engine); `rebuild` never keeps it. Same for the system engine.
 enum ReconnectMode: Sendable, Comparable { case followRoute, rebuild }
 
 struct Poke: Sendable {
-    let reason: String              // logged, never parsed
-    let structural: Tracks          // epochs to bump
-    let mode: ReconnectMode         // strength requested for those tracks
-    let resetsListeners: Bool       // coreaudiod restart, wake, session active
-    static func hint(_ reason: String) -> Poke   // structural [], .followRoute, false
+    var reason: String                       // logged, never parsed
+    var structural: Set<Track> = []          // epochs to bump
+    var mode: ReconnectMode = .followRoute   // strength requested for those tracks
+    var reregistersListeners = false         // coreaudiod restart
 }
 
 struct SupervisorTiming: Sendable {
     var tick: Duration = .seconds(1)
     var debounce: Duration = .milliseconds(300)
-    var maxDebounce: Duration = .seconds(2)
-    var stall: Duration = .seconds(3)               // no callbacks → stalled; also post-reconnect grace
+    var stall: Duration = .seconds(3)                 // no buffer → stalled; also the post-attempt grace
     var noAudioWhileReconnecting: Duration = .seconds(5)
-    var rateWindow: Duration = .seconds(5)
-    var rateTolerance: Double = 0.05
-    var rateLoopLimit: Int = 2
     var silentMic: Duration = .seconds(5)
     var silentSystem: Duration = .seconds(10)
-    var backoffInitial: Duration = .milliseconds(300)
-    var backoffMax: Duration = .seconds(30)
-    static let `default` = SupervisorTiming()
+    var fastRetries: [Duration] = [.milliseconds(300), .milliseconds(300)]
+    var slowRetry: Duration = .seconds(2)
 }
 
 struct PipelineStatus: Sendable, Equatable {
@@ -55,244 +39,137 @@ struct PipelineStatus: Sendable, Equatable {
 }
 ```
 
-## 2. Clock
+## 2. Clock (`SupervisorClock.swift`)
 
 ```swift
-// SupervisorClock.swift
 protocol SupervisorClock: Sendable {
-    /// Host-clock nanoseconds (same base as buffer host times).
-    func nowNanos() -> UInt64
-    func sleep(for duration: Duration) async throws   // throws CancellationError
+    func nowNanos() -> UInt64                          // host-clock ns, same base as buffer times
+    func sleep(for duration: Duration) async throws    // throws CancellationError
 }
-
 struct HostSupervisorClock: SupervisorClock {
     func nowNanos() -> UInt64 { AudioConvertHostTimeToNanos(AudioGetCurrentHostTime()) }
     func sleep(for duration: Duration) async throws { try await Task.sleep(for: duration) }
 }
 ```
 
-Tests: `ManualSupervisorClock` (Tests/Fakes): `nowNanos` returns a stored value; `sleep` registers a continuation with a deadline; `advance(by:)` moves time and resumes every sleeper whose deadline passed, in deadline order, then `await Task.yield()` a few times so the actor runs. Cancellation resumes the sleeper with `CancellationError`.
+Host time does not advance during system sleep, so a sleep never looks like a stall.
 
-## 3. Route snapshot
+Tests: `ManualSupervisorClock` (Tests/Fakes) — `nowNanos` returns a stored value; `sleep` parks a continuation with a deadline; `advance(by:)` moves time, resumes due sleepers in deadline order, then yields a few times so the actor runs; cancellation resumes with `CancellationError`.
+
+## 3. Snapshot and build info (`RouteSnapshot.swift`)
 
 ```swift
-// RouteSnapshot.swift
-struct StreamShape: Sendable, Equatable {
-    var sampleRate: Double
-    var channels: UInt32
-    func matches(_ other: StreamShape) -> Bool   // |Δrate| < 1 Hz && channels equal
-}
-
 struct DeviceFacts: Sendable, Equatable {
     var id: AudioObjectID
-    var uid: String?          // nil = unreadable
-    var isAlive: Bool?        // nil = unreadable
-    var nominalRate: Double?
-    var stream: StreamShape?  // scope-specific: input for the mic, output for the system
+    var nominalRate: Double?           // nil = unreadable
 }
-
-struct SystemObjectFacts: Sendable, Equatable {
-    var tapExists: Bool
-    var tapFormat: StreamShape?
-    var aggregateAlive: Bool?
+struct TapShape: Sendable, Equatable {
+    var sampleRate: Double
+    var channels: UInt32
 }
-
 struct RouteSnapshot: Sendable, Equatable {
-    var input: DeviceFacts?            // nil = no default input readable
+    var input: DeviceFacts?            // nil = default input unreadable
     var output: DeviceFacts?
-    var systemObjects: SystemObjectFacts?   // nil when the system engine has no tap
+    var tapFormat: TapShape?           // nil = no tap, or unreadable
+}
+struct EngineBuildInfo: Sendable, Equatable {
+    var device: DeviceFacts            // default input (mic) / output (system) at build time
+    var tap: AudioObjectID?            // system only
+    var tapFormat: TapShape?           // system only
 }
 
 protocol RouteSnapshotReader: Sendable {
-    func read(tap: AudioObjectID?, aggregate: AudioObjectID?) -> RouteSnapshot
-    /// Facts for one device, used by engines to record build info.
-    func deviceFacts(_ id: AudioObjectID, scope: AudioObjectPropertyScope) -> DeviceFacts
+    func read(tap: AudioObjectID?) -> RouteSnapshot
 }
-
-struct LiveRouteSnapshotReader: RouteSnapshotReader { ... }   // CoreAudioHelpers+Supervisor
-```
-
-`LiveRouteSnapshotReader.deviceFacts(id, scope)`:
-- `uid` ← `CoreAudioHelpers.deviceUID(for:)` (existing).
-- `isAlive` ← new `CoreAudioHelpers.deviceIsAlive(_:)` (`kAudioDevicePropertyDeviceIsAlive`, UInt32 ≠ 0).
-- `nominalRate` ← existing `nominalSampleRate(for:)`.
-- `stream` ← new `streamIDs(deviceID:scope:)` (`kAudioDevicePropertyStreams`); channels = sum of each stream's `kAudioStreamPropertyVirtualFormat.mChannelsPerFrame`; rate = first stream's virtual format rate; nil when there are no streams or a read fails.
-
-`read(tap:aggregate:)`: default input via existing `defaultInputDeviceID()` with scope input; default output with scope output; `systemObjects` only when `tap != nil`: `tapExists` = `kAudioTapPropertyFormat` readable on `tap`; `tapFormat` from it; `aggregateAlive` = `deviceIsAlive(aggregate)`.
-
-Every helper is new, added in `CoreAudioHelpers+Supervisor.swift`. No lock is held around any of these calls.
-
-## 4. Build info
-
-```swift
-// EngineBuildInfo.swift
-struct EngineBuildInfo: Sendable, Equatable {
-    var device: DeviceFacts            // default input (mic) or output (system) at build time
-    var tap: AudioObjectID?            // system only
-    var aggregate: AudioObjectID?      // system only
-    var tapFormat: StreamShape?        // system only
+struct LiveRouteSnapshotReader: RouteSnapshotReader {
+    func read(tap:) -> RouteSnapshot
+    static func defaultDeviceFacts(input: Bool) -> DeviceFacts?   // also used by the engines at build time
 }
 ```
 
-Engines publish `buildInfo` (nil when no hardware is built). See `engines.md` for when each engine sets and clears it.
+Live reads use existing helpers (`defaultInputDeviceID`, `defaultOutputDeviceID`, `nominalSampleRate(for:)`) plus one new helper in `CoreAudioHelpers+Supervisor.swift`: `tapFormat(_ tapID:) -> AudioStreamBasicDescription?` (`kAudioTapPropertyFormat`). No lock is held around any read.
 
-## 5. Health
+## 4. Health probe (`TrackHealth.swift`)
 
 ```swift
-// TrackHealth.swift
 struct TrackHealthReading: Sendable, Equatable {
-    var lastBufferHostNanos: UInt64?   // nil until the first buffer
-    var segmentID: Int                 // changes on a gap > 100 ms, time going backwards, or markReconnected
-    var segmentStartHostNanos: UInt64
-    var segmentEndHostNanos: UInt64    // last buffer host time + its duration at the assumed rate
-    var segmentAudioNanos: UInt64      // Σ frames / assumedRate, this segment
-    var assumedRate: Double            // rate of the last buffer
-    var zeroRunStartHostNanos: UInt64? // host time of the first buffer of the current all-zero run
+    var lastBufferHostNanos: UInt64?     // nil until the first buffer
+    var zeroRunStartHostNanos: UInt64?   // first buffer of the current all-zero run; nil if the last buffer had sound
 }
-
 final class TrackHealthProbe: Sendable {
-    init()
-    /// Writer thread, once per buffer. Not real-time: takes a Mutex.
-    func record(hostNanos: UInt64, frameCount: Int, assumedRate: Double, samples: UnsafeBufferPointer<Float>)
+    func record(hostNanos: UInt64, samples: UnsafeBufferPointer<Float>)   // writer thread, per buffer; Mutex
     func reading() -> TrackHealthReading
-    func markReconnected()     // new segment, clears the zero run
-    func reset()               // new recording
+    func reset()                                                          // new recording
 }
 ```
 
-`record` algorithm (state in `Mutex<State>`):
+`record`: `lastBufferHostNanos = hostNanos`; `peak = vDSP_maxmgv(samples)`; `zeroRunStart = peak == 0 ? (zeroRunStart ?? hostNanos) : nil`. Empty buffers are ignored.
 
-```
-dur = UInt64(Double(frameCount) / assumedRate * 1e9)          // guard assumedRate > 0, frameCount > 0
-if state.expectedNext != 0 && (hostNanos > state.expectedNext + 100_000_000 || hostNanos < state.lastHost):
-    state.segmentID += 1; state.segmentStart = hostNanos; state.segmentAudio = 0
-if state.segmentStart == 0: state.segmentStart = hostNanos
-state.segmentAudio += dur
-state.segmentEnd = hostNanos + dur
-state.expectedNext = state.segmentEnd
-state.lastHost = hostNanos
-state.assumedRate = assumedRate
-peak = vDSP_maxmgv(samples)                                   // Accelerate
-state.zeroRunStart = (peak == 0) ? (state.zeroRunStart ?? hostNanos) : nil
-```
-
-The 100 ms gap threshold matches the gap fill's, so a real outage starts a new segment and a misread rate (buffers consistently a few ms early or late) does not.
-
-Rate check (pure, in `ReconnectPolicy`): the supervisor keeps, per track, a ring of the last 8 readings taken at checks. For the newest reading `r` and the oldest kept reading `o` with `o.segmentID == r.segmentID` and `r.segmentEndHostNanos − o.segmentEndHostNanos ≥ rateWindow`:
-
-```
-ratio = Double(r.segmentAudioNanos − o.segmentAudioNanos) / Double(r.segmentEndHostNanos − o.segmentEndHostNanos)
-mismatch = abs(ratio − 1) > rateTolerance
-```
-
-No qualifying pair → no verdict. The ring is cleared for a track when it reconnects.
-
-## 6. Event sources
+## 5. Listener source (`AudioEventSource.swift`, `CoreAudioEventSource.swift`)
 
 ```swift
-// AudioEventSource.swift
-struct WatchTargets: Sendable, Equatable {
-    var input: AudioObjectID?
-    var output: AudioObjectID?
-    var tap: AudioObjectID?
-    var aggregate: AudioObjectID?
-}
-
-/// Owned and called only by the supervisor actor. Listener callbacks call
-/// `poke` and nothing else.
+/// Owned and called only by the supervisor actor. Listener blocks call `poke` and nothing else.
 protocol AudioEventSource: AnyObject {
-    func start(poke: @escaping @Sendable (Poke) -> Void)
-    func follow(_ targets: WatchTargets)     // diff and (re)register; retries failed registrations
-    func resetRegistrations()                // remove all (ignore failures), re-add on next follow
-    func stop()                              // remove all
+    func start(poke: @escaping @Sendable (Poke) -> Void)   // registers
+    func reregister()                                      // remove all (ignore failures), add again; retries failed adds
+    func stop()                                            // remove all
 }
 ```
 
-### 6.1 `CoreAudioEventSource`
+`CoreAudioEventSource`: three listeners on `kAudioObjectSystemObject`, scope global, on one serial queue `net.scosman.biscotti.supervisor.listeners`. Uses the existing `CoreAudioHelpers.addSystemPropertyListener` / `removeSystemPropertyListener` (#151's block-identity helpers), unchanged.
 
-One serial `DispatchQueue(label: "net.scosman.biscotti.supervisor.listeners", qos: .userInitiated)` for all blocks. Registrations are keyed by `ListenerKey(object, selector, scope)` in a dictionary on the source (actor-confined, no lock). Each value stores the `AudioObjectPropertyListenerBlock` it registered (new helpers `CoreAudioHelpers.addObjectPropertyListener(object:selector:scope:queue:handler:) -> ObjectPropertyListener?` and `removeObjectPropertyListener(_:)`, same block-identity pattern as #151).
-
-| Object | Selector | Scope | Poke |
-|---|---|---|---|
-| system | `DefaultOutputDevice` | global | structural `.system`, `.followRoute` |
-| system | `DefaultInputDevice` | global | structural `.mic`, `.followRoute` |
-| system | `Devices` | global | hint |
-| system | `ServiceRestarted` | global | structural `.all`, `.rebuild`, `resetsListeners` |
-| input device | `NominalSampleRate`, `DeviceHasChanged`, `HogMode` | global | hint |
-| input device | `Streams`, `StreamConfiguration` | input | hint |
-| input device | `DeviceIsAlive` | global | structural `.mic`, `.rebuild` |
-| each input stream | `kAudioStreamPropertyVirtualFormat` | global | hint |
-| output device | same set with output scope; `DeviceIsAlive` → structural `.system`, `.rebuild` | | |
-| tap | `kAudioTapPropertyFormat` | global | hint (logged at registration whether it was accepted) |
-| aggregate | `DeviceIsAlive` | global | structural `.system`, `.rebuild` |
-
-`follow(targets)` computes the wanted key set (stream IDs read fresh via `streamIDs`), removes keys no longer wanted, adds missing ones. A failed add is logged at `.error` and not stored, so the next `follow` retries it. Input and output may be the same device: the scoped keys differ, the global keys are shared (registered once, and the poke for a shared `DeviceIsAlive` is structural `.all`).
-
-### 6.2 `WorkspaceEventSource`
-
-Observers on `NSWorkspace.shared.notificationCenter`, removed in `stop()`; `follow` and `resetRegistrations` do nothing.
-
-| Notification | Poke |
+| Selector | Poke |
 |---|---|
-| `didWakeNotification` | structural `.all`, `.rebuild`, `resetsListeners` |
-| `sessionDidBecomeActiveNotification` | structural `.all`, `.rebuild`, `resetsListeners` |
-| `willSleepNotification`, `sessionDidResignActiveNotification` | hint |
+| `kAudioHardwarePropertyDefaultOutputDevice` | `Poke(reason: "default output changed", structural: [.system], mode: .followRoute)` |
+| `kAudioHardwarePropertyDefaultInputDevice` | `Poke(reason: "default input changed", structural: [.mic], mode: .followRoute)` |
+| `kAudioHardwarePropertyServiceRestarted` | `Poke(reason: "coreaudiod restarted", structural: [.mic, .system], mode: .rebuild, reregistersListeners: true)` |
 
-## 7. Pure policies
+A failed add is logged at `.error` and remembered; `reregister()` (called after a restart poke, and at every check while any add is missing) tries again.
 
-### 7.1 `ReconnectPolicy`
+Tests use `FakeEventSource`: records `start`/`reregister`/`stop` calls and exposes `fire(_ poke:)`.
+
+## 6. Pure policies
+
+### 6.1 `ReconnectPolicy`
 
 ```swift
 enum ReconnectReason: Sendable, Equatable, CustomStringConvertible {
-    case structural(ReconnectMode), noHardware, deviceSwitched, deviceNotAlive,
-         deviceFormatChanged, unknownState, tapChanged, ourObjectsGone,
-         stalled(seconds: Double), rateMismatch(measured: Double, expected: Double)
+    case noHardware, structural, deviceSwitched, deviceRateChanged, tapFormatChanged, stalled(seconds: Double)
 }
-enum ReconnectDecision: Sendable, Equatable {
-    case keep
-    case reconnect(ReconnectMode, ReconnectReason)
-}
+enum ReconnectDecision: Sendable, Equatable { case keep, reconnect(ReconnectMode, ReconnectReason) }
 
 struct DecisionInput: Sendable {
     var track: Track
     var snapshot: RouteSnapshot
     var built: EngineBuildInfo?
     var epochStale: Bool
-    var requestedMode: ReconnectMode          // strongest mode of structural pokes since the last build
+    var requestedMode: ReconnectMode
     var health: TrackHealthReading
-    var rateHistory: [TrackHealthReading]     // oldest first
-    var rateGuardTripped: Bool
-    var stallBaseNanos: UInt64                // max(recording start, last reconnect completion)
+    var stallBaseNanos: UInt64           // max(recording start, last attempt completion)
     var nowNanos: UInt64
     var timing: SupervisorTiming
 }
 
-enum ReconnectPolicy {
-    static func decide(_ input: DecisionInput) -> ReconnectDecision
-    static func rateVerdict(history: [TrackHealthReading], timing: SupervisorTiming) -> (ratio: Double, mismatch: Bool)?
-}
+enum ReconnectPolicy { static func decide(_ input: DecisionInput) -> ReconnectDecision }
 ```
 
 Rules, first match wins (`current` = `snapshot.input` for the mic, `snapshot.output` for the system):
 
 1. `built == nil` → `.reconnect(.rebuild, .noHardware)`
-2. `epochStale` → `.reconnect(requestedMode, .structural(requestedMode))`
-3. `current == nil` → `.reconnect(.rebuild, .unknownState)`
-4. `current.id != built.device.id` or both UIDs readable and different → `.reconnect(.followRoute, .deviceSwitched)`
-5. `current.isAlive == false` → `.reconnect(.rebuild, .deviceNotAlive)`
-6. nominal rate differs by ≥ 1 Hz (both readable), or `stream` shapes both readable and don't match → `.reconnect(.rebuild, .deviceFormatChanged)`
-7. System only: `snapshot.systemObjects == nil || !tapExists || aggregateAlive == false` → `.reconnect(.rebuild, .ourObjectsGone)`; `tapFormat` readable and not matching `built.tapFormat` → `.reconnect(.rebuild, .tapChanged)`
-8. `nowNanos − max(health.lastBufferHostNanos ?? 0, stallBaseNanos) > stall` → `.reconnect(.rebuild, .stalled)`
-9. `!rateGuardTripped`, `rateVerdict` mismatch → `.reconnect(.rebuild, .rateMismatch)`
-10. otherwise `.keep`
+2. `epochStale` → `.reconnect(requestedMode, .structural)`
+3. `current != nil && current.id != built.device.id` → `.reconnect(.followRoute, .deviceSwitched)`
+4. both nominal rates readable and differ by ≥ 1 Hz → `.reconnect(.rebuild, .deviceRateChanged)`
+5. system only: `snapshot.tapFormat` and `built.tapFormat` both non-nil and differ (|Δrate| ≥ 1 Hz or channels) → `.reconnect(.rebuild, .tapFormatChanged)`
+6. `now − max(health.lastBufferHostNanos ?? 0, stallBaseNanos) > stall` → `.reconnect(.rebuild, .stalled)`
+7. `.keep`
 
-An unreadable field (`nil`) is ignored in 4–7 except where stated; rule 3 covers a missing device.
+Unreadable values never trigger a reconnect.
 
-### 7.2 `StatusPolicy`
+### 6.2 `StatusPolicy`
 
 ```swift
 struct TrackStatusInput: Sendable {
-    var recovery: Recovery?           // see §8
+    var recovery: Recovery?
     var health: TrackHealthReading
     var stallBaseNanos: UInt64
 }
@@ -303,105 +180,92 @@ enum StatusPolicy {
 ```
 
 Per track:
-- `recovering = recovery != nil`
-- `noAudio = recovering ? (recovery.lastAttemptFailed || now − recovery.sinceNanos > noAudioWhileReconnecting)
-                         : now − max(lastBuffer ?? 0, stallBase) > stall`
-- `silent = !noAudio && !recovering && zeroRunStart != nil && lastBuffer − zeroRunStart ≥ (mic ? silentMic : silentSystem)`
+- `noAudio = recovery != nil ? (recovery.lastAttemptFailed || now − recovery.sinceNanos > noAudioWhileReconnecting)
+                             : now − max(lastBuffer ?? 0, stallBase) > stall`
+- `silent = recovery == nil && !noAudio && zeroRunStart != nil && lastBuffer − zeroRunStart ≥ (mic ? silentMic : silentSystem)`
 
-`state = (mic.recovering || system.recovering) ? .reconnecting : .recording`; warnings set from the per-track flags.
+`state = any recovery != nil ? .reconnecting : .recording`.
 
-## 8. `RouteSupervisor`
+## 7. `RouteSupervisor` (`RouteSupervisor.swift`)
 
 ```swift
 actor RouteSupervisor {
     init(mic: any CaptureEngine, system: any CaptureEngine,
-         reader: any RouteSnapshotReader, sources: [any AudioEventSource],
+         reader: any RouteSnapshotReader, source: any AudioEventSource,
          clock: any SupervisorClock, timing: SupervisorTiming,
-         recordingStartNanos: UInt64,
          onStatus: @escaping @Sendable (PipelineStatus) -> Void)
     func start()
     nonisolated func poke(_ poke: Poke)
     func stop() async
-    /// Test hook: resolves once the loop is idle (no pending debounce work, no reconnect running).
-    func waitUntilIdle() async
+    func waitUntilIdle() async      // test hook: no pending debounce, no attempt running
 }
 ```
 
-### 8.1 State (actor-isolated)
+### 7.1 State
 
 ```swift
 struct Recovery: Sendable, Equatable {
     var sinceNanos: UInt64
-    var attempts: Int = 0
+    var attempts = 0
     var lastAttemptFailed = false
     var nextAttemptNanos: UInt64 = 0          // 0 = now
-    var awaitingAudioSinceNanos: UInt64?      // set when an attempt returned; cleared by audio or the grace
+    var awaitingAudioSinceNanos: UInt64?      // set when an attempt returns
 }
-
-var epoch: [Track: Int], builtEpoch: [Track: Int]
-var requestedMode: [Track: ReconnectMode]     // reset to .followRoute after a successful build
-var recovery: [Track: Recovery]
-var lastCompletedNanos: [Track: UInt64]       // stall base
-var rateHistory: [Track: [TrackHealthReading]]
-var rateRebuildsInARow: [Track: Int]; var rateGuardTripped: [Track: Bool]
-var pendingSince: UInt64?; var debounceGeneration = 0
-var status = PipelineStatus(); var stopping = false
-var loopTask, tickTask, debounceTask, backoffTask: Task<Void, Never>?
-let events: AsyncStream<Event>; let continuation: AsyncStream<Event>.Continuation
-enum Event { case poke(Poke), tick, debounceElapsed(Int), backoffElapsed }
+var epoch: [Track: Int] = [.mic: 0, .system: 0], builtEpoch = epoch
+var requestedMode: [Track: ReconnectMode]      // .followRoute after each successful attempt
+var recovery: [Track: Recovery] = [:]
+var stallBase: [Track: UInt64]                 // recording start, then each attempt's completion
+var debounceGeneration = 0, debouncePending = false, stopping = false, status = PipelineStatus()
+var loopTask, tickTask, timerTask: Task<Void, Never>?
+enum Event { case poke(Poke), tick, debounceElapsed(Int), retryDue }
+let (events, continuation) = AsyncStream<Event>.makeStream()
 ```
 
-### 8.2 Loop
+### 7.2 Loop
 
-- `start()`: `sources.forEach { $0.start(poke: { [weak self] in self?.poke($0) }) }`; `follow(currentTargets())`; `loopTask = Task { for await e in events { await handle(e) } }`; `tickTask` = `while true { try await clock.sleep(for: timing.tick); continuation.yield(.tick) }`.
-- `poke(_:)` (nonisolated): `continuation.yield(.poke(p))` (no-op after `finish()`).
-- `handle(.poke(p))`: log; for each track in `p.structural`: `epoch += 1`, `requestedMode = max(requestedMode, p.mode)`; if `p.resetsListeners` → `sources.forEach { $0.resetRegistrations() }`; every recovering track gets `nextAttemptNanos = 0` (a change ends the backoff wait); arm the debounce: `pendingSince = pendingSince ?? now`; `deadline = min(now + debounce, pendingSince + maxDebounce)`; replace `debounceTask` with a sleep to the deadline that yields `.debounceElapsed(++debounceGeneration)`.
-- `handle(.debounceElapsed(g))`: if `g == debounceGeneration` → `pendingSince = nil`; `await check()`.
-- `handle(.tick)`: if `pendingSince == nil` → `await check()` (a pending debounce will check soon; ticks never act mid-flap).
-- `handle(.backoffElapsed)`: `await check()`.
+- `start()`: `stallBase[*] = now`; `source.start(poke: { [weak self] in self?.poke($0) })`; `loopTask = Task { for await e in events { await handle(e) } }`; `tickTask` loops `try await clock.sleep(for: tick); continuation.yield(.tick)`.
+- `poke` (nonisolated): `continuation.yield(.poke(p))`.
+- `.poke(p)`: log; bump `epoch` and raise `requestedMode` for `p.structural`; `if p.reregistersListeners { source.reregister() }`; set `nextAttemptNanos = 0` on every recovering track; `debouncePending = true`; restart the debounce timer (sleep `debounce`, then yield `.debounceElapsed(++debounceGeneration)`).
+- `.debounceElapsed(g)`: if `g == debounceGeneration` → `debouncePending = false`; `await check()`.
+- `.tick`, `.retryDue`: if `!debouncePending` → `await check()`.
 
-### 8.3 `check()`
+### 7.3 `check()`
 
 ```
 guard !stopping
-for track in [.system, .mic]:                      // system first: fast; mic may wait up to 3 s
+for track in [.system, .mic]:                                   // system first: fast
     guard !stopping
     let engine = engine(for: track)
-    let snapshot = reader.read(tap: system.buildInfo?.tap, aggregate: system.buildInfo?.aggregate)
-    let reading = engine.healthProbe.reading()
-    appendRateHistory(track, reading)
-    if var r = recovery[track]:
+    let health = engine.healthProbe.reading()
+    if let r = recovery[track]:
         if let since = r.awaitingAudioSinceNanos:
-            if (reading.lastBufferHostNanos ?? 0) > since { recovered(track); continue }          // audio is back
-            if epoch[track] == builtEpoch[track] && now − since ≤ stall { continue }               // still in grace
-            if epoch[track] == builtEpoch[track] { fail(track, "no audio after reconnect"); continue }
-        else if now < r.nextAttemptNanos { continue }                                              // backing off
-        await attempt(track, mode: max(requestedMode[track], .rebuild), reason: "retry \(r.attempts + 1)")
+            if (health.lastBufferHostNanos ?? 0) > since { recovered(track); continue }
+            if epoch[track] == builtEpoch[track] {
+                if now − since <= stall { continue }                 // grace
+                fail(track, "no audio after reconnect"); continue
+            }                                                        // a structural poke arrived: attempt now
+        else if now < r.nextAttemptNanos { continue }                // waiting to retry
+        await attempt(track, mode: .rebuild, reason: "retry \(r.attempts + 1)")
         continue
-    let decision = ReconnectPolicy.decide(input(track, snapshot, reading))
-    log the decision (keep only when something changed since the last log for that track, to avoid 1 Hz noise)
-    if case .reconnect(let mode, let reason) = decision:
-        if case .rateMismatch = reason { rateRebuildsInARow[track] += 1; if it exceeds rateLoopLimit { rateGuardTripped[track] = true; log .error; continue } }
-        else if reason is not .stalled { rateRebuildsInARow[track] = 0; rateGuardTripped[track] = false }
-        await attempt(track, mode: mode, reason: reason.description)
-sources.forEach { $0.follow(currentTargets()) }
+    let snapshot = reader.read(tap: system.buildInfo?.tap)
+    let decision = ReconnectPolicy.decide(input(track, snapshot, health))
+    log the decision if it differs from the last logged one for this track
+    if case .reconnect(let mode, let reason) = decision { await attempt(track, mode: mode, reason: "\(reason)") }
+if source has missing listeners { source.reregister() }
 publishStatus()
-scheduleBackoffWake()                             // earliest nextAttemptNanos in the future, if any
+scheduleRetryWake()        // timerTask sleeps until the earliest future nextAttemptNanos, then yields .retryDue
 ```
 
 `attempt(track, mode, reason)`:
 ```
 let epochAtStart = epoch[track]
-recovery[track] = recovery[track] ?? Recovery(sinceNanos: now)
-publishStatus()                                   // .reconnecting shows at once
-log "Reconnect <track> start: mode=…, reason=…, attempt=…"
-let started = now
+if recovery[track] == nil { recovery[track] = Recovery(sinceNanos: now) }
+publishStatus()
+log "Reconnect <track> start: mode=… reason=… attempt=…"
 do {
-    try await engine.reconnect(mode)
+    try await engine(for: track).reconnect(mode)
     guard !stopping else { return }
-    builtEpoch[track] = epochAtStart; requestedMode[track] = .followRoute
-    lastCompletedNanos[track] = now; rateHistory[track] = []
-    engine.healthProbe.markReconnected()
+    builtEpoch[track] = epochAtStart; requestedMode[track] = .followRoute; stallBase[track] = now
     recovery[track]!.awaitingAudioSinceNanos = now; recovery[track]!.lastAttemptFailed = false
     log "Reconnect <track> returned in …s; waiting for audio"
 } catch {
@@ -411,84 +275,65 @@ do {
 publishStatus()
 ```
 
-`fail(track, why)`: `attempts += 1`, `lastAttemptFailed = true`, `awaitingAudioSinceNanos = nil`, `nextAttemptNanos = now + backoff(attempts)` where `backoff(n) = min(backoffInitial × 2^(n−1), backoffMax)`; log `.error`.
+`fail(track, why)`: `attempts += 1`; `lastAttemptFailed = true`; `awaitingAudioSinceNanos = nil`; `nextAttemptNanos = now + (attempts ≤ fastRetries.count ? fastRetries[attempts − 1] : slowRetry)`; log `.error`.
 
-`recovered(track)`: `recovery[track] = nil`; log "Reconnect <track> recovered after …s, … attempt(s)".
+`recovered(track)`: `recovery[track] = nil`; log `Reconnect <track> recovered after …s, … attempt(s)`.
 
-A rate-triggered reconnect that recovers clears `rateRebuildsInARow` only after a later full rate window shows no mismatch (checked in the decision step: a qualifying window with no mismatch resets the count).
+### 7.4 Status
 
-### 8.4 Status publication
+`publishStatus()`: compute with `StatusPolicy`; if changed, store, log raised/cleared warnings, call `onStatus`. Runs every check (≤ 1 s), so time-based warnings appear within a second.
 
-`publishStatus()` computes `StatusPolicy.compute(...)`; if it differs from `status`, stores it, logs warnings raised/cleared, and calls `onStatus(status)`. Also runs at every check (1 s), so time-based warnings (`silent*`, `no*Audio` after 5 s) appear within a second.
-
-### 8.5 Stop
+### 7.5 Stop
 
 ```
-func stop() async {
-    stopping = true
-    continuation.finish()
-    tickTask?.cancel(); debounceTask?.cancel(); backoffTask?.cancel()
-    loopTask?.cancel()           // cancels an in-flight engine.reconnect (system: settle sleep throws; mic: wait ends, no rebuild — #7b48e143)
-    await loopTask?.value        // waits for it to return (as #123's stopRouteChangeListener did)
-    sources.forEach { $0.stop() }
-    status = PipelineStatus(); onStatus(status)
-}
+stopping = true
+continuation.finish()
+tickTask?.cancel(); timerTask?.cancel()
+loopTask?.cancel()        // cancels an in-flight engine.reconnect: system settle sleep throws; mic wait ends without rebuilding (7b48e143)
+await loopTask?.value
+source.stop()
+status = PipelineStatus(); onStatus(status)
 ```
 
-`stop()` must not await anything else. A poke after `stop()` is dropped by the finished continuation.
+## 8. AudioRecorder integration
 
-### 8.6 Targets
+- `init(systemEngine:micEngine:permissionChecker:micPermissionChecker:supervisor: SupervisorDependencies, encoder:)` (internal). `SupervisorDependencies` holds plain instances: `reader`, `source`, `clock`, `timing`. `static let live` (Swift `let` of a struct holding a class instance is fine since a recorder is single-use; `live()` builds a fresh value each call: `SupervisorDependencies(reader: LiveRouteSnapshotReader(), source: CoreAudioEventSource(), clock: HostSupervisorClock(), timing: .init())`).
+- `start()`, after `lifecycle = .recording` and `startStateTimer()`: create the supervisor with `onStatus: { [statusBox, weak self] s in statusBox.set(s); Task { await self?.emitState() } }` (`StatusBox` = `final class` wrapping `Mutex<PipelineStatus>`); set each engine's `setOnNeedsReconnect { [weak supervisor] reason in supervisor?.poke(Poke(reason: reason)) }`; `await supervisor.start()`.
+- `currentState`: adds `state` and `warnings` from `statusBox` (warnings `[]` when not recording).
+- `stop()`: `await supervisor?.stop(); supervisor = nil` replaces `await stopRouteChangeListener()`; the rest is unchanged.
+- `public func forceReconnect(reason: String)`: `guard isRecording`; `supervisor?.poke(Poke(reason: reason, structural: [.mic, .system], mode: .rebuild))`.
+- `live(encoder:)` passes `.live()` dependencies.
 
-`currentTargets()` = `WatchTargets(input: snapshot.input?.id, output: snapshot.output?.id, tap: system.buildInfo?.tap, aggregate: system.buildInfo?.aggregate)` from the last snapshot read.
+## 9. Logging (category `Supervisor`)
 
-## 9. AudioRecorder integration
-
-- New stored properties: `supervisorEnvironment`, `supervisor: RouteSupervisor?`, `statusBox: StatusBox` (`final class StatusBox: Sendable { Mutex<PipelineStatus> }`).
-- `start()`, after `lifecycle = .recording` and `startStateTimer()`: wire each engine's `setOnNeedsReconnect { [weak self] reason in Task { await self?.supervisor?.poke(.hint(reason)) } }` (the closure must not capture the supervisor before it exists); create the supervisor with `onStatus: { [statusBox, weak self] s in statusBox.set(s); Task { await self?.emitState() } }`; `await supervisor.start()`.
-- `currentState` adds `state: statusBox.get().state, warnings: isRecording ? statusBox.get().warnings : []`.
-- `stop()`: replace `await stopRouteChangeListener()` with `await supervisor?.stop(); supervisor = nil`. Everything after is unchanged.
-- `audioMayHaveChanged(reason:)`: `guard isRecording; supervisor?.poke(.hint(reason))`.
-- `forceReconnect(_ tracks:, reason:)`: `guard isRecording; supervisor?.poke(Poke(reason: reason, structural: tracks, mode: .rebuild, resetsListeners: false))`.
-- `static func live(encoder:)`: `supervisorEnvironment: .live`, where `.live` = `LiveRouteSnapshotReader()`, `[CoreAudioEventSource(), WorkspaceEventSource()]`, `HostSupervisorClock()`, `.default`.
-
-## 10. Logging (category `Supervisor`)
-
-Exact message prefixes, so `hardware_debugging_workflow.md` can grep them:
-
-| Event | Message |
+| Event | Message prefix |
 |---|---|
 | poke | `Poke: <reason> structural=<tracks> mode=<mode>` |
-| check decision | `Check <track>: <keep|reconnect> (<reason>) — <changed fields>` |
+| decision (on change) | `Check <track>: <keep|reconnect> (<reason>)` with the differing fields |
 | attempt | `Reconnect <track> start: mode=<m> reason=<r> attempt=<n>` |
 | returned | `Reconnect <track> returned in <s>s; waiting for audio` |
 | recovered | `Reconnect <track> recovered after <s>s, <n> attempt(s)` |
 | failure (.error) | `Reconnect <track> failed (attempt <n>): <error>; next in <s>s` |
-| rate | `Rate <track>: measured <ratio> of <rate> Hz over <s>s` (after every reconnect's first full window, and on mismatch) |
-| rate guard (.error) | `Rate <track>: mismatch persists after <n> rebuilds; no more rate-triggered reconnects` |
-| status | `Status: <state> warnings=[…] (raised …, cleared …)` |
-| listeners | `Listener registered|removed|failed: <object>/<selector>/<scope>` (failed at .error) |
+| status | `Status: <state> warnings=[…]` |
+| listeners | `Listener registered|failed: <selector>` (failed at .error) |
 
-## 11. Tests (Phase 1, `Tests/AudioCaptureTests/Supervisor/`)
+## 10. Tests (phase 1, `Tests/AudioCaptureTests/Supervisor/`)
 
-Fakes (`Tests/AudioCaptureTests/Fakes/`): `ManualSupervisorClock`, `FakeSnapshotReader` (settable `RouteSnapshot`, counts reads), `FakeEventSource` (records `follow` targets, `resetRegistrations`/`stop` counts, `fire(_ poke)`), `FakeCaptureEngine` extended (settable `buildInfo`, `reconnect(_:)` records the mode, a real `TrackHealthProbe` the test feeds through a `feed(hostNanos:frames:rate:zeros:)` helper, scripted outcomes: succeed / throw N times / hang until released).
+Fakes: `ManualSupervisorClock`, `FakeSnapshotReader` (settable snapshot), `FakeEventSource`, `FakeCaptureEngine` extended (`engines.md` §4).
 
-- `TrackHealthProbeTests`: segment continues across a 5 ms late buffer; new segment on a 150 ms gap and on time going backwards; `segmentAudioNanos` at 48 kHz; zero run starts/clears; `markReconnected`; zero `assumedRate` ignored.
-- `RateCheckTests`: no verdict under 5 s; ratio 1.0 → no mismatch; 0.1% drift → none; 48 vs 44.1 / 24 / 16 kHz → mismatch; window crossing a segment change → no verdict; bursty delivery (buffers in pairs) → none.
-- `ReconnectPolicyTests`: one case per rule in §7.1 for each track, plus precedence (epoch stale beats stalled; device switch beats format), unreadable fields ignored, mic ignores output changes, system ignores input changes.
-- `StatusPolicyTests`: every row of functional spec §7's table, including: reconnecting ≤ 5 s → no `no*Audio`; > 5 s → set; failed attempt → set at once; non-zero quiet audio never `silent*`; silent thresholds 5 s / 10 s; both tracks at once; `state` stays `.reconnecting` through backoff.
+- `TrackHealthProbeTests`: last buffer time; zero run starts on the first zero buffer and clears on sound; empty buffers ignored; `reset`.
+- `ReconnectPolicyTests`: each rule for each track; precedence; unreadable values never reconnect; mic ignores output changes, system ignores input changes; our own output-rate change → one system `deviceRateChanged`.
+- `StatusPolicyTests`: every row of functional spec §7: ordinary switch shows no `no*Audio`; > 5 s reconnecting or a failed attempt sets it; `.reconnecting` through retries; non-zero quiet audio never `silent*`; 5 s / 10 s thresholds; both tracks at once.
 - `RouteSupervisorTests`:
-  - flap: 4 structural pokes in 2 s → exactly one reconnect per affected track, after the debounce;
-  - debounce cap: pokes every 200 ms for 5 s → a check by 2 s;
-  - tick does not check while a debounce is pending;
-  - structural poke during a reconnect → a second reconnect after it;
-  - plain hint with nothing changed → no reconnect;
-  - mode: default-input poke → `.followRoute`; coreaudiod/wake/force → `.rebuild`;
-  - `resetsListeners` → `resetRegistrations` on every source, then `follow`;
-  - follow targets update after the default output changes;
-  - failure ×10 then success → 11 attempts, backoff sequence 0.3, 0.6, 1.2 … capped at 30 s; other track keeps checking;
-  - a poke during backoff → immediate attempt;
-  - reconnect returns but no audio within 3 s → counted as failed;
-  - rate mismatch persisting → 2 rebuilds then guard, `.error` logged once; a reconnect for another reason re-arms it;
-  - stop during: debounce wait, backoff wait, a hanging reconnect (stop returns after the fake is released, which it is because cancellation is observed), the grace period → no reconnect after stop, every source stopped once, status reset;
-  - poke after stop → ignored;
-  - status callback fires on change only.
+  - flap: 4 structural pokes within 2 s → one reconnect per affected track after the debounce;
+  - tick doesn't check while a debounce is pending;
+  - structural poke during an attempt → another attempt after it;
+  - plain poke with nothing changed → no reconnect;
+  - modes: default-device poke → `.followRoute`; coreaudiod restart and `forceReconnect` → `.rebuild`; retries → `.rebuild`;
+  - coreaudiod restart → `reregister()` once;
+  - failure ×10 then success → retry delays 0.3, 0.3, 2, 2, …; the other track keeps being checked;
+  - a poke while waiting to retry → immediate attempt;
+  - attempt returns but no audio in 3 s → counted as failed; audio arrives → recovered;
+  - stall → rebuild; silence with buffers flowing → never a reconnect;
+  - stop during the debounce, a retry wait, a hanging attempt, the grace period → no attempt after stop, `source.stop()` once, status reset;
+  - poke after stop ignored; status callback only on change.

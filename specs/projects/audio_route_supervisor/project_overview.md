@@ -12,14 +12,14 @@ Recent audio PRs share a pattern: we weren't listening for some event Apple send
 
 Replace event-triggered reconnects with one level-triggered supervisor:
 
-- **Anyone can poke it.** Any code — Core Audio listeners, a periodic tick, sleep/wake, an engine noticing something odd, the UI, tests — can dispatch "audio may have changed". The poke carries no meaning beyond a reason for logging. The supervisor debounces, reads the current state, and decides whether to reconnect.
-- **Compare state, don't interpret events.** The supervisor reads a route snapshot (default devices, rates, formats, liveness, tap format, coreaudiod generation) and compares it with what each engine was built for, plus each engine's health (buffer flow). It reconnects only what's out of date or stalled.
-- **One owner** for listener registration (self-healing across coreaudiod restarts and device changes), debounce, serialized reconnects with backoff, and `stop()` coordination.
+- **Anyone in the package can poke it.** Listeners, a periodic tick, the engines and a Force Reconnect button all use one internal `poke`. The poke carries no meaning beyond a reason for logging. The supervisor debounces, reads the current state, and decides whether to reconnect.
+- **Compare state, don't interpret events.** The supervisor reads a small route snapshot (default device IDs and rates, tap format) and compares it with what each engine was built for, plus each engine's health (a buffer-flow watchdog). It reconnects only what's out of date or stalled.
+- **One owner** for listener registration (three listeners, re-registered after a coreaudiod restart), debounce, serialized reconnects with retries, and `stop()` coordination.
 - **Engines keep the "how"** (mic restart-in-place vs. rebuild, tap rebuild, format conversion, gap fill). The supervisor owns the "whether" and "when".
 - **Users finally see failures.** The core exposes a clean, observable status: a pipeline `state` (recording / reconnecting) and a `warnings` bit-set with one bit per track and problem (`no_mic_audio`, `no_system_audio`, `silent_mic_audio`, `silent_system_audio`). The UI that consumes it is its own phase.
 - **Pure audio capture: meeting detection is out of scope.** `AudioActivityMonitor`, `LiveProcessActivitySource`, `MeetingDetector` and auto-stop are not changed, and their coreaudiod-restart recovery (#145/#151) stays exactly as it is. Capture never reads the process list. Shared helpers (`CoreAudioHelpers`) change only additively.
-- **No fewer reconnects than today, at first.** The event-driven code reconnected on every event, and some of those reconnects may have been fixing breakage the state comparison can't see (e.g. a HAL object recreated under the same device UID, a tap tied to the old output's IO). So events that today cause a reconnect stay structural: they mark the affected engine out of date (an epoch bump, or a forced reconnect) rather than relying on the state comparison alone. The only reduction at first comes from debouncing flaps. Dropping any structural reconnect later needs hardware evidence. Decisions are logged, so we can see what the supervisor would have skipped.
-- **Health covers 'flowing but wrong', not just 'stopped'.** Beyond no-callbacks, check that delivered frames match elapsed host time at the declared rate (catches a stretched or choppy track). All-zeros audio raises an informational warning (`silent_*_audio`) and never triggers a reconnect.
+- **No fewer reconnects than today.** Default input/output changes still always reconnect the affected engine (structural pokes). The only reduction is collapsing flaps into one reconnect. All-zeros audio raises an informational warning (`silent_*_audio`) and never triggers a reconnect.
+- **Keep it small.** One reconnect path, three listeners, a 1 s check, a watchdog, never give up, basic UI. No listener per edge case: anything else is caught by the check or the watchdog.
 
 ## Phasing (as requested)
 

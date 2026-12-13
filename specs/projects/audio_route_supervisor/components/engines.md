@@ -32,33 +32,25 @@ Nothing outside `Packages/AudioCapture` uses `CaptureEngine` or `AudioRecorder`'
 
 ## 2. `LiveSystemCaptureEngine`
 
-- **Build info.** New `private let buildInfoBox = Mutex<EngineBuildInfo?>(nil)`; `var buildInfo` reads it.
-  - Set in `start()` and `reconnect(_:)` after `tapHardware.create`, the usable-format check and `startIO` all succeed: `EngineBuildInfo(device: tapHardware.outputFacts(), tap: tapObjectID, aggregate: aggregateDeviceID, tapFormat: StreamShape(sampleRate: format.mSampleRate, channels: format.mChannelsPerFrame))`.
-  - Cleared (`nil`) at the start of `teardownHardware()`/`teardown()` and on any failed attempt.
-- **`TapHardware` seam** gains `var outputFacts: @Sendable () -> DeviceFacts`; live: `LiveRouteSnapshotReader().deviceFacts(defaultOutputID, scope: kAudioDevicePropertyScopeOutput)` (with `id: 0`, all nil, when there is no default output). `FakeTapHardware` returns a settable fixture.
-- **Health.** `let healthProbe = TrackHealthProbe()`. `start()` calls `healthProbe.reset()`. `processEntry` calls, before gap fill and after the permission-checker block:
-  ```swift
-  entry.data.withMemoryRebound(to: Float.self, capacity: sampleCount) {
-      healthProbe.record(hostNanos: AudioConvertHostTimeToNanos(entry.hostTime),
-                         frameCount: frameCount, assumedRate: tapSampleRate,
-                         samples: UnsafeBufferPointer(start: $0, count: sampleCount))
-  }
-  ```
-  (writer thread; the IOProc is unchanged).
-- **`reconnect(_ mode:)`**: today's `reconnect()` body; `mode` is ignored (a system reconnect always rebuilds the tap).
+- **Build info.** `private let buildInfoBox = Mutex<EngineBuildInfo?>(nil)`; `var buildInfo` reads it.
+  - Set in `start()` and `reconnect(_:)` after create, the usable-format check and `startIO` all succeed: `EngineBuildInfo(device: tapHardware.outputFacts() ?? DeviceFacts(id: 0, nominalRate: nil), tap: tapObjectID, tapFormat: TapShape(sampleRate: format.mSampleRate, channels: format.mChannelsPerFrame))`.
+  - Cleared in `teardownHardware()` / `teardown()` and on a failed attempt.
+- **`TapHardware` seam** gains `var outputFacts: @Sendable () -> DeviceFacts?`; live = `LiveRouteSnapshotReader.defaultDeviceFacts(input: false)`; `FakeTapHardware` returns a settable fixture.
+- **Health.** `let healthProbe = TrackHealthProbe()`; `start()` calls `reset()`. In `processEntry` (writer thread), next to the permission-checker block: `healthProbe.record(hostNanos: AudioConvertHostTimeToNanos(entry.hostTime), samples: <the entry's samples>)`. The IOProc is unchanged.
+- **`reconnect(_ mode:)`** = today's `reconnect()` body; `mode` is ignored.
 - Nothing else changes (#123 file semantics, #130 teardown lock, gap fill, converter).
 
 ## 3. `LiveMicCaptureEngine`
 
 ### 3.1 Build info and health
 - `private let buildInfoBox = Mutex<EngineBuildInfo?>(nil)`.
-- Set at the end of `installCaptureGraphAndStart` (covers initial start, config-change restart and rebuild): `EngineBuildInfo(device: reader.deviceFacts(inputID, scope: kAudioDevicePropertyScopeInput))` with the `inputID` already read there. `reader` is an injected `RouteSnapshotReader` (default `LiveRouteSnapshotReader()`).
+- Set at the end of `installCaptureGraphAndStart` (covers initial start, config-change restart and rebuild): `EngineBuildInfo(device: DeviceFacts(id: inputID, nominalRate: inputRate))` from the values that function already reads.
 - Cleared in `teardownEngine()`.
 - `let healthProbe = TrackHealthProbe()`; `start()` calls `reset()`; passed into `MicCaptureSession(url:encoder:onFirstBuffer:healthProbe:)`.
 
 ### 3.2 `MicCaptureSession`
 - `init` gains `healthProbe: TrackHealthProbe?` (nil in existing tests).
-- `processEntry` (writer thread) calls `healthProbe?.record(hostNanos: entry.hostTimeNanos != 0 ? entry.hostTimeNanos : AudioConvertHostTimeToNanos(AudioGetCurrentHostTime()), frameCount: Int(entry.frameCount), assumedRate: entry.sampleRate, samples: UnsafeBufferPointer(start: entry.data, count: Int(entry.frameCount)))` first thing. The tap callback is unchanged.
+- `processEntry` (writer thread) first calls `healthProbe?.record(hostNanos: entry.hostTimeNanos != 0 ? entry.hostTimeNanos : AudioConvertHostTimeToNanos(AudioGetCurrentHostTime()), samples: UnsafeBufferPointer(start: entry.data, count: Int(entry.frameCount)))`. The tap callback is unchanged.
 
 ### 3.3 `reconnect(_ mode:)`
 - `.followRoute`: exactly today's `reconnect()` (stale-request keep, 3 s wait for voice processing, `rebuildUnlessRestarted`, cancellation by Stop).
@@ -81,13 +73,13 @@ logger.error("Mic hardware released after failure; recording continues: \(reason
 - `handleConfigurationChange` ignores notifications while `engine == nil` (existing `ObjectIdentifier(engine) == engineID` guard already does).
 
 ### 3.5 Test seam
-To test 3.3–3.4 without VPIO, add `struct GraphHardware: Sendable` with `build: @Sendable (LiveMicCaptureEngine) throws -> Void` (live: enable VPIO, ducking, `installCaptureGraphAndStart`) and `teardown: @Sendable (LiveMicCaptureEngine) -> Void` (live: today's `teardownEngine` body), plus `timing: MicEngineTiming` (`voiceProcessingSettleTimeout`, `reconnectFirstBufferTimeout`, `restartFirstBufferTimeout`; defaults = today's constants). `init(encoder:reader:graphHardware:timing:)` with defaults. Production behaviour is identical.
+To test 3.3–3.4 without VPIO, the engine gets one injectable closure, `buildGraph: @Sendable (LiveMicCaptureEngine) throws -> Void` (live: today's VPIO enable, ducking and `installCaptureGraphAndStart`), and an injectable `voiceProcessingSettleTimeout` (default 3 s). `init(encoder:buildGraph:voiceProcessingSettleTimeout:)` with defaults; production behaviour is identical.
 
 ## 4. Fakes
 
 `FakeCaptureEngine` gains the new requirements:
 - `reconnect(_ mode:)` records `[ReconnectMode]`; outcome script: `.succeed`, `.fail(n)`, `.hangUntilReleased` (awaits a continuation; resumes with `CancellationError` if the task is cancelled).
-- `buildInfo` settable; `healthProbe` real; `feed(hostNanos:frames:rate:zeros:)` helper.
+- `buildInfo` settable; `healthProbe` real; `feed(hostNanos:zeros:)` helper.
 - `setOnNeedsReconnect` stores the callback; `triggerNeedsReconnect(_:)` calls it.
 - Existing controls unchanged.
 
@@ -96,9 +88,9 @@ To test 3.3–3.4 without VPIO, add `struct GraphHardware: Sendable` with `build
 ## 5. Tests
 
 New:
-- `SystemHealthProbeTests`: `processEntry` with synthetic 441-frame buffers at 44.1 kHz → reading's segment audio ≈ host span; all-zero buffers → zero run; a buffer with assumed rate 48 kHz but 44.1 kHz cadence → `rateVerdict` mismatch.
-- `SystemBuildInfoTests` (with `FakeTapHardware`): set after `start()`; set with the new tap format after a reconnect at 44.1 kHz; nil after a failed attempt and after `stop()`.
-- `MicCaptureSessionTests` addition: probe updated from the writer path, including host time 0 fallback.
-- `LiveMicEngineFailureTests` (with `GraphHardware` fake): failed rebuild keeps `capturingFlag`, session open (a later buffer is written and decodes), `buildInfo == nil`; next `reconnect(.followRoute)` builds at once without waiting; `.rebuild` rebuilds even when the route is current; a config-change restart during the `.rebuild` wait means no extra rebuild; recovery failure calls `onNeedsReconnect`; `stop()` closes the file once.
+- `SystemHealthProbeTests`: `processEntry` with synthetic buffers updates the last-buffer time; all-zero buffers start a zero run; a buffer with sound clears it.
+- `SystemBuildInfoTests` (with `FakeTapHardware`): set after `start()`; updated with the new tap format after a reconnect at 44.1 kHz; nil after a failed attempt and after `stop()`.
+- `MicCaptureSessionTests` addition: the probe is updated from the writer path, including the host-time-0 fallback.
+- `LiveMicEngineFailureTests` (with a fake `buildGraph`): a failed rebuild keeps the capture flag and the session open (a later buffer is written and decodes) and clears `buildInfo`; the next `reconnect` builds at once without waiting; `.rebuild` rebuilds even when the route is current; a config-change restart during the `.rebuild` wait means no extra rebuild; recovery failure calls `onNeedsReconnect`; `stop()` closes the file once.
 
 Existing (must pass unchanged or with mechanical edits only): `SystemReconnectTests`, `SystemFormatChangeTests`, `SystemGapFillTests`, `SystemTeardownTests`, `SystemFormatConverterTests`, `MicReconnectPolicyTests`, `LiveMicCaptureEngineTests`, `MicCaptureSessionTests`, `StartAlignmentTests`, `AudioFrameCountTests`, `EncoderSettingsTests`, `RMSMonitorTests`.

@@ -1,5 +1,5 @@
 ---
-status: complete
+status: draft
 ---
 
 # UI Design: Audio Route Supervisor
@@ -28,7 +28,7 @@ The time-chip row (`RecordingTimeChips`) gains track chips **to the left of** El
 
 `[Mic ▮▮▮▮] [Mac audio ▮▮▮▮] [Elapsed 14:52] [Left 15:08]`
 
-- **Healthy:** each chip shows a track icon (`mic` / `speaker.wave.2`), the kicker label (`MIC`, `MAC AUDIO`) and a small decorative meter (four bars, sage). The meter is animation only (levels stay unwired) and is static under Reduce Motion.
+- **Healthy:** each chip shows a track icon (`mic` / `speaker.wave.2`), the kicker label (`MIC`, `MAC AUDIO`) and a small live dot: **the existing RECORDING badge dot and its ripple, reused in sage** instead of red (minimal new code; the mocks' four-bar meter is superseded). Static under Reduce Motion, as the badge already is.
 - **Warning on a track:** that chip turns red (`noMicAudio`, `silentMicAudio`, `noSystemAudio`) or amber (`silentSystemAudio`). The icon becomes the slashed variant (`mic.slash` / `speaker.slash`) and the meter is replaced by a one-word value: `No audio` or `Silent`. Use the app's existing red-wash and amber-warning chip treatments (the amber is the same as the last-5-minutes "Left" chip).
 - **Reconnecting:** the two track chips are replaced by **one** chip: a small spinner and **"Reconnecting audio…"**.
   - ≤ 5 s: the same light grey pill as Elapsed.
@@ -63,8 +63,8 @@ Chip strings:
 
 | Chip | Label | Value |
 |---|---|---|
-| Mic, healthy | MIC | (meter) |
-| Mac audio, healthy | MAC AUDIO | (meter) |
+| Mic, healthy | MIC | (sage live dot) |
+| Mac audio, healthy | MAC AUDIO | (sage live dot) |
 | `noMicAudio` / `noSystemAudio` | MIC / MAC AUDIO | No audio |
 | `silentMicAudio` / `silentSystemAudio` | MIC / MAC AUDIO | Silent |
 | Reconnecting | — | Reconnecting audio… |
@@ -81,5 +81,5 @@ Chip strings:
 ## 7. Not in this project
 
 - Cards, notifications, menu items, a status tag beside RECORDING (explored, rejected).
-- Real audio level meters.
+- Audio level meters (real or decorative).
 - A post-recording summary of outages on the meeting detail page.

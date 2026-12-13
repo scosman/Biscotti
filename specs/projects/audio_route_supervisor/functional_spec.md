@@ -1,5 +1,5 @@
 ---
-status: complete
+status: draft
 ---
 
 # Functional Spec: Audio Route Supervisor
@@ -13,11 +13,12 @@ This project replaces event-driven reconnects with one **supervisor** that, whil
 ### Principles
 
 1. **Read state; don't interpret events.** A notification never decides what to rebuild. It only wakes the supervisor.
-2. **Anyone can poke.** Any code may say "audio may have changed". Pokes are cheap, idempotent and carry only a reason for logging.
-3. **No fewer reconnects than today.** Every event that reconnects an engine today still reconnects it (a *structural* event). The only reduction is collapsing flaps into one reconnect after the state settles. Removing a structural reconnect later needs hardware evidence.
-4. **Never give up while recording.** A track that can't be recovered keeps retrying with backoff until `stop()`, and is reported.
+2. **Anyone in the package can poke.** Listeners, the timer, the engines and the Force Reconnect button all use one internal `poke`. Pokes are cheap, idempotent and carry only a reason for logging.
+3. **No fewer reconnects than today.** The events that reconnect an engine today (default input or output changed) still always reconnect it (a *structural* poke). The only reduction is collapsing flaps into one reconnect after the state settles.
+4. **Never give up while recording.** A track that can't be recovered keeps retrying until `stop()`, and is reported.
 5. **Engines own the how; the supervisor owns whether and when.** Mic restart-in-place vs. rebuild, tap rebuild, format conversion and gap fill stay in the engines, unchanged.
 6. **Failures are visible.** The recorder publishes a pipeline state and a set of warnings that the UI can show.
+7. **Small.** Three listeners, a 1 s check and a buffer-flow watchdog. Anything else that could break capture is caught by the check or the watchdog, not by a dedicated listener.
 
 ## 2. Scope
 
@@ -35,17 +36,19 @@ This project replaces event-driven reconnects with one **supervisor** that, whil
 - Changing how engines recover (VPIO behaviour, restart-in-place, the tap recipe, the file format, gap-fill math). Ported as-is.
 - Removing voice processing (#118, #66), mic device selection (#116), echo or ducking quality.
 - Pausing recording during sleep (see §6.4).
+- Dedicated handling for sleep/wake, user switching, per-device or per-stream property changes: covered by the 1 s check and the watchdog.
+- A delivered-rate check (frames vs. host time): not built. If hardware ever shows a stream delivering at a rate other than its reported format, add it then.
 
 ## 3. Concepts
 
 | Term | Meaning |
 |---|---|
 | **Poke** | A request to re-check. Has a `reason` (string, for logs). Never carries device data. |
-| **Structural poke** | A poke that marks one or both engines out of date regardless of the snapshot (bumps that engine's epoch). Used for events whose meaning is "what you built on may be gone" (§5). |
+| **Structural poke** | A poke that marks one or both engines out of date regardless of the snapshot (bumps that engine's epoch). Only: default input/output changed, coreaudiod restarted, Force Reconnect. |
 | **Route snapshot** | The audio state relevant to capture, read fresh by the supervisor (§4.2). |
-| **builtFor** | The snapshot fields and epoch an engine was (re)built against, recorded at build time. |
-| **Epoch** | A per-engine counter. Structural pokes bump it. An engine whose `builtFor.epoch` is older than the current epoch is out of date. |
-| **Health** | Per-engine buffer-flow facts: time of last callback, measured delivery rate, whether recent audio was exact zeros (§4.3). |
+| **builtFor** | The snapshot fields an engine was (re)built against, recorded by the engine at build time. |
+| **Epoch** | A per-engine counter. Structural pokes bump it. An engine built at an older epoch is out of date. |
+| **Health** | Per-engine buffer-flow facts: time of the last buffer, and whether recent audio was exact zeros (§4.3). |
 
 ## 4. Behaviour
 
@@ -57,136 +60,102 @@ This project replaces event-driven reconnects with one **supervisor** that, whil
 
 ### 4.2 The check
 
-Triggered by any poke, and by a **1 s tick**.
+Triggered by any poke (after a **300 ms** debounce; further pokes restart the wait) and by a **1 s tick** (skipped while a debounce is pending).
 
-1. **Debounce:** wait **300 ms** after the latest poke (further pokes restart the wait, up to a **2 s** maximum delay, so a stream of pokes can't starve the check). The tick does not debounce.
-2. **Read the snapshot:**
-   - default input device: object ID, UID, alive, nominal rate, input stream format (rate, channels);
-   - default output device: object ID, UID, alive, nominal rate, output stream format;
-   - system tap: format (rate, channels), whether the tap and the aggregate device objects still exist;
-   - epochs for mic and system.
-   Any read that fails is recorded as "unknown". Unknown counts as a mismatch only for the engine it belongs to.
-3. **Decide per engine** (§4.4). Reconnect the engines that need it, one at a time, system first (the system reconnect is fast and the mic reconnect may wait up to 3 s for voice processing).
-4. **Update status** (§7).
-5. **Log** the decision (§9).
+1. **Read the snapshot:**
+   - default input device: object ID, nominal rate;
+   - default output device: object ID, nominal rate;
+   - the system tap's format (rate, channels).
+   A read that fails is ignored for that check (no reconnect on unreadable data; real breakage shows up as a stall).
+2. **Decide per engine** (§4.4). Reconnect the engines that need it, one at a time, system first (the system reconnect is fast; the mic reconnect may wait up to 3 s for voice processing).
+3. **Update status** (§7).
+4. **Log** the decision (§9).
 
-### 4.3 Health
+### 4.3 Health (the watchdog)
 
-Each engine reports, cheaply and without locks on the real-time thread:
-
-- **Last callback time** (host clock).
-- **Delivery rate:** frames received ÷ host seconds elapsed over a **5 s** sliding window, measured from buffer timestamps. Windows that span a reconnect are discarded.
-- **Silence:** whether every sample since a given time was exactly 0.0.
-
-Derived conditions:
+Each engine's writer thread records, per buffer: the buffer's host time, and whether every sample in it was exactly 0.0. Real-time threads are unchanged.
 
 | Condition | Rule | Effect |
 |---|---|---|
-| **Stalled** | No callback for **3 s** while the engine should be capturing (not mid-reconnect) | Reconnect; `no_*_audio` warning |
-| **Rate mismatch** | Measured rate differs from the rate the engine is using by more than **±5%** over a full window | Reconnect (re-reads the format); logged with the measured and expected rates. **Loop guard:** after 2 consecutive rate-triggered reconnects that leave the mismatch in place, rate mismatches stop triggering reconnects for that engine until its next reconnect for another reason; logged at `.error`, and recording continues |
-| **Silent** | Exact zeros for **10 s** (system) or **5 s** (mic) | `silent_*_audio` warning only; never reconnects |
-
-Rationale for the rate check: real mismatches are ≥8% (48 vs 44.1 kHz) and up to 67% (48 vs 16 kHz); clock drift between hardware is far below 0.1%. It catches the "buffers flow but at the wrong rate" case (#88, #157's open question) that no notification reports, and the log line answers that open hardware question directly.
+| **Stalled** | No buffer for **3 s** while the engine should be capturing (counted from the later of the last buffer and the last reconnect) | Reconnect (rebuild); `no_*_audio` warning |
+| **Silent** | Exact zeros for **5 s** (mic) or **10 s** (system) | `silent_*_audio` warning only; never reconnects |
 
 ### 4.4 Reconnect decision
 
-**System engine** is reconnected if any of:
+First match wins, per engine:
 
-- its epoch is stale (structural poke);
-- default output device object ID or UID differs from `builtFor`;
-- default output device is not alive;
-- default output nominal rate or stream format differs from `builtFor`;
-- tap format differs from `builtFor` (rate or channel count);
-- the tap or aggregate device object no longer exists;
-- stalled, or rate mismatch.
+1. The engine has no hardware built (a previous attempt failed) → reconnect (rebuild).
+2. Its epoch is stale (structural poke) → reconnect, with the mode the poke asked for (§5).
+3. Default device object ID differs from `builtFor` (input for the mic, output for the system) → reconnect (follow route).
+4. Default device nominal rate differs from `builtFor` by ≥ 1 Hz → reconnect (rebuild).
+5. System only: tap format (rate or channels) differs from `builtFor` → reconnect (rebuild).
+6. Stalled → reconnect (rebuild).
+7. Otherwise keep.
 
-**Mic engine** is reconnected if any of:
+An output-device change alone does **not** reconnect the mic (as today; voice processing follows the default device itself).
 
-- its epoch is stale (structural poke);
-- default input device object ID or UID differs from `builtFor`;
-- default input device is not alive;
-- default input nominal rate or stream format differs from `builtFor`;
-- stalled, or rate mismatch.
+Reconnect modes:
+- **Follow route** is today's `reconnect()` exactly: the mic may keep a current engine (`MicReconnectPolicy`) and waits up to 3 s for voice processing to restart the graph in place (#129).
+- **Rebuild** never keeps the mic engine, but still waits up to 3 s for a voice-processing restart before rebuilding (so voice processing is never disabled mid-reconfiguration, #124). For the system engine both modes are the same.
 
-An output-device change alone does **not** reconnect the mic (as today; voice processing follows the default device itself). The mic's `reconnect()` keeps its current behaviour: `MicReconnectPolicy` may keep, await, or rebuild, and it waits for the voice-processing configuration-change path to restart the graph in place (#129).
-
-Object IDs are compared, not just UIDs: a device can be destroyed and recreated under the same UID during a route change (`phase9_validation_findings.md` §2).
+A track counts as recovering from its first attempt until **audio actually flows again**. An attempt that returns but delivers no buffer within 3 s counts as failed.
 
 ### 4.5 Retries
 
-- A failed reconnect is retried with backoff: 0.3 s, 0.6 s, 1.2 s, … capped at **30 s**, forever, until it succeeds or `stop()`.
-- A new poke or a changed snapshot during backoff triggers an immediate attempt (and resets the backoff).
+- A failed attempt is retried after **0.3 s**, again after **0.3 s** (today's two fast retries), then every **2 s**, forever, until it succeeds or `stop()`.
+- A new poke during the wait triggers an immediate attempt.
 - While a track is failing, the other track keeps recording; its own checks continue.
 - Gap fill is unchanged: when audio resumes, the engine writes silence for the gap so the tracks stay aligned.
 
 ### 4.6 Engine-internal recovery stays
 
-The mic engine's `AVAudioEngineConfigurationChange` handling (startup restart #94, restart-in-place #129) stays inside the engine. It also pokes the supervisor (non-structural) so the supervisor re-checks after the engine has recovered.
+The mic engine's `AVAudioEngineConfigurationChange` handling (startup restart #94, restart-in-place #129) stays inside the engine. If that recovery fails, the engine releases its hardware **but keeps the recording file open** and pokes the supervisor, which retries. (Today a failed mic recovery ends the mic track.)
 
 ### 4.7 Stop
 
 `stop()` is the only place that ends the supervisor:
 
-1. Stop accepting pokes; cancel the tick, debounce and any backoff wait.
-2. Wait for a reconnect in progress to finish (as #123 does today).
-3. Remove every listener.
+1. Stop accepting pokes; cancel the tick, the debounce and any retry wait.
+2. Cancel and wait for a reconnect in progress (as today: a cancelled mic reconnect does not rebuild).
+3. Remove the listeners.
 4. Stop the engines and close the files (unchanged).
 
-`stop()` must return within about 1 s of a reconnect finishing; a debounce or backoff wait must never delay it.
+A debounce or retry wait never delays `stop()`.
 
 ## 5. Signals
 
-Every signal is a poke. **S** = structural (bumps an epoch). Listeners are registered by the supervisor while recording only.
+| Signal | Source | Poke |
+|---|---|---|
+| Default output device changed | `kAudioHardwarePropertyDefaultOutputDevice` listener | structural, system, follow route |
+| Default input device changed | `kAudioHardwarePropertyDefaultInputDevice` listener | structural, mic, follow route |
+| coreaudiod restarted | `kAudioHardwarePropertyServiceRestarted` listener | structural, both, rebuild; the three listeners are registered again |
+| Mic recovery failed | engine callback (§4.6) | plain |
+| Force Reconnect | `AudioRecorder.forceReconnect(reason:)` (ManualTestApp button) | structural, both, rebuild |
+| Tick | 1 s timer | check |
 
-| Signal | Source | Kind | Epoch bumped |
-|---|---|---|---|
-| Default output device changed | `kAudioHardwarePropertyDefaultOutputDevice` | **S** | system |
-| Default input device changed | `kAudioHardwarePropertyDefaultInputDevice` | **S** | mic |
-| Device list changed | `kAudioHardwarePropertyDevices` | poke | — |
-| coreaudiod restarted | `kAudioHardwarePropertyServiceRestarted` | **S** | both |
-| Nominal rate changed (current default input and output) | `kAudioDevicePropertyNominalSampleRate` | poke | — |
-| Stream layout or format changed (current defaults) | `kAudioDevicePropertyStreams`, `kAudioDevicePropertyStreamConfiguration`, the stream objects' `kAudioStreamPropertyVirtualFormat` | poke | — |
-| Device died (current defaults) | `kAudioDevicePropertyDeviceIsAlive` | **S** | the engine on it |
-| Catch-all device change (current defaults) | `kAudioDevicePropertyDeviceHasChanged` | poke | — |
-| Hog mode changed (current defaults) | `kAudioDevicePropertyHogMode` | poke | — |
-| Tap format changed | `kAudioTapPropertyFormat` on our tap (if it notifies; logged either way) | poke | — |
-| Our aggregate device died | `kAudioDevicePropertyDeviceIsAlive` on our aggregate | **S** | system |
-| Mic engine configuration change | `AVAudioEngineConfigurationChange` (engine handles it first, §4.6) | poke | — |
-| Woke from sleep | `NSWorkspace.didWakeNotification` | **S** | both |
-| User session became active | `NSWorkspace.sessionDidBecomeActiveNotification` | **S** | both |
-| Tick | 1 s timer | check | — |
-| Engine health | stalled / rate mismatch (§4.3) | check | — |
-| Public poke | `AudioRecorder.audioMayHaveChanged(reason:)` | poke | — |
-| Public force | `AudioRecorder.forceReconnect(_:reason:)` | **S** | the given tracks |
-
-Per-device listeners follow the current default devices: when a check sees a new default device, it removes the listeners on the old one and registers them on the new one. After coreaudiod restarts, every listener is registered again. A listener that fails to register is logged and retried at the next check; the tick covers the gap.
-
-`NSWorkspace` notifications are delivered to the supervisor by an injected source, so `AudioCapture` tests stay free of AppKit.
+Everything else (rate or format changes on the same device, a device dying, our tap or aggregate disappearing, sleep/wake, user switching) is caught by the tick's snapshot comparison or the stall watchdog. A listener that fails to register is logged and retried at the next check.
 
 ## 6. Edge cases
 
 ### 6.1 Flaps
-AirPods removal can move the default input AirPods → built-in → AirPods → built-in within about 2 s. Each structural poke bumps the epoch; the debounce collapses them into one check and one reconnect against the settled route. Expected: one reconnect per settled change, not one per event.
+AirPods removal can move the default input AirPods → built-in → AirPods → built-in within about 2 s. Each structural poke bumps the epoch; the debounce collapses them into one check and one reconnect against the settled route.
 
 ### 6.2 Our own changes
-`ensureOutputRateMatchesInput` changes the output device's rate during a mic build. This is a rate change, which is a plain poke, not structural. The system engine reconnects only if the tap format or output format now differs from its `builtFor`. A mic rebuild that changes the output rate mid-recording therefore causes at most one system reconnect.
+`ensureOutputRateMatchesInput` changes the output device's rate during a mic build. The system engine sees a nominal-rate difference at the next check and reconnects once.
 
 ### 6.3 coreaudiod restart
-Every object ID becomes invalid and all listeners are lost. The structural poke reconnects both engines. If the restart notification itself is missed, the tick catches it: object IDs change, devices read as not alive, or callbacks stop (stall).
+All objects and listeners are gone. The structural poke reconnects both engines and the listeners are registered again. If the notification itself is missed, the watchdog catches the stopped buffers within 3 s.
 
 ### 6.4 Sleep and wake
-Recording continues across sleep (no pause). On wake, both engines reconnect. Gap fill uses the host clock, which does not advance during sleep, so the tracks stay aligned with each other but are shorter than wall-clock time by the sleep duration. Accepted.
+Recording continues across sleep (no pause). After wake, the check sees any changed device, and the watchdog catches stopped buffers. The host clock does not advance during sleep, so a sleep never looks like a stall, and the tracks stay aligned with each other but are shorter than wall-clock time by the sleep. Accepted.
 
 ### 6.5 Fast user switching
-While the session is inactive, the hardware belongs to the other session: callbacks stop. `no_*_audio` warnings may be raised. On becoming active, both engines reconnect.
+While the session is inactive, buffers stop: `no_*_audio` is raised and retries continue every 2 s until the hardware is back.
 
-### 6.6 Snapshot read failures
-A failing read is "unknown" and counts as a mismatch for that engine only, so the engine reconnects (with backoff if it keeps failing). Reads never block on a lock (no HAL calls under a lock, as in #151).
+### 6.6 Stop during anything
+Stop during the debounce, a retry wait, a reconnect, or a listener callback: stop wins, nothing is rebuilt afterwards, no listener is left registered, and stop returns promptly (§4.7).
 
-### 6.7 Stop during anything
-Stop during debounce, backoff, a reconnect, or a listener callback: stop wins, nothing is rebuilt afterwards, no listener is left registered, and stop returns promptly (§4.7).
-
-### 6.8 Pokes before start or after stop
+### 6.7 Pokes before start or after stop
 Ignored, no error.
 
 ## 7. Status API
@@ -228,43 +197,40 @@ The exact field names and the idle representation are architecture decisions; th
 
 ```swift
 // AudioRecorder
-public func audioMayHaveChanged(reason: String)   // poke; safe from any thread/actor
-public func forceReconnect(_ tracks: Tracks, reason: String)  // structural; .mic, .system, or both
+public func forceReconnect(reason: String)   // structural poke for both tracks; no-op unless recording
 ```
 
-Both are no-ops when not recording. Existing public API (`start`, `stop`, `stateStream`, permissions, probe) is unchanged.
+Existing public API (`start`, `stop`, `stateStream`, permissions, probe, `live()`) is unchanged.
 
 ## 9. Logging
 
-Subsystem `net.scosman.biscotti.audiocapture`, new category `Supervisor`, all at `.notice` so they persist (per `hardware_debugging_workflow.md`):
+Subsystem `net.scosman.biscotti.audiocapture`, new category `Supervisor`, at `.notice` so they persist (failures at `.error`):
 
 - each poke (reason, structural or not);
-- each check: the snapshot fields that differ from each engine's `builtFor`, health conditions, and the decision per engine (`keep` with reason, or `reconnect` with reason);
-- reconnect start, result, duration; backoff schedule;
+- each check where something changed: the snapshot fields that differ from `builtFor`, health conditions, and the decision per engine;
+- reconnect start, result, duration; retry schedule;
 - warning raised or cleared;
-- listener registration and re-registration, including failures;
-- the measured delivery rate whenever a rate check runs after a reconnect or a rate poke.
+- listener registration, including failures.
 
 ## 10. What is replaced, kept and removed
 
 | Today | After |
 |---|---|
-| `LiveDeviceChangeProvider` (two default-device listeners) | Replaced by the supervisor's listener set (§5) |
-| `DeviceChangeProvider` / `DeviceChangeEvent` test seam | Replaced by injectable seams for the snapshot reader, the poke sources and the clock |
-| `AudioRecorder.handleDeviceChange`, `reconnectSystemEngineWithRetry`, `reconnectMicEngineWithRetry` (fixed 3 attempts, then give up) | Replaced by the supervisor's decision and retry loop (never gives up) |
+| `LiveDeviceChangeProvider` (two default-device listeners) | Replaced by the supervisor's three listeners (§5) |
+| `DeviceChangeProvider` / `DeviceChangeEvent` test seam | Replaced by injectable seams for the snapshot reader, the listener source and the clock |
+| `AudioRecorder.handleDeviceChange`, `reconnectSystemEngineWithRetry`, `reconnectMicEngineWithRetry` (3 attempts, then give up) | Replaced by the supervisor's decision and retry loop (never gives up) |
 | `CaptureEngine.reconnect()` on both engines, `MicReconnectPolicy`, restart-in-place, `SystemFormatConverter`, gap fill, `teardownLock` | **Kept unchanged** |
-| Engines | Gain: `builtFor` (recorded at build) and health reporting |
-| #157, #109 | Closed as superseded once this lands; #157's `ac_output_rate_flip` manual test is carried over |
+| Engines | Gain: `builtFor` (recorded at build) and a small health probe; the mic keeps its file after a failed rebuild |
+| #157, #109 | Closed as superseded once this lands |
 
 ## 11. Constraints
 
 - macOS 15+, Swift 6 strict concurrency, the existing package boundaries.
-- Real-time threads (IOProc, mic tap) do no locking, allocation or logging for health; they store a few atomics.
+- Real-time threads (IOProc, mic tap) are unchanged; health is recorded on the writer threads.
 - No Core Audio calls while holding a lock.
-- Listener removal uses the stored listener block (the #151 fix); listener helpers are added next to the existing ones, not by changing them.
-- Cost: the 1 s tick reads about 15 properties. Negligible.
-
+- Listener removal uses the stored listener block (the #151 fix); new helpers are added next to the existing ones.
 - No runtime switch back to the old event-driven path. Before/after hardware comparisons use a build of `main`.
+- Known cost vs. main: the 300 ms debounce adds up to 0.3 s to the system-track gap on a single device switch; a flap now causes one system reconnect instead of one per event.
 
 ## 12. Testing plan
 
@@ -272,45 +238,45 @@ Subsystem `net.scosman.biscotti.audiocapture`, new category `Supervisor`, all at
 
 | Risk | Unit test | Manual test |
 |---|---|---|
-| Track alignment after reconnects (gap fill) | Real AAC files through the real 48 → 24 kHz path: N supervisor-driven reconnects, decoded mic − system within 0.1 s | Route-change scenarios, measured with `aac_track_report.py` |
-| Gap fill on silence: no false fills during normal or silent capture | Exact-zero input for 30 s, no gap fill written, no warnings except `silent_*` | Plain 5-minute recording: no gap fills, tracks within 0.05 s |
+| Track alignment after reconnects (gap fill) | Real AAC files through the real 48 → 24 kHz path: supervisor-driven reconnects, decoded mic − system within 0.1 s | Route-change scenarios, measured with `aac_track_report.py` |
+| Gap fill on silence: no false fills during normal or silent capture | Exact-zero input for 30 s: no gap fill, no warnings except `silent_*` | Plain 5-minute recording: no gap fills, tracks within 0.05 s |
 | Flaps cause extra reconnects | AirPods-removal replay (4 events in 2 s) gives exactly one reconnect per engine | AirPods in and out ×3 |
-| A structural reconnect is lost compared with today | For every event that reconnects today, the same event still reconnects | — |
-| Stop hangs or rebuilds after stop | Stop during debounce, backoff, system reconnect, mic voice-processing wait, listener callback | Bluetooth off then Stop within 1–2 s ×3 |
-| Give-up regressions | Reconnect failing 10 times, then succeeding; never stops trying; the other track unaffected | — |
-| False stall during silence or a reconnect | Silence (exact zeros, buffers flowing) never stalls; no `no_*_audio` inside the reconnect window | — |
-| Rate check false positives and loops | Bursty delivery, drift of 0.1%, window across a reconnect: no mismatch. 48 vs 44.1/24/16 kHz: mismatch. A persistent mismatch stops after 2 reconnects | Output rate flip 48 ↔ 44.1 kHz mid-recording |
-| Format change mid-recording | Existing `SystemFormatChangeTests`, driven through a supervisor reconnect | AirPods call mode / 44.1 kHz device |
-| Listener leaks | Every listener added is removed at stop and on device switch (fake HAL counts) | Listener-removal log check |
-| coreaudiod restart | Structural poke and the missed-notification path (IDs change on the tick) both reconnect both engines | `sudo killall coreaudiod` mid-recording |
-| Sleep/wake | Wake poke reconnects both; alignment holds | Close the lid for 30 s mid-recording |
-| Our own rate change (`ensureOutputRateMatchesInput`) | At most one system reconnect | — |
-| Status correctness | Each warning's raise and clear rules (§7); state stays `.reconnecting` through backoff; no `no_*_audio` on a switch that recovers within 5 s; quiet (non-zero) audio never raises `silent_*` | Status shown live in ManualTestApp |
+| A reconnect is lost compared with today | Every default-device change still reconnects the affected engine | — |
+| Stop hangs or rebuilds after stop | Stop during debounce, retry wait, system reconnect, mic voice-processing wait | Bluetooth off then Stop within 1–2 s ×3 |
+| Give-up regressions | Reconnect failing 10 times, then succeeding; retry schedule 0.3, 0.3, 2, 2…; the other track unaffected | — |
+| Mic failure ends the track (main's behaviour) | Failed mic rebuild keeps the file; a later attempt records into it | — |
+| False stall during silence or a reconnect | Silence (exact zeros, buffers flowing) never stalls; no `no_*_audio` inside an ordinary switch | — |
+| Same-device rate or format change (#88) | Nominal-rate and tap-format differences reconnect the system engine | Change the output's format in Audio MIDI Setup mid-recording |
+| coreaudiod restart | Structural poke reconnects both and re-registers listeners; without the poke, the watchdog does | `sudo killall coreaudiod` mid-recording |
+| Sleep/wake | (watchdog and snapshot cases above) | Close the lid for 30 s mid-recording |
+| Our own rate change (`ensureOutputRateMatchesInput`) | One system reconnect | — |
+| Listener leaks | Every listener added is removed at stop and re-added once after a restart (fake counts) | — |
+| Status correctness | Each warning's raise and clear rules (§7); `.reconnecting` through retries; quiet (non-zero) audio never `silent_*` | Status shown live in ManualTestApp |
 
 ### 12.2 Carrying over existing tests
 
-Every existing `AudioCapture` test file keeps passing. Files that use the device-change seam (`RouteChangeTests`, parts of `AudioRecorderTests`) are adapted to the new seams with the same scenarios and assertions; none is deleted without a replacement that covers the same case. Phase 3 is an explicit audit: a table mapping every old test to where it lives now.
+Every existing `AudioCapture` test keeps passing. Tests that use the device-change seam (`RouteChangeTests`, parts of `AudioRecorderTests`) are adapted to the new seams with the same scenarios and assertions; none is deleted without a replacement covering the same case. Phase 3 includes an audit table mapping every old test to where it lives now.
 
 ### 12.3 Manual tests
 
-Extend the existing Audio Capture script (no new script, no rewrite). All existing `ac_*` steps stay. New steps (IDs indicative):
+Extend the existing Audio Capture script (no new script, no rewrite). All existing `ac_*` steps stay. Seven new recordable steps:
 
-- `ac_output_rate_flip` (from #157): flip the output 48 ↔ 44.1 kHz mid-recording.
-- `ac_airpods_flap`: AirPods in and out ×3; one reconnect per change; mic gap no worse than #129's numbers.
-- `ac_default_input_switch_alive`: two mics plugged in; switch the default in System Settings; the mic follows.
+- `ac_plain_baseline`: 5-minute recording, no device changes: no reconnects, no gap fills, tracks within 0.05 s.
+- `ac_output_format_change`: change the default output's format in Audio MIDI Setup (48 ↔ 44.1 kHz) mid-recording; the system track continues at the right speed.
+- `ac_output_format_check`: the measurements and log lines for the previous step.
+- `ac_airpods_flap`: AirPods in and out ×3; one reconnect per settled change; mic gaps no worse than #129's numbers.
 - `ac_coreaudiod_restart_capture`: `sudo killall coreaudiod` mid-recording; both tracks recover.
 - `ac_sleep_wake`: close the lid for 30 s mid-recording; both tracks recover.
-- `ac_force_reconnect`: the ManualTestApp button; one reconnect per track; tracks aligned.
-- `ac_status_warnings`: unplug the only USB mic, mute the input, stop all playback; the expected warnings appear and clear.
+- `ac_status_warnings`: mute the input, unplug the only USB mic, stop all playback; the expected state and warnings appear and clear.
 
-ManualTestApp additions: show `state` and `warnings` live on the Audio Capture tab, a Force Reconnect button, and the output-rate flip helper from #157. If the script later needs an overhaul, it is done in two steps: first old and new steps together, then removing the old ones.
+ManualTestApp: a one-line live status (state and warnings) on the Audio Capture tab and a Force Reconnect button. If the script later needs an overhaul, it is done in two steps: first old and new steps together, then removing the old ones.
 
 The staleness rule applies: every `ac_*` step whose behaviour can change is reset to `not-run`. `md_*` steps are not reset (meeting detection is untouched).
 
 ## 13. Phasing (detailed in the implementation plan)
 
-1. **Core:** the supervisor, snapshot, health, epochs, status API and public pokes, with full unit tests against fakes. Not yet wired to live recording.
-2. **Port:** wire the supervisor into `AudioRecorder`, move the existing triggers onto it, add the new signals from §5, remove the old route-change path.
-3. **Tests:** carry over and adapt every existing test, with the audit table; the new risk tests from §12.1.
-4. **Manual Test App:** the new steps, live status, Force Reconnect, the rate-flip helper; reset affected `ac_*` steps.
-5. **UI:** show `state` and `warnings` in the app (recording screen and menu bar). Its design is decided in that phase.
+1. **Core:** the supervisor, snapshot, health probe, epochs and status, with unit tests against fakes. Not yet wired to live recording.
+2. **Port:** engine changes, live listeners and snapshot reader, wire into `AudioRecorder`, remove the old route-change path.
+3. **Tests:** carry over and adapt every existing test, with the audit table; the remaining risk tests from §12.1.
+4. **Manual Test App:** the new steps, live status, Force Reconnect; reset affected `ac_*` steps.
+5. **UI:** chips, sidebar note and menu bar text (`ui_design.md`).

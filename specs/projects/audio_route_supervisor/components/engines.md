@@ -44,7 +44,7 @@ Nothing outside `Packages/AudioCapture` uses `CaptureEngine` or `AudioRecorder`'
 
 ### 3.1 Build info and health
 - `private let buildInfoBox = Mutex<EngineBuildInfo?>(nil)`.
-- Set at the end of `installCaptureGraphAndStart` (covers initial start, config-change restart and rebuild): `EngineBuildInfo(device: DeviceFacts(id: inputID, nominalRate: inputRate))` from the values that function already reads.
+- Set at the end of `installCaptureGraphAndStart` (covers initial start, config-change restart and rebuild), through `recordGraphStarted(input:route:)`: `EngineBuildInfo(device: DeviceFacts(id: inputID, nominalRate: rate))`. `inputID` is the default input that function reads before it installs the tap. The nominal rate is read again after `engine.start()`, falling back to the value read before it, so the next check compares the snapshot with the device as it runs while capturing rather than as it was before voice processing started.
 - Cleared in `teardownEngine()`.
 - `let healthProbe = TrackHealthProbe()`; `start()` calls `reset()`; passed into `MicCaptureSession(url:encoder:onFirstBuffer:healthProbe:)`.
 
@@ -55,7 +55,8 @@ Nothing outside `Packages/AudioCapture` uses `CaptureEngine` or `AudioRecorder`'
 ### 3.3 `reconnect(_ mode:)`
 - `.followRoute`: exactly today's `reconnect()` (stale-request keep, 3 s wait for voice processing, `rebuildUnlessRestarted`, cancellation by Stop).
 - `.rebuild`: skips `keepsEngineForStaleRequest`; still waits up to `voiceProcessingSettleTimeout` for a configuration-change restart (protects against #124: never disable voice processing while it reconfigures); then `rebuildUnlessRestarted(since:waited:force: true)`, which rebuilds even if `MicReconnectPolicy` would keep the engine, unless the graph generation changed during the wait (voice processing already restarted it).
-- **No engine built** (`engine == nil`, after a failed attempt): both modes skip all waits and build at once on `engineQueue` (`buildAndStartEngineOrThrow()`); there is no voice-processing unit to wait for.
+- **No graph built** (`buildInfo == nil`, after a failed attempt released the hardware): both modes skip all waits and build at once on `engineQueue` (`buildAndStartEngineOrThrow()`); there is no voice-processing unit to wait for. The check is on `buildInfo`, not `engine`, so it also holds for a graph builder that never creates an `AVAudioEngine` (the test seam, §3.5).
+- **Hardware released during the wait:** the voice-processing wait in both modes also ends when the engine's own configuration-change recovery fails and releases the hardware meanwhile (`buildInfo` becomes nil). No restart can follow, so the reconnect then builds at once, as above, instead of waiting out the timeout.
 
 ### 3.4 Failure keeps the recording (behaviour change)
 Today a failed rebuild and `failCapture` close the session and clear `capturingFlag`, ending the mic track. New `releaseHardwareKeepingSession(_ reason: String)` on `engineQueue`:

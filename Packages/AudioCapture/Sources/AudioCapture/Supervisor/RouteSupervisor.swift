@@ -372,7 +372,7 @@ extension RouteSupervisor {
             // The attempt delivered no audio, so it failed (functional spec
             // §4.4). Counting it keeps `attempts` and `no…Audio` right when
             // the mic keeps losing its hardware after each reconnect.
-            fail(track, why: "hardware released while waiting for audio", now: now)
+            fail(track, why: "hardware released while waiting for audio", now: now, retryingNow: true)
             let failures = tracks[track].recovery?.attempts ?? 0
             await attempt(track, mode: .rebuild, reason: "retry \(failures + 1)")
         } else if tracks[track].epoch != tracks[track].builtEpoch {
@@ -423,17 +423,21 @@ extension RouteSupervisor {
         publishStatus()
     }
 
-    private func fail(_ track: Track, why: String, now: UInt64) {
+    /// Counts a failed attempt and schedules the next one. `retryingNow` is
+    /// for a caller that retries straight away: the retry is due at once and
+    /// the log says so, instead of naming a wait that will not happen.
+    private func fail(_ track: Track, why: String, now: UInt64, retryingNow: Bool = false) {
         guard var recovery = tracks[track].recovery else { return }
         recovery.attempts += 1
         recovery.hadFailedAttempt = true
         recovery.awaitingAudioSinceNanos = nil
-        let delay = timing.retryDelay(afterFailures: recovery.attempts).wholeNanoseconds
+        let delay = retryingNow ? 0 : timing.retryDelay(afterFailures: recovery.attempts).wholeNanoseconds
         recovery.nextAttemptNanos = now + delay
         tracks[track].recovery = recovery
         let failures = recovery.attempts
+        let next = retryingNow ? "retrying now" : "next in \(formatSeconds(delay))s"
         logger.error(
-            "Reconnect \("\(track)", privacy: .public) failed (attempt \(failures, privacy: .public)): \(why, privacy: .public); next in \(formatSeconds(delay), privacy: .public)s"
+            "Reconnect \("\(track)", privacy: .public) failed (attempt \(failures, privacy: .public)): \(why, privacy: .public); \(next, privacy: .public)"
         )
     }
 

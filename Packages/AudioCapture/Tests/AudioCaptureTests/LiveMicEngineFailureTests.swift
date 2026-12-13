@@ -138,53 +138,6 @@ struct LiveMicEngineFailureTests {
 
 // MARK: - Rig
 
-/// A graph builder without voice processing: it installs the session's tap
-/// (kept so a test can deliver buffers into it) and records the graph as
-/// started, or throws when told to.
-final class FakeMicGraph: Sendable {
-    static let input = DeviceFacts(id: 10, nominalRate: 48000)
-
-    private struct State {
-        var builds = 0
-        var failuresRemaining = 0
-        var tap: (@Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void)?
-    }
-
-    private let state = Mutex(State())
-
-    var builds: Int {
-        state.withLock { $0.builds }
-    }
-
-    func failNextBuilds(_ count: Int) {
-        state.withLock { $0.failuresRemaining = count }
-    }
-
-    /// The `buildGraph` closure body. Runs on the engine's queue.
-    func build(_ engine: LiveMicCaptureEngine) throws {
-        let fails = state.withLock { locked -> Bool in
-            locked.builds += 1
-            guard locked.failuresRemaining > 0 else { return false }
-            locked.failuresRemaining -= 1
-            return true
-        }
-        if fails { throw CaptureError.micEngineFailed("fake graph build failed") }
-        let tap = try engine.makeSessionTapHandler()
-        state.withLock { $0.tap = tap }
-        engine.recordGraphStarted(input: Self.input, route: nil)
-    }
-
-    /// Delivers one tone buffer into the current tap at host time `seconds`.
-    func deliver(atSeconds seconds: UInt64) throws {
-        let buffer = try MicCaptureTestHelpers.toneBuffer()
-        guard let tap = state.withLock({ $0.tap }) else {
-            Issue.record("No graph has installed a tap")
-            return
-        }
-        tap(buffer, MicCaptureTestHelpers.timestamp(seconds: seconds))
-    }
-}
-
 /// An engine on `FakeMicGraph` writing a temporary file.
 private final class MicFailureRig: Sendable {
     let url = MicCaptureTestHelpers.temporaryRecording()

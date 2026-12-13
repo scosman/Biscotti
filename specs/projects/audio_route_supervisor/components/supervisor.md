@@ -271,7 +271,7 @@ scheduleRetryWake()        // retryTimer fires .retryDue at the earliest nextAtt
 `continueRecovery(track, r)` (a recovering track with no new audio):
 ```
 if let since = r.awaitingAudioSinceNanos:                       // an attempt returned; waiting for audio
-    if engine.buildInfo == nil:        fail(track, "hardware released while waiting for audio")   // the attempt delivered no audio (§4.4)
+    if engine.buildInfo == nil:        fail(track, "hardware released while waiting for audio", retryingNow: true)   // the attempt delivered no audio (§4.4); retried at once
                                        await attempt(track, mode: .rebuild, reason: "retry \(r.attempts + 1)")  // rebuild now
     else if epoch != builtEpoch:       await attempt(track, mode: requestedMode[track], …)  // structural poke: a default-device change stays .followRoute (#129)
     else if now − since > stall:       fail(track, "no audio after reconnect")              // else: grace
@@ -335,7 +335,7 @@ if status != PipelineStatus() { status = PipelineStatus(); onStatus(status) }
 | attempt | `Reconnect <track> start: mode=<m> reason=<r> attempt=<n>` |
 | returned | `Reconnect <track> returned in <s>s; waiting for audio` |
 | recovered | `Reconnect <track> recovered after <s>s, <n> attempt(s)` |
-| failure (.error) | `Reconnect <track> failed (attempt <n>): <error>; next in <s>s` |
+| failure (.error) | `Reconnect <track> failed (attempt <n>): <error>; next in <s>s` (`; retrying now` when the rebuild follows at once: hardware released while waiting for audio) |
 | status | `Status: <state> warnings=[…]` |
 | listeners | `Listener registered|failed|recovered: <selector>`, on change only (failed at .error) |
 

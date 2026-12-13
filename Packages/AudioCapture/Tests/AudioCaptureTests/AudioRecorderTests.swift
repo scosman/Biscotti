@@ -136,6 +136,8 @@ struct AudioRecorderTests {
         #expect(!receivedStates.isEmpty)
         #expect(receivedStates[0].isRecording == true)
         #expect(receivedStates[0].startTimestamp > 0)
+
+        await ctx.recorder.stop()
     }
 
     @Test("Idle state before start")

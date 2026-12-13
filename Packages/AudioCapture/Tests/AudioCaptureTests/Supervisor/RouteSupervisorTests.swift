@@ -148,6 +148,19 @@ struct RouteSupervisorTests {
         #expect(harness.mic.reconnectCount == 0)
     }
 
+    @Test("a same-device tap format change found by the tick rebuilds the system engine once")
+    func tapFormatChangeRebuildsSystem() async {
+        let harness = await Harness.started()
+        let changed = TapShape(sampleRate: 44100, channels: 2)
+        harness.reader.snapshot.tapFormat = changed
+        harness.system.setReconnectBuildInfo(EngineBuildInfo(device: Harness.output, tap: Harness.tapID, tapFormat: changed))
+        await harness.advance(.seconds(1))
+        #expect(harness.system.reconnectModes == [.rebuild])
+        await harness.advance(.seconds(3))
+        #expect(harness.system.reconnectCount == 1)
+        #expect(harness.mic.reconnectCount == 0)
+    }
+
     @Test("an engine with no hardware is rebuilt")
     func noHardwareRebuilds() async {
         let harness = await Harness.started()

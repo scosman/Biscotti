@@ -324,10 +324,7 @@ extension RouteSupervisor {
         let health = captureEngine.healthProbe.reading()
         let now = clock.nowNanos()
         if let recovery = tracks[track].recovery {
-            // Audio since the latest attempt returned recovers the track, also
-            // audio that resumes while waiting to retry after a no-audio failure.
-            let lastBuffer = health.lastBufferHostNanos ?? 0
-            if let since = recovery.awaitingAudioSinceNanos ?? recovery.lastReturnedNanos, lastBuffer > since {
+            if Self.audioResumed(recovery, health: health) {
                 // Still decide below: a structural poke may have arrived while
                 // this track was waiting for audio.
                 recovered(track, now: now)
@@ -427,7 +424,33 @@ extension RouteSupervisor {
             tracks[track].recovery?.lastReturnedNanos = nil
             fail(track, why: error.localizedDescription, now: clock.nowNanos())
         }
+        recoverIfAudioResumed(Track.allCases.filter { $0 != track })
         publishStatus()
+    }
+
+    /// Whether audio has arrived since the latest attempt returned: the rule
+    /// that ends a recovery. Also audio that resumes while waiting to retry
+    /// after a no-audio failure.
+    private static func audioResumed(_ recovery: Recovery, health: TrackHealthReading) -> Bool {
+        guard let since = recovery.awaitingAudioSinceNanos ?? recovery.lastReturnedNanos else { return false }
+        return (health.lastBufferHostNanos ?? 0) > since
+    }
+
+    /// Ends the recovery of each of `tracks` whose audio has resumed. An
+    /// attempt can block the loop for seconds (a mic rebuild after a device
+    /// change took 7.7 s on hardware), and the other track's recovery is
+    /// otherwise ended only at the next check: the status published when the
+    /// attempt returns would then count its age and show `no…Audio` for a
+    /// track whose audio came back long before. The decision for the track
+    /// still runs at the next check.
+    private func recoverIfAudioResumed(_ tracks: [Track]) {
+        let now = clock.nowNanos()
+        for track in tracks {
+            guard let recovery = self.tracks[track].recovery,
+                  Self.audioResumed(recovery, health: engine(for: track).healthProbe.reading())
+            else { continue }
+            recovered(track, now: now)
+        }
     }
 
     /// Counts a failed attempt and schedules the next one. `retryingNow` is

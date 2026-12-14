@@ -28,6 +28,52 @@ struct RouteSupervisorStallStatusTests {
         #expect(harness.mic.reconnectModes == [.rebuild])
     }
 
+    /// An AirPods connect: the system reconnects first and its audio returns
+    /// at once; the mic reconnect then blocks the loop for longer than
+    /// `noAudioWhileReconnecting` (7.7 s on hardware). The system track is
+    /// recovered before the status is published, so `noSystemAudio` never
+    /// shows.
+    @Test("a long mic reconnect shows no noSystemAudio when the system audio came back")
+    func longMicAttemptNoFalseSystemWarning() async {
+        let harness = await Harness.started()
+        harness.mic.setReconnectHangs(true)
+        await harness.fire(Harness.outputChanged)
+        await harness.fire(Harness.inputChanged)
+        await harness.advance(.milliseconds(300)) // 0.3: system reconnected, mic attempt held
+        #expect(harness.system.reconnectCount == 1)
+        #expect(harness.mic.isReconnectHanging)
+
+        await harness.advance(.seconds(8)) // system audio flows throughout
+        harness.mic.setReconnectHangs(false)
+        harness.mic.releaseHangingReconnect()
+        await harness.settle()
+        await harness.advance(.seconds(2)) // mic audio after its reconnect recovers it
+
+        #expect(!harness.statuses.all.contains { $0.warnings.contains(.noSystemAudio) })
+        #expect(harness.statuses.latest == PipelineStatus())
+    }
+
+    /// The same, with no system audio after its reconnect: the warning must
+    /// still show when the mic attempt returns.
+    @Test("a long mic reconnect still shows noSystemAudio when the system audio did not come back")
+    func longMicAttemptRealSystemWarning() async {
+        let harness = await Harness.started()
+        harness.mic.setReconnectHangs(true)
+        await harness.fire(Harness.outputChanged)
+        await harness.fire(Harness.inputChanged)
+        await harness.advance(.milliseconds(300))
+        #expect(harness.system.reconnectCount == 1)
+        #expect(harness.mic.isReconnectHanging)
+
+        harness.signal[.system] = .noBuffers
+        await harness.advance(.seconds(8))
+        harness.mic.setReconnectHangs(false)
+        harness.mic.releaseHangingReconnect()
+        await harness.settle()
+
+        #expect(harness.statuses.latest.warnings.contains(.noSystemAudio))
+    }
+
     @Test("when both tracks stall, both warnings are raised together and never blink")
     func bothStallNoBlink() async {
         let harness = await Harness.started()

@@ -225,7 +225,7 @@ struct SupervisorHumanScenarioVerdictsTests {
                 Fixtures.reconnect("mic", time: 10.3, reason: "structural poke"),
                 [Fixtures.poke(11, "default input changed", structural: "mic")],
                 Fixtures.reconnect("system", time: 12, reason: "device rate changed", mode: "rebuild"),
-                [Fixtures.line(13, "Mic gap fill: 2.4s (57600 frames)", category: "LiveMicCapture")],
+                [Fixtures.line(13, "Mic gap fill: 3.66s (87840 frames)", category: "LiveMicCapture")],
                 [Fixtures.poke(25, "default input changed", structural: "mic")],
                 Fixtures.reconnect("mic", time: 25.3, reason: "default device switched")
             )
@@ -253,7 +253,7 @@ struct SupervisorHumanScenarioVerdictsTests {
         #expect(failed == [
             "AirPods switched the mic: 0 default-input change(s)",
             "System reconnects for a device change (2) ≤ its device changes (1)",
-            "Mic gaps at most 3.0 s: 4.10 s",
+            "Mic gaps at most 4.0 s: 4.10 s",
             "Every reconnect recovered: still recovering at stop: mic",
             "Status at stop: reconnecting, noMicAudio"
         ])

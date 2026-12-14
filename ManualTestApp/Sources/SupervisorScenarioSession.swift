@@ -53,14 +53,14 @@ final class SupervisorScenarioSession {
         }
         do {
             try prepareFolder()
-            try await tone.start()
             if scenario.id == SupervisorScenario.micMute.id {
                 // `silentMicAudio` needs exact digital zeros from the mic. The
                 // voice-processing echo canceller takes the speaker output as
                 // its reference, so with the tone playing a muted mic may not
                 // come out exactly zero.
-                tone.setSilenced(true)
+                await tone.setSilenced(true)
             }
+            try await tone.start()
         } catch {
             WiredScripts.releaseActiveRecorder(recorder)
             await tone.stop()
@@ -244,10 +244,10 @@ final class SupervisorScenarioSession {
                 await recorder?.forceReconnect(reason: "ManualTestApp scenario")
                 marks.reconnectAt = now
             case .silenceTone:
-                tone.setSilenced(true)
+                await tone.setSilenced(true)
                 marks.toneOffAt = now
             case .resumeTone:
-                tone.setSilenced(false)
+                await tone.setSilenced(false)
                 marks.toneOnAt = now
             case .changeOutputRate, .restoreOutputRate:
                 return try await changeRate(back: action == .restoreOutputRate, time: now)

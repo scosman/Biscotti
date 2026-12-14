@@ -147,9 +147,13 @@ public enum SupervisorScenarioVerdicts {
         return ScenarioVerdict(checks: checks, notes: notes)
     }
 
-    /// The longest mic gap fill allowed when AirPods connect or disconnect
-    /// (#129 measured about 2.5 s on connect, 1.2 s on disconnect).
-    public static let maxAirPodsMicGap: TimeInterval = 3
+    /// The longest mic gap fill allowed when AirPods connect or disconnect.
+    /// #129 measured about 2.5 s on connect, 1.2 s on disconnect, when voice
+    /// processing still restarted itself on the new device. Since then every
+    /// AirPods reconnect has been a full rebuild: 1.4–3.7 s on connect with
+    /// audio playing from another app during the switch, about 1 s on
+    /// disconnect (2026-12-13).
+    public static let maxAirPodsMicGap: TimeInterval = 4
 
     /// AirPods in and out: no track reconnects for a device change more often
     /// than its default device changed (the flap rule, as on main), every

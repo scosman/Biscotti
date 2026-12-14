@@ -59,6 +59,7 @@ Cross-project items and feature ideas that are not part of an active spec projec
   - Option to save summaries and transcripts as markdown files in a folder outside the app, kept up to date automatically. This gives two things almost for free:
     1. Read access on mobile, if the default folder is in iCloud Drive.
     2. Obsidian integration: a vault is just markdown in folders.
+  - UI principle: this is a power-user feature, so many settings are fine, but the default flow must be simple. Turning it on should take one toggle plus picking a folder from the suggested options, with good defaults for everything else. Put the rest (what to export, naming, conflict behaviour, and so on) under an "Advanced" disclosure or similar.
   - Layout: one folder per meeting, with the summary and the transcript inside.
   - Setting for what to export: summary only, or summary and transcript.
   - Folder picker with a clear design that highlights these options:

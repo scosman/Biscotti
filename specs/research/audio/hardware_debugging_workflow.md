@@ -4,6 +4,8 @@ How to diagnose, fix and validate audio-capture behaviour on real hardware. It w
 
 For mic-user / meeting-detection blips (auto-stop countdown on a short dropout) use the ManualTestApp playbook and its log analysis in [§7](#7-meeting-detection-playbook-how-claude-analyses-the-log).
 
+To see why and when a track reconnected during a recording, read the route supervisor's log: [§8](#8-supervisor-decisions).
+
 The loop:
 
 1. **Evidence first.** Before you read code, get the facts: the recording files on disk and the unified log for that recording. Diagnose from them.
@@ -102,6 +104,8 @@ How to use the numbers:
   - system **short** (−0.98 s) after AirPods changed the output twice → system reconnect gaps not filled
 - **bytes/sec profile:** a rough activity signal. Silence encodes to about 250 B/s, speech to several KB/s. Zeros mean nothing was written. A step change can show where a device changed.
 - Gap fills from the log must add up: the sum of the fill lengths should equal the wall time missing from the track.
+
+**Do not time events by playing the raw `.aac` in a player.** Raw ADTS has no duration or seek index, so players (and Core Audio's `afinfo` "estimated duration") guess them from the bitrate of the first frames. A system track that starts near-silent and then plays music is badly mis-timed: Core Audio estimated a 77.48 s `system.aac` at 1458.6 s, and a music pause at 53 s showed at 1:14 in a player (2026-12-13). The ManualTestApp writes `mic.m4a` / `system.m4a` next to the AAC files after Stop Recording and after each scenario's verdict, for listening only (`ListeningCopies`: every frame decoded in order, so the timing is exact). Listen to those; measure with `Tools/aac_track_report.py`.
 
 Other tools, when they are needed: `afinfo` / `afconvert` (they fail in the sandbox with `AudioFileOpenURL failed`; run them outside the sandbox), or `ffprobe`/`sox` if installed, for decoded-sample checks (RMS per window, finding digital silence runs). The human listening to the audio is still useful for quality, but alignment and duration errors are not audible on one track; measure them.
 
@@ -226,3 +230,71 @@ If a resume looks missed or late, check whether Core Audio told us. AudioCapture
 ```
 
 No `Listener fired: obj=<new obj> IsRunningInput` for the returning process → Core Audio never reported it (or we had no listener: look for its obj ID in a `Reconcile … added=` line). A listener fire with no `Snapshot changed` showing it in `mic=[…]` → the monitor's snapshot did not see `IsRunningInput` true. For a real Biscotti run, the AppCore side is in category `Detection`: `Auto-stop countdown begin: 10s`, `Auto-stop countdown cancelled: reason=keepRecording|micUsersResumed|recordingStopped`, `Auto-stop countdown fired: reason=fired`, and `Received .allMicUsersStopped|.micUsersResumed -- …` when an event caused no countdown change.
+
+## 8. Supervisor decisions
+
+While recording, one route supervisor (`Packages/AudioCapture/Sources/AudioCapture/Supervisor/`, design in `specs/projects/audio_route_supervisor/`) decides when each track reconnects. Events only wake it: three listeners (default output, default input, coreaudiod restarted), a 1 s check and a buffer-flow watchdog. Each check compares the default devices and the system tap's format with what each engine was built for, and looks at each engine's last-buffer time. Every decision is logged at `.notice` (failures `.error`), subsystem `net.scosman.biscotti.audiocapture`, category `Supervisor`, so these lines persist without the §1 setup:
+
+```
+/usr/bin/log show --style compact --start '<recording start>' --predicate \
+  'subsystem == "net.scosman.biscotti.audiocapture" AND category == "Supervisor"'
+```
+
+Drop the category clause to see the engines' own lines (`Mic gap fill`, `System gap fill`, `Mic setup:`) between them.
+
+### Line format
+
+| Line | Meaning |
+|---|---|
+| `Supervisor started` / `Supervisor stopped` | One recording's supervision; nothing runs between recordings |
+| `Listener registered\|failed\|recovered: <name>` | Listener changes only (`default output device`, `default input device`, `coreaudiod restarted`). A routine re-registration after a restart is not logged. `failed` is `.error`; the check then re-registers at each tick (`Retrying listener registration at each check until it succeeds`, once) |
+| `Poke: <reason> structural=[<tracks>] mode=<followRoute\|rebuild>` | Something asked for a check. Reasons: `default output changed` (system, followRoute), `default input changed` (mic, followRoute), `coreaudiod restarted` (both, rebuild), `ManualTestApp button` (Force Reconnect: both, rebuild), `ManualTestApp scenario` (the `ac_sup_force_reconnect` scenario: the same), `mic recovery failed: <error>` (plain, `structural=[]`). The check runs 300 ms after the last poke |
+| `Poke for <track> arrived during its reconnect; the route is compared at the next check` | A default-device change during that track's reconnect: the reconnect serves it (flap rule). If the reconnect built for an older device, the next check's `default device switched` follows it |
+| `Check <track>: reconnect (<reason>) mode=<m> built=#<id>@<rate>Hz current=#<id>@<rate>Hz [builtTap=… currentTap=…]` | A decision, logged when it changes. Reasons: `no hardware built`, `structural poke`, `default device switched`, `device rate changed`, `tap format changed`, `stalled <s>s`. `current=unreadable` means the read failed (never a reason to reconnect) |
+| `Check <track>: keep` | At the first check, and back to normal after a reconnect |
+| `Reconnect <track> start: mode=<m> reason=<r> attempt=<n>` | An attempt. `reason=retry <n>` follows a failed attempt; `reason=structural poke while waiting for audio` is a new structural poke that arrived while the last attempt waited for audio |
+| `Reconnect <track> returned in <s>s; waiting for audio` | The engine call returned; the track is not recovered until a buffer arrives (3 s limit) |
+| `Reconnect <track> recovered after <s>s, <n> attempt(s)` | Audio flows again; `<s>` is from the first attempt |
+| `Reconnect <track> failed (attempt <n>): <error>; next in <s>s` | `.error`. Retries wait 0.3 s, 0.3 s, then 2 s forever until it works or Stop; a poke retries at once. `no audio within 3.00s of reconnecting` means the attempt returned but no buffer came |
+| `Status: <recording\|reconnecting> warnings=[…] raised=[…] cleared=[…]` | What `CaptureState` (and the ManualTestApp status line) shows. Names: `no_mic_audio`, `no_system_audio`, `silent_mic_audio`, `silent_system_audio`. The log uses these snake_case names; the ManualTestApp status line and the step prompts use the camelCase `CaptureWarnings` names (`noMicAudio`, `silentSystemAudio`, …) |
+
+### What normal looks like
+
+- **Plain recording:** `Supervisor started`, three `Listener registered`, one `Check system: keep` and one `Check mic: keep` at the first check, then nothing until `Supervisor stopped`, except `Status: recording warnings=[silent_system_audio]` while nothing plays (after 10 s of exact zeros; cleared when audio plays).
+- **One device switch:** `Poke: default output changed …` → about 0.3 s later `Check system: reconnect (structural poke) mode=followRoute` → `Reconnect system start` → `returned` → `recovered` within about a second, and `Status: reconnecting` → `Status: recording` with no `no_*` warning. A mic switch is the same with `default input changed`; its reconnect can take up to about 3 s while voice processing reconfigures.
+- **AirPods flap** (the input changes several times within about 2 s): no track reconnects for a device change more often than main, which reconnects once per default-device change. Count each track's `Reconnect <track> start` lines with `reason=structural poke`, `reason=structural poke while waiting for audio` or `reason=default device switched`, and compare the count with that track's `Poke: default input changed` (mic) or `Poke: default output changed` (system) lines; it must not be higher. A mic reconnect that spans the flap serves the later pokes (`arrived during its reconnect`). Reconnects for `device rate changed` (rule 4), `tap format changed` (rule 5), `stalled` (watchdog), `no hardware built` or `retry` (recovery) are specified behaviour and do not count; note them separately. A system `device rate changed` reconnect when AirPods connect usually comes from the Bluetooth profile switch (A2DP → HFP), not from us. Our own output-rate change happens only during a mic graph build and is logged as `Mic output rate request: … status=0` (category `LiveMicCapture`; AirPods usually refuse it); name that line if it is there.
+- **Same-device format change** (Audio MIDI Setup, 48 ↔ 44.1 kHz): no poke; within 1 s `Check system: reconnect (device rate changed)` (or `(tap format changed)`), mode `rebuild`.
+- **coreaudiod restart:** `Poke: coreaudiod restarted structural=[mic,system] mode=rebuild`, both tracks reconnect and recover. A later device change logs a `Poke` line, which shows the listeners were registered again. If the restart notification is missed, the watchdog's `stalled` checks catch both tracks within about 3 s.
+- **Sleep/wake:** the host clock stops during sleep, so a sleep is not a stall. After wake, any changed device is followed by the check, and stopped buffers by the watchdog (`stalled`). Both tracks are shorter than wall time by the sleep but stay aligned with each other.
+- **A failing track:** `failed … next in 0.30s`, `0.30s`, then `2.00s` forever, `no_<track>_audio` raised, the other track unaffected. On recovery the engine's gap fill writes silence for the outage (`Mic gap fill` / `System gap fill` in the engine log), so the tracks stay aligned.
+- **Known: back-to-back mic rebuilds without backoff.** If the mic's voice-processing recovery fails right after each rebuild, the engine releases its hardware while the supervisor waits for audio. The supervisor counts that attempt as failed and rebuilds at once: repeating `Poke: mic recovery failed: …`, `Reconnect mic failed (attempt <n>): hardware released while waiting for audio; retrying now`, `Reconnect mic start: mode=rebuild reason=retry <n+1>`, with no 0.3 s or 2 s wait between them, and `no_mic_audio` raised. This is accepted by the design (each rebuild is a real attempt). It is not a supervisor bug: report the error text from the `mic recovery failed` lines and the `com.apple.avfaudio` lines around them.
+
+### The `ac_sup_*` supervisor scenarios
+
+The Audio Capture tab shows the live status (`Recording · <state> · <warnings>`) and a **Force Reconnect** button (a structural rebuild poke for both tracks). After `ac_crash_safety_check` come one-click scenarios (`SupervisorScenario` in `Packages/BiscottiKit/Sources/ManualTestKit/Scripts/SupervisorScenarios.swift`). **Run** starts a fresh recording into `~/Documents/ManualTestApp/Captures/<step id>/`, plays a quiet 440 Hz test tone through the default output (so the system track has known content; it comes from an `afplay` child process, never from an audio engine in the app, because Biscotti plays nothing itself while it records and an in-app output changes the results: see the note below the tables), shows every step of the scenario with the current one highlighted (a person icon marks the human's steps; a command has a Copy button), and stops: automatic scenarios by themselves (Stop before the end aborts one: "Stopped early — not recorded"), human-assisted ones when the human presses **Stop** (their last step is open-ended, with a cap; Stop also works at any earlier point, and what was recorded is checked). It then puts back anything it changed (output rate, default output, input mute: also when the app quits mid-run, not after a crash) and checks the result itself. Nobody runs a CLI or reads the log for these steps. A run that cannot start (another recording running, an output that lacks 44.1 or 48 kHz) shows why and records nothing, so an earlier result stands. Start and Stop Recording refuse while a scenario records (the refusal marks that step failed; the intro says to leave them alone).
+
+The checks read, in-process: the two track files (ADTS frame lengths, a Swift port of `Tools/aac_track_report.py`, plus the decoded audio for presence and tone pitch), the audiocapture log since the recording started (`OSLogStore(scope: .currentProcessIdentifier)`, `.notice` and above: the lines in the table above plus `Mic gap fill` / `System gap fill` / `Mic output rate request`), and the status line's history from `stateStream()`. Times are relative to when `start()` returned; the tracks' t = 0 is the `First mic buffer delivered` line just before it, and track-time windows (tone pitch, audio after a wake) are shifted by that. The verdict is recorded with the step (pass/fail plus one line per check); **Copy details and log lines** puts the verdict, the status history and the relevant log lines on the pasteboard for a bug report. The rules are `SupervisorScenarioVerdicts` (`Packages/BiscottiKit/Sources/ManualTestKit/RecordingAnalysis/`), unit-tested in `ManualTestKitTests`. Every verdict first checks that the log holds this recording's `Supervisor started` line.
+
+Automatic (no human):
+
+| Step | What the app does | Pass if |
+|---|---|---|
+| `ac_sup_baseline` | Records 3 min, no changes | No reconnects, no gap fills, no failed listener, status never `reconnecting` or warning, mic − system within ±0.1 s (neither track empty), tone at 440 Hz ±3 % (median crossing spacing, so a short gap in a window does not skew it) at the start and end |
+| `ac_sup_force_reconnect` | Force Reconnect at 10 s, stops at 30 s | Exactly one `structural poke` reconnect per track, after the press; all recovered; status showed `reconnecting` and ends `recording` with no missing-audio warning; aligned (gap fills noted) |
+| `ac_sup_silent_system` | Silences the tone at 10 s, resumes it at 30 s | No `silentSystemAudio` while the tone plays; it shows 8–15 s after the tone stops and clears within 5 s of it resuming; no reconnects |
+| `ac_sup_output_rate` | Sets the default output's nominal rate to its other rate (48 ↔ 44.1 kHz, from the rate it has once recording runs: the mic engine can move it at start) at 10 s and back at 22 s, reading the device's actual rate before each; puts back the pre-run rate after stop | A system `device rate changed` or `tap format changed` reconnect within 6 s of each change (a change the output had already made, after a mic rebuild moved it, fails as such); `Mic output rate request` lines noted; all recovered; aligned; tone at 440 Hz before, between and after. Not run when the output lacks 44.1 or 48 kHz |
+
+Human-assisted (timings are guidance; the checks count and order events rather than timing them, and a reconnect in progress at Stop gets up to 8 s to finish):
+
+| Step | The human | Pass if |
+|---|---|---|
+| `ac_sup_airpods` | Talks; AirPods out of the case and in, back, out and in, back (about 1½ min) | At least one `default input changed` poke; per track, reconnects for a device change (`structural poke`, `structural poke while waiting for audio`, `default device switched`) no more than that track's `Poke: default input\|output changed` lines (other reasons and `Mic output rate request` lines noted); mic gap fills at most 4 s (#129: about 2.5 s on connect, 1.2 s on disconnect, when voice processing still restarted itself; full rebuilds since then: 1.4–3.7 s on connect with audio playing, about 1 s on disconnect); all recovered; status ends normal. Reveals `mic.aac` in Finder |
+| `ac_sup_airpods_listen` | Listens to that `mic.aac` | Voice there throughout apart from short gaps (the one listening question) |
+| `ac_sup_coreaudiod_restart` | Runs `sudo killall coreaudiod` (Copy button); the app waits for `Poke: coreaudiod restarted`, then switches the default output to another built-in, USB or Bluetooth device (never AirPlay, a display, an aggregate or a virtual device) and back | Both tracks reconnect and recover after the restart; no listener left failed; a `default output changed` poke after the restart (listeners back); both tracks have audio in their last 5 s; status ends normal |
+| `ac_sup_sleep_wake` | Closes the lid about 15 s, opens and unlocks (built-in display only) | The Mac slept (since recording start, the suspending clock fell behind the continuous one by 5 s or more, so an early lid close counts); both tracks have audio after the wake (placed in the tracks by the awake time before it), at least 2 s of it; aligned; all recovered; status ends normal |
+| `ac_sup_mic_mute` | Talks; the app mutes the default input if it can (else asks the human), then unmutes, and puts the input's original mute setting back at the end. The tone is silenced for this one: the echo canceller uses the speaker output as its reference, so a muted mic might not come out exactly zero with it playing | `silentMicAudio` shows, then clears, and is not showing at stop |
+
+**Test audio must come from another process.** On 2026-12-13, `ac_sup_airpods` with the tone from an `AVAudioEngine` in the ManualTestApp gave AirPods-connect mic gaps of 6.56 s and 4.03 s. The same build with Apple Music playing gave 1.39 s. In the log, voice processing's switch of the AirPods to their call profile (SCO) waited on the in-app tone engine (`AUVP BT in-ear voice processing initialization time 1642 ms`; the tone engine stopped and reconnected to the AirPods several times), and on one connect the new mic engine stopped and restarted once SCO engaged. The tone engine's restarts also moved the AirPods output between 48 and 24 kHz, which gave extra system `device rate changed` reconnects. `TestTonePlayer` now plays the tone with `/usr/bin/afplay`.
+
+A failing scenario's recording stays in its folder: measure it with `python3 Tools/aac_track_report.py ~/Documents/ManualTestApp/Captures/<step id>` and read the log as above when the copied details are not enough.
+

@@ -33,6 +33,27 @@ public func makeAudioProcess(
     )
 }
 
+// MARK: - CaptureState test convenience
+
+public extension CaptureState {
+    /// A recording-in-progress snapshot carrying the given supervisor
+    /// status, for `FakeRecorder(stateValues:)` / `makeCoreFixture(stateValues:)`.
+    static func recording(
+        state: PipelineState = .recording,
+        warnings: CaptureWarnings = []
+    ) -> CaptureState {
+        CaptureState(
+            isRecording: true,
+            elapsed: 1,
+            micLevel: 0,
+            systemLevel: 0,
+            startTimestamp: 0,
+            state: state,
+            warnings: warnings
+        )
+    }
+}
+
 // MARK: - RecordingStartupState test convenience
 
 public extension RecordingStartupState {

@@ -7,6 +7,9 @@
 /// - `.instruction`: passive text the human reads and follows.
 /// - `.humanQuestion`: a yes/no question the human answers, with an optional note.
 /// - `.autoCheck`: an automated assertion the harness runs and displays the result.
+/// - `.scenario`: a one-click recorded scenario. The runner shows every cue in
+///   `cues` while it runs (the current one highlighted) with a Stop button, and
+///   records the returned outcome — pass or fail, with its detail as the note.
 public enum TestStep: Sendable, Identifiable {
     case action(
         id: String,
@@ -16,6 +19,12 @@ public enum TestStep: Sendable, Identifiable {
     case instruction(id: String, text: String)
     case humanQuestion(id: String, prompt: String)
     case autoCheck(id: String, label: String, check: @Sendable () async -> CheckOutcome)
+    case scenario(
+        id: String,
+        label: String,
+        cues: [ScenarioCue],
+        run: @Sendable (_ context: ScenarioContext) async -> ScenarioOutcome
+    )
 
     public var id: String {
         switch self {
@@ -23,6 +32,7 @@ public enum TestStep: Sendable, Identifiable {
         case let .instruction(id, _): id
         case let .humanQuestion(id, _): id
         case let .autoCheck(id, _, _): id
+        case let .scenario(id, _, _, _): id
         }
     }
 
@@ -36,7 +46,7 @@ public enum TestStep: Sendable, Identifiable {
     public var isRecordable: Bool {
         switch self {
         case .instruction: false
-        case .action, .humanQuestion, .autoCheck: true
+        case .action, .humanQuestion, .autoCheck, .scenario: true
         }
     }
 }

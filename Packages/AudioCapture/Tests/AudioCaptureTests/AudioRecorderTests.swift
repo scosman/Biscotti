@@ -19,7 +19,6 @@ struct AudioRecorderTests {
             break
         }
 
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
 
         // Engines were stopped.
@@ -45,7 +44,6 @@ struct AudioRecorderTests {
         defer { TestRecorderFactory.cleanup(ctx) }
 
         try await ctx.recorder.start(paths: ctx.paths)
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
 
         do {
@@ -72,7 +70,6 @@ struct AudioRecorderTests {
         #expect(ctx.systemEngine.startCount == 1)
         #expect(ctx.micEngine.startCount == 1)
 
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
     }
 
@@ -104,7 +101,6 @@ struct AudioRecorderTests {
         try await ctx.recorder.start(paths: ctx.paths)
         #expect(ctx.systemEngine.startCount == retriedStarts + 1)
 
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
     }
 
@@ -120,7 +116,6 @@ struct AudioRecorderTests {
         try await ctx.recorder.start(paths: ctx.paths)
         #expect(ctx.micEngine.startCount == 1)
 
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
     }
 
@@ -142,7 +137,7 @@ struct AudioRecorderTests {
         #expect(receivedStates[0].isRecording == true)
         #expect(receivedStates[0].startTimestamp > 0)
 
-        ctx.deviceChangeProvider.finish()
+        await ctx.recorder.stop()
     }
 
     @Test("Idle state before start")
@@ -167,6 +162,25 @@ struct AudioRecorderTests {
         #expect(idle.micLevel == 0)
         #expect(idle.systemLevel == 0)
         #expect(idle.startTimestamp == 0)
+        #expect(idle.state == .recording)
+        #expect(idle.warnings.isEmpty)
+    }
+
+    @Test("CaptureState defaults state and warnings, and carries them when given")
+    func captureStateStatusFields() {
+        let plain = CaptureState(isRecording: true, elapsed: 1, micLevel: 0, systemLevel: 0, startTimestamp: 5)
+        #expect(plain.state == .recording)
+        #expect(plain.warnings.isEmpty)
+
+        let warned = CaptureState(
+            isRecording: true, elapsed: 1, micLevel: 0, systemLevel: 0, startTimestamp: 5,
+            state: .reconnecting, warnings: [.noMicAudio, .silentSystemAudio]
+        )
+        #expect(warned.state == .reconnecting)
+        #expect(warned.warnings.contains(.noMicAudio))
+        #expect(warned.warnings.contains(.silentSystemAudio))
+        #expect(!warned.warnings.contains(.noSystemAudio))
+        #expect(warned != plain)
     }
 
     @Test("CapturePaths stores URLs correctly")
@@ -181,13 +195,6 @@ struct AudioRecorderTests {
 
         #expect(paths.micAAC == micAAC)
         #expect(paths.systemAAC == sysAAC)
-    }
-
-    @Test("DeviceChangeEvent equality")
-    func deviceChangeEventEquality() {
-        #expect(DeviceChangeEvent.outputChanged == DeviceChangeEvent.outputChanged)
-        #expect(DeviceChangeEvent.inputChanged == DeviceChangeEvent.inputChanged)
-        #expect(DeviceChangeEvent.outputChanged != DeviceChangeEvent.inputChanged)
     }
 
     @Test("start() throws micPermissionDenied when denied")
@@ -218,7 +225,6 @@ struct AudioRecorderTests {
         #expect(ctx.systemEngine.startCount == 1)
         #expect(ctx.micEngine.startCount == 1)
 
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
     }
 
@@ -265,7 +271,6 @@ struct AudioRecorderTests {
 
         try await ctx.recorder.start(paths: ctx.paths)
         ctx.systemEngine.setWriteError(-50)
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
 
         #expect(await ctx.recorder.lastSystemWriteError == -50)
@@ -279,7 +284,6 @@ struct AudioRecorderTests {
 
         try await ctx.recorder.start(paths: ctx.paths)
         ctx.micEngine.setWriteError(-43)
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
 
         #expect(await ctx.recorder.lastMicWriteError == -43)
@@ -294,7 +298,6 @@ struct AudioRecorderTests {
         try await ctx.recorder.start(paths: ctx.paths)
         ctx.systemEngine.setWriteError(-50)
         ctx.micEngine.setWriteError(-43)
-        ctx.deviceChangeProvider.finish()
         await ctx.recorder.stop()
 
         #expect(await ctx.recorder.lastSystemWriteError == -50)

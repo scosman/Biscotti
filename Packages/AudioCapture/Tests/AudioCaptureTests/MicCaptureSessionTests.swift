@@ -237,6 +237,38 @@ struct MicCaptureSessionTests {
                 "File duration \(fileDurationSec)s should be close to \(expectedDurationSec)s after reconnect gap fill")
     }
 
+    /// The route supervisor's stall watchdog and silence warnings read what
+    /// the writer records here, once per buffer it takes from the ring.
+    @Test("The health probe records each written buffer, falling back to the current host time")
+    func healthProbeRecordsWriterBuffers() throws {
+        let url = temporaryRecording()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let probe = TrackHealthProbe()
+        let session = try MicCaptureSession(url: url, encoder: .voice, onFirstBuffer: nil, healthProbe: probe)
+        defer { session.close() }
+        let tap = session.makeTapHandler()
+
+        let silence = try toneBuffer()
+        let silentSamples = try #require(silence.floatChannelData?[0])
+        silentSamples.update(repeating: 0, count: Int(silence.frameLength))
+        tap(silence, timestamp(seconds: 2))
+        session.flushWriter()
+        let twoSeconds = AudioConvertHostTimeToNanos(timestamp(seconds: 2).hostTime)
+        #expect(probe.reading() == TrackHealthReading(lastBufferHostNanos: twoSeconds, zeroRunStartHostNanos: twoSeconds))
+
+        try tap(toneBuffer(), timestamp(seconds: 3))
+        session.flushWriter()
+        let threeSeconds = AudioConvertHostTimeToNanos(timestamp(seconds: 3).hostTime)
+        #expect(probe.reading() == TrackHealthReading(lastBufferHostNanos: threeSeconds, zeroRunStartHostNanos: nil))
+
+        // No valid host time on the callback: recorded at the current time.
+        let before = AudioConvertHostTimeToNanos(AudioGetCurrentHostTime())
+        try tap(toneBuffer(), AVAudioTime(sampleTime: 0, atRate: 24000))
+        session.flushWriter()
+        let last = try #require(probe.reading().lastBufferHostNanos)
+        #expect(last >= before)
+    }
+
     // MARK: - Helpers
 
     /// Uses a unique file without activating a microphone or requiring permission.

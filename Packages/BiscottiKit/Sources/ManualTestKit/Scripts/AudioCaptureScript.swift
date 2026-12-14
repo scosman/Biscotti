@@ -6,7 +6,9 @@
 public extension TestScript {
     /// Audio Capture test script — covers permissions, dual-stream recording,
     /// file validation, playback quality, route-change resilience, meeting
-    /// open/close mid-capture, mega experiment, and crash safety.
+    /// open/close mid-capture, mega experiment, crash safety, and the route
+    /// supervisor scenarios (baseline soak, Force Reconnect, silent Mac audio,
+    /// output rate change, AirPods, coreaudiod restart, sleep/wake, mic mute).
     static let audioCapture = TestScript(
         id: "audio_capture",
         title: "Audio Capture",
@@ -103,7 +105,34 @@ public extension TestScript {
             .humanQuestion(
                 id: "ac_crash_safety_check",
                 prompt: "Relaunch and check: does the partial .aac from the killed session still decode and play?"
-            )
+            ),
+            // Route supervisor scenarios (audio_route_supervisor): each is
+            // one click and checks itself; see SupervisorScenarios.swift.
+            .instruction(
+                id: "ac_sup_intro",
+                text: """
+                Route supervisor scenarios: one click each.
+                Run starts a recording and shows the steps (the current one highlighted); then it stops and checks the result itself.
+                Automatic ones stop by themselves. Steps marked with a person are yours: timings are a guide; press Stop when you are done, or any time it goes wrong.
+                Stop any recording above first. While a scenario records, Start and Stop Recording above are blocked: pressing them marks that step failed, so leave them alone.
+                """
+            ),
+            SupervisorScenario.baseline.step,
+            SupervisorScenario.forceReconnect.step,
+            SupervisorScenario.silentSystem.step,
+            SupervisorScenario.outputRate.step,
+            SupervisorScenario.airPods.step,
+            .humanQuestion(
+                id: "ac_sup_airpods_listen",
+                prompt: """
+                AirPods: listen to the mic track.
+                The AirPods run showed mic.aac in Finder: select it and press Space.
+                Is your voice there throughout, apart from short gaps at each switch?
+                """
+            ),
+            SupervisorScenario.coreaudiodRestart.step,
+            SupervisorScenario.sleepWake.step,
+            SupervisorScenario.micMute.step
         ]
     )
 }

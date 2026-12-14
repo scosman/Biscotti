@@ -1,0 +1,41 @@
+---
+status: complete
+---
+
+# Audio Route Supervisor
+
+## Why
+
+Recent audio PRs share a pattern: we weren't listening for some event Apple sends (or doesn't send) — Core Audio coming back up, a sample-rate change on the same device, a config change during startup, a mic user that starts without an `IsRunning` notification. Each was fixed one at a time (#94, #129, #145/#151, #147, #109/#157), and each fix added its own listener, lifecycle, retry loop and race with `stop()` (#123, #130). It feels like whack-a-mole, which points to a design issue, not a list of bugs.
+
+## What
+
+Replace event-triggered reconnects with one level-triggered supervisor:
+
+- **Anyone in the package can poke it.** Listeners, a periodic tick, the engines and a Force Reconnect button all use one internal `poke`. The poke carries no meaning beyond a reason for logging. The supervisor debounces, reads the current state, and decides whether to reconnect.
+- **Compare state, don't interpret events.** The supervisor reads a small route snapshot (default device IDs and rates, tap format) and compares it with what each engine was built for, plus each engine's health (a buffer-flow watchdog). It reconnects only what's out of date or stalled.
+- **One owner** for listener registration (three listeners, re-registered after a coreaudiod restart), debounce, serialized reconnects with retries, and `stop()` coordination.
+- **Engines keep the "how"** (mic restart-in-place vs. rebuild, tap rebuild, format conversion, gap fill). The supervisor owns the "whether" and "when".
+- **Users finally see failures.** The core exposes a clean, observable status: a pipeline `state` (recording / reconnecting) and a `warnings` bit-set with one bit per track and problem (`no_mic_audio`, `no_system_audio`, `silent_mic_audio`, `silent_system_audio`). The UI that consumes it is its own phase.
+- **Pure audio capture: meeting detection is out of scope.** `AudioActivityMonitor`, `LiveProcessActivitySource`, `MeetingDetector` and auto-stop are not changed, and their coreaudiod-restart recovery (#145/#151) stays exactly as it is. Capture never reads the process list. Shared helpers (`CoreAudioHelpers`) change only additively.
+- **No fewer reconnects than today.** Default input/output changes still always reconnect the affected engine (structural pokes). The only reductions are collapsing pokes closer than the debounce and serving a poke with the reconnect already in progress; a flap never costs more reconnects per engine than main. All-zeros audio raises an informational warning (`silent_*_audio`) and never triggers a reconnect.
+- **Keep it small.** One reconnect path, three listeners, a 1 s check, a watchdog, never give up, basic UI. No listener per edge case: anything else is caught by the check or the watchdog.
+
+## Phasing (as requested)
+
+1. Stand up the new system.
+2. Port over the existing triggers and recovery paths.
+3. Bring over all existing test cases (adapt as needed) so nothing is lost.
+4. Improve the Manual Test App where needed.
+5. UI phase consuming the health status.
+
+## Testing requirements
+
+- A testing plan for anything that might break (e.g. gap fill on silence, track alignment, stop during reconnect, format conversion).
+- Unit tests as much as possible; good Manual Test App coverage for what needs hardware.
+- If we overhaul the `ac_*` manual tests, do it in two steps: first a combined set with both new and old tests (so we don't delete a test we need), then delete the old ones. Extending the existing tests is fine if that's better. A Manual Test App rewrite is not a goal, but may be cleaner long term.
+
+## Context
+
+- Analysis that led here: the "list of everything that can break capture" (18 signals across the system object, default devices, our own tap/aggregate, AVAudioEngine, OS lifecycle, and no-notification failures) from the design discussion. To be carried into the functional spec.
+- #157 (output-format watcher) and #109 (buffer-flow watchdog) are open and not merged; this project supersedes both.

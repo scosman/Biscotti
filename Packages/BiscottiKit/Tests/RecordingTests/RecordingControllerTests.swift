@@ -370,6 +370,26 @@ struct RecordingStartStopTests {
         #expect(fix.controller.state.meetingID == nil)
     }
 
+    @Test("Stop saves the recording duration despite the engine's final elapsed-0 snapshot")
+    @MainActor
+    func stopSavesDurationDespiteFinalSnapshot() async throws {
+        // Regression: finalizeStop stopped the engine with the state pump
+        // still running, so the engine's stop-time snapshot (elapsed 0, not
+        // recording) reset state.elapsed first and the duration was skipped.
+        let fix = try makeFixture(stateValues: [
+            CaptureState(isRecording: true, elapsed: 42.5, micLevel: 0, systemLevel: 0, startTimestamp: 0)
+        ])
+        defer { fix.cleanup() }
+
+        await fix.controller.start()
+        try await pollUntil { fix.controller.state.elapsed == 42.5 }
+
+        let meetingID = try #require(await fix.controller.stop())
+
+        let detail = try await fix.store.meetingDetail(id: meetingID)
+        #expect(detail?.recordingDuration == 42.5)
+    }
+
     @Test("Auto-title is date-free")
     @MainActor
     func autoTitleFormat() {
@@ -763,6 +783,27 @@ struct RecordingStateRecoveryTests {
         }
 
         #expect(fix.controller.state.elapsed == 42.5)
+    }
+
+    @Test("Pipeline state and warnings pump from engine state stream; stop resets them")
+    @MainActor
+    func pumpCopiesPipelineStateAndWarnings() async throws {
+        let warnings: CaptureWarnings = [.noMicAudio, .silentSystemAudio]
+        let fix = try makeFixture(stateValues: [
+            .recording(state: .reconnecting, warnings: warnings)
+        ])
+        defer { fix.cleanup() }
+
+        await fix.controller.start()
+        try await pollUntil { fix.controller.state.warnings == warnings }
+
+        #expect(fix.controller.state.pipelineState == .reconnecting)
+        #expect(fix.controller.state.warnings == warnings)
+
+        await fix.controller.stop()
+
+        #expect(fix.controller.state.pipelineState == .recording)
+        #expect(fix.controller.state.warnings.isEmpty)
     }
 
     @Test("Marker file exists during recording")

@@ -2,73 +2,126 @@
   "ac_crash_safety_check" : {
     "status" : "pass",
     "stepID" : "ac_crash_safety_check",
-    "timestamp" : "2026-12-10T02:04:09Z"
+    "timestamp" : "2026-12-13T22:45:55Z"
   },
   "ac_device_sample_rate" : {
     "status" : "pass",
     "stepID" : "ac_device_sample_rate",
-    "timestamp" : "2026-12-10T02:19:49Z"
+    "timestamp" : "2026-12-14T02:08:54Z"
   },
   "ac_files_exist" : {
     "note" : "Both .aac files exist with sane sizes",
     "status" : "pass",
     "stepID" : "ac_files_exist",
-    "timestamp" : "2026-12-10T01:42:39Z"
+    "timestamp" : "2026-12-13T22:12:50Z"
   },
   "ac_meet_close_midcapture" : {
     "status" : "pass",
     "stepID" : "ac_meet_close_midcapture",
-    "timestamp" : "2026-12-10T01:45:37Z"
+    "timestamp" : "2026-12-13T22:23:50Z"
   },
   "ac_meet_open_midcapture" : {
     "status" : "pass",
     "stepID" : "ac_meet_open_midcapture",
-    "timestamp" : "2026-12-10T01:46:21Z"
+    "timestamp" : "2026-12-13T22:25:27Z"
   },
   "ac_mega_timing" : {
     "status" : "pass",
     "stepID" : "ac_mega_timing",
-    "timestamp" : "2026-12-10T01:51:09Z"
+    "timestamp" : "2026-12-14T02:22:30Z"
   },
   "ac_mega_voice" : {
     "status" : "pass",
     "stepID" : "ac_mega_voice",
-    "timestamp" : "2026-12-10T01:51:00Z"
+    "timestamp" : "2026-12-14T02:22:27Z"
   },
   "ac_playback_mic" : {
     "status" : "pass",
     "stepID" : "ac_playback_mic",
-    "timestamp" : "2026-12-10T01:43:16Z"
+    "timestamp" : "2026-12-13T22:17:23Z"
   },
   "ac_playback_system" : {
     "status" : "pass",
     "stepID" : "ac_playback_system",
-    "timestamp" : "2026-12-10T01:43:18Z"
+    "timestamp" : "2026-12-13T22:17:24Z"
   },
   "ac_request_permissions" : {
     "status" : "pass",
     "stepID" : "ac_request_permissions",
-    "timestamp" : "2026-12-10T01:41:39Z"
+    "timestamp" : "2026-12-14T02:27:46Z"
   },
   "ac_route_change" : {
     "status" : "pass",
     "stepID" : "ac_route_change",
-    "timestamp" : "2026-12-10T01:44:20Z"
+    "timestamp" : "2026-12-14T02:06:05Z"
   },
   "ac_start_recording" : {
     "status" : "pass",
     "stepID" : "ac_start_recording",
-    "timestamp" : "2026-12-10T02:03:19Z"
+    "timestamp" : "2026-12-14T02:27:35Z"
   },
   "ac_stop_recording" : {
     "status" : "pass",
     "stepID" : "ac_stop_recording",
-    "timestamp" : "2026-12-10T02:03:59Z"
+    "timestamp" : "2026-12-14T02:13:20Z"
+  },
+  "ac_sup_airpods" : {
+    "note" : "PASS\n✓ Audiocapture log read (114 lines)\n✓ AirPods switched the mic: 4 default-input change(s)\n✓ Mic reconnects for a device change (4) ≤ its device changes (4)\n✓ System reconnects for a device change (4) ≤ its device changes (4)\n✓ Mic gaps at most 4.0 s: 2.24 s, 1.48 s, 2.25 s, 1.57 s\n✓ Every reconnect recovered\n✓ Status at stop: recording, no warnings\nNotes:\n· Other system reconnects (not counted): 2 (device rate changed, device rate changed)\n· Track lengths: mic 72.32 s, system 72.41 s (mic − system -0.09 s)\n· Stopped with Stop at 1:12\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_airpods",
+    "status" : "pass",
+    "stepID" : "ac_sup_airpods",
+    "timestamp" : "2026-12-14T02:29:18Z"
+  },
+  "ac_sup_airpods_listen" : {
+    "status" : "pass",
+    "stepID" : "ac_sup_airpods_listen",
+    "timestamp" : "2026-12-14T02:30:50Z"
+  },
+  "ac_sup_baseline" : {
+    "note" : "PASS\n✓ Audiocapture log read (12 lines)\n✓ No reconnects\n✓ No gap fills\n✓ Listeners registered (no unrecovered failure)\n✓ Status stayed clean (recording, no warnings)\n✓ Tracks aligned: mic 180.99 s, system 180.99 s (mic − system +0.00 s, limit ±0.10 s)\n✓ Test tone at 440 Hz: start 440 Hz, end 440 Hz\nNotes:\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_baseline",
+    "status" : "pass",
+    "stepID" : "ac_sup_baseline",
+    "timestamp" : "2026-12-14T00:13:58Z"
+  },
+  "ac_sup_coreaudiod_restart" : {
+    "note" : "PASS\n✓ Audiocapture log read (83 lines)\n✓ coreaudiod restart seen at 10.5 s\n✓ Mic reconnected and recovered after the restart\n✓ System reconnected and recovered after the restart\n✓ Every reconnect recovered\n✓ Listeners registered (no unrecovered failure)\n✓ Output switch noticed after the restart (listeners back)\n✓ Mic has audio in its last 5 s (peak -22 dBFS)\n✓ System has audio in its last 5 s (peak -48 dBFS)\n✓ Status at stop: recording, no warnings\nNotes:\n· Track lengths: mic 34.35 s, system 34.39 s (mic − system -0.04 s)\n· Output switched to Studio Display Speakers\n· Stopped with Stop at 0:34\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_coreaudiod_restart",
+    "status" : "pass",
+    "stepID" : "ac_sup_coreaudiod_restart",
+    "timestamp" : "2026-12-14T02:31:59Z"
+  },
+  "ac_sup_force_reconnect" : {
+    "note" : "PASS\n✓ Audiocapture log read (31 lines)\n✓ One mic reconnect (structural poke): 1 (structural poke)\n✓ One system reconnect (structural poke): 1 (structural poke)\n✓ Every reconnect recovered\n✓ Status showed reconnecting\n✓ Status at stop: recording, no warnings\n✓ Tracks aligned: mic 30.59 s, system 30.55 s (mic − system +0.04 s, limit ±0.10 s)\nNotes:\n· No gap fills: mic 1.48 s, system 0.25 s\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_force_reconnect",
+    "status" : "pass",
+    "stepID" : "ac_sup_force_reconnect",
+    "timestamp" : "2026-12-14T02:26:27Z"
+  },
+  "ac_sup_mic_mute" : {
+    "note" : "PASS\n✓ Audiocapture log read (15 lines)\n✓ silentMicAudio shown at 16.5 s\n✓ silentMicAudio cleared at 21.5 s after unmuting\nNotes:\n· The app muted MacBook Pro Microphone\n· Stopped with Stop at 0:27\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_mic_mute",
+    "status" : "pass",
+    "stepID" : "ac_sup_mic_mute",
+    "timestamp" : "2026-12-14T01:48:09Z"
+  },
+  "ac_sup_output_rate" : {
+    "note" : "PASS\n✓ Audiocapture log read (31 lines)\n✓ System reconnect (device rate or tap format changed) after 48000 → 44100 Hz\n✓ System reconnect (device rate or tap format changed) after 44100 → 48000 Hz\n✓ Every reconnect recovered\n✓ Status at stop: recording, no warnings\n✓ Tracks aligned: mic 36.18 s, system 36.27 s (mic − system -0.09 s, limit ±0.10 s)\n✓ Test tone at 440 Hz: at 48000 Hz 440 Hz, at 44100 Hz 440 Hz, back at 48000 Hz 440 Hz\nNotes:\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_output_rate",
+    "status" : "pass",
+    "stepID" : "ac_sup_output_rate",
+    "timestamp" : "2026-12-14T02:27:20Z"
+  },
+  "ac_sup_silent_system" : {
+    "note" : "PASS\n✓ Audiocapture log read (15 lines)\n✓ No silentSystemAudio while the tone played\n✓ silentSystemAudio shown 10.5 s after the tone stopped (expected about 10 s)\n✓ silentSystemAudio cleared 0.7 s after the tone resumed\n✓ No reconnects\nNotes:\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_silent_system",
+    "status" : "pass",
+    "stepID" : "ac_sup_silent_system",
+    "timestamp" : "2026-12-14T01:38:54Z"
+  },
+  "ac_sup_sleep_wake" : {
+    "note" : "PASS\n✓ Audiocapture log read (32 lines)\n✓ Mac slept for 16 s\n✓ Mic has audio in the 14 s after the wake (peak -1 dBFS)\n✓ System has audio in the 13 s after the wake (peak -48 dBFS)\n✓ Tracks aligned: mic 25.77 s, system 25.73 s (mic − system +0.04 s, limit ±0.10 s)\n✓ Every reconnect recovered\n✓ Status at stop: recording, no warnings\nNotes:\n· Reconnects: mic 1 (stalled 3.7s); system 1 (stalled 3.3s)\n· Stopped with Stop at 0:41\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_sleep_wake",
+    "status" : "pass",
+    "stepID" : "ac_sup_sleep_wake",
+    "timestamp" : "2026-12-14T02:34:53Z"
   },
   "ac_two_dialogs" : {
     "status" : "pass",
     "stepID" : "ac_two_dialogs",
-    "timestamp" : "2026-12-10T01:41:41Z"
+    "timestamp" : "2026-12-13T22:12:34Z"
   },
   "au_background_check" : {
     "status" : "pass",
@@ -153,7 +206,7 @@
   "au_open_record" : {
     "status" : "pass",
     "stepID" : "au_open_record",
-    "timestamp" : "2026-12-10T02:20:03Z"
+    "timestamp" : "2026-12-14T02:53:36Z"
   },
   "au_open_search" : {
     "status" : "pass",
@@ -173,7 +226,7 @@
   "au_record_started" : {
     "status" : "pass",
     "stepID" : "au_record_started",
-    "timestamp" : "2026-12-10T02:20:08Z"
+    "timestamp" : "2026-12-14T02:53:48Z"
   },
   "au_search_filtered" : {
     "status" : "pass",

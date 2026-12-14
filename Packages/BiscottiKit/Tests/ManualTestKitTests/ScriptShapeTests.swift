@@ -19,9 +19,9 @@ struct ScriptShapeTests {
         #expect(script.id == "transcription")
     }
 
-    @Test("Audio Capture script has exactly 17 steps")
+    @Test("Audio Capture script has exactly 27 steps")
     func audioCaptureStepCount() {
-        #expect(TestScript.audioCapture.steps.count == 17)
+        #expect(TestScript.audioCapture.steps.count == 27)
     }
 
     @Test("Transcription script has exactly 21 steps")
@@ -50,7 +50,17 @@ struct ScriptShapeTests {
             "ac_mega_voice",
             "ac_mega_timing",
             "ac_crash_safety_setup",
-            "ac_crash_safety_check"
+            "ac_crash_safety_check",
+            "ac_sup_intro",
+            "ac_sup_baseline",
+            "ac_sup_force_reconnect",
+            "ac_sup_silent_system",
+            "ac_sup_output_rate",
+            "ac_sup_airpods",
+            "ac_sup_airpods_listen",
+            "ac_sup_coreaudiod_restart",
+            "ac_sup_sleep_wake",
+            "ac_sup_mic_mute"
         ]
         #expect(ids == expected)
     }
@@ -242,6 +252,145 @@ struct ScriptShapeTests {
     func mcpInternalUniqueness() {
         let ids = TestScript.mcp.steps.map(\.id)
         #expect(ids.count == Set(ids).count)
+    }
+}
+
+/// Route-supervisor scenarios of the Audio Capture script, in their own
+/// suite for the same `type_body_length` reason as App URLs below.
+@Suite("Audio Capture route-supervisor scenarios")
+struct AudioCaptureSupervisorStepsShapeTests {
+    /// The script is extended, not overhauled: these stay first, in order.
+    private static let originalStepIDs = [
+        "ac_request_permissions",
+        "ac_two_dialogs",
+        "ac_timed_capture",
+        "ac_start_recording",
+        "ac_stop_recording",
+        "ac_files_exist",
+        "ac_playback_mic",
+        "ac_playback_system",
+        "ac_route_change",
+        "ac_device_sample_rate",
+        "ac_meet_close_midcapture",
+        "ac_meet_open_midcapture",
+        "ac_mega_setup",
+        "ac_mega_voice",
+        "ac_mega_timing",
+        "ac_crash_safety_setup",
+        "ac_crash_safety_check"
+    ]
+
+    private static let supervisorStepIDs = [
+        "ac_sup_intro",
+        "ac_sup_baseline",
+        "ac_sup_force_reconnect",
+        "ac_sup_silent_system",
+        "ac_sup_output_rate",
+        "ac_sup_airpods",
+        "ac_sup_airpods_listen",
+        "ac_sup_coreaudiod_restart",
+        "ac_sup_sleep_wake",
+        "ac_sup_mic_mute"
+    ]
+
+    private static var supervisorSteps: [TestStep] {
+        Array(TestScript.audioCapture.steps.dropFirst(originalStepIDs.count))
+    }
+
+    @Test("The original 17 steps come first, unchanged and in order")
+    func originalStepsUnchanged() {
+        let ids = TestScript.audioCapture.steps.prefix(Self.originalStepIDs.count).map(\.id)
+        #expect(ids == Self.originalStepIDs)
+    }
+
+    @Test("The supervisor steps follow in order; only the intro is unrecordable")
+    func supervisorStepsAppended() {
+        let steps = Self.supervisorSteps
+        // Evaluated outside #expect: the macro wraps a call like
+        // `filter(\.isRecordable)` in a closure whose rethrowing callee then
+        // counts as throwing ("call can throw, but it is not marked with 'try'").
+        let ids = steps.map(\.id)
+        let unrecordable = steps.filter { !$0.isRecordable }.map(\.id)
+        #expect(ids == Self.supervisorStepIDs)
+        #expect(unrecordable == ["ac_sup_intro"])
+    }
+
+    @Test("Each scenario step is its SupervisorScenario, in the order of SupervisorScenario.all")
+    func scenarioStepsMatchDefinitions() {
+        var scenarioIDs: [String] = []
+        for step in Self.supervisorSteps {
+            guard case let .scenario(id, label, cues, _) = step else { continue }
+            scenarioIDs.append(id)
+            let scenario = SupervisorScenario.with(id: id)
+            #expect(scenario?.label == label, "\(id) label differs from its scenario")
+            #expect(scenario?.plan.cues == cues, "\(id) cues differ from its plan")
+        }
+        let allIDs = SupervisorScenario.all.map(\.id)
+        #expect(scenarioIDs == allIDs)
+    }
+
+    @Test("Every phase shows a real cue, and every cue is shown by a phase", arguments: SupervisorScenario.all)
+    func phasesCoverCues(scenario: SupervisorScenario) {
+        let plan = scenario.plan
+        let shown = Set(plan.phases.map(\.cue))
+        let allCues = Set(plan.cues.indices)
+        #expect(!plan.phases.isEmpty)
+        #expect(shown == allCues, "\(scenario.id): phases show cues \(shown.sorted()), plan has \(plan.cues.count)")
+    }
+
+    /// The four automatic scenarios come first and need no human.
+    private static let automaticIDs = [
+        "ac_sup_baseline", "ac_sup_force_reconnect", "ac_sup_silent_system", "ac_sup_output_rate"
+    ]
+
+    @Test("Automatic scenarios have no human step and wait on no event; the others have human steps", arguments: SupervisorScenario.all)
+    func automaticMeansNoHuman(scenario: SupervisorScenario) {
+        let humanCues = scenario.plan.cues.filter(\.byHuman).count
+        let eventPhases = scenario.plan.phases.count(where: { $0.endsOn != nil })
+        if Self.automaticIDs.contains(scenario.id) {
+            #expect(humanCues == 0, "\(scenario.id) is automatic but has human cues")
+            #expect(eventPhases == 0, "\(scenario.id) is automatic but waits on an event")
+        } else {
+            #expect(humanCues > 0, "\(scenario.id) needs a human but marks no cue as theirs")
+        }
+    }
+
+    /// Human time is the cost: a human-assisted scenario's timed phases stay
+    /// at two minutes or less (an event wait ends as soon as the event comes),
+    /// and the human ends it with Stop rather than being cut off by a timer.
+    @Test("Human-assisted scenarios: at most two minutes of timed phases, then wait for Stop", arguments: SupervisorScenario.all)
+    func humanTimeBudget(scenario: SupervisorScenario) {
+        guard !Self.automaticIDs.contains(scenario.id) else { return }
+        let timed = scenario.plan.phases.filter { $0.endsOn == nil }.reduce(0) { $0 + $1.seconds }
+        let last = scenario.plan.phases.last?.endsOn
+        #expect(timed <= 120, "\(scenario.id) plans \(timed) s of timed phases")
+        #expect(last == .stopPressed, "\(scenario.id) should end with an open-ended phase")
+    }
+
+    @Test("No supervisor step asks the human to run a log or analysis command")
+    func noCommandLineChecks() {
+        for step in Self.supervisorSteps {
+            let text: String = switch step {
+            case let .instruction(_, body): body
+            case let .humanQuestion(_, prompt): prompt
+            case let .scenario(_, label, cues, _): ([label] + cues.map(\.text)).joined(separator: "\n")
+            case let .action(_, label, _), let .autoCheck(_, label, _): label
+            }
+            let mentionsLog = text.contains("log show")
+            let mentionsScript = text.contains("python3")
+            #expect(!mentionsLog && !mentionsScript, "\(step.id) asks for a command-line check")
+        }
+    }
+
+    @Test("Only the coreaudiod scenario has a command, and it is the restart")
+    func onlyCommandIsTheRestart() {
+        let commands = SupervisorScenario.all.flatMap { scenario in
+            scenario.plan.cues.compactMap(\.command).map { (scenario.id, $0) }
+        }
+        let ids = commands.map(\.0)
+        let texts = commands.map(\.1)
+        #expect(ids == ["ac_sup_coreaudiod_restart"])
+        #expect(texts == ["sudo killall coreaudiod"])
     }
 }
 

@@ -11,6 +11,7 @@ import ImportUI
 import MeetingDetailUI
 import MeetingListUI
 import OnboardingUI
+import Recording
 import RecordingUI
 import SettingsUI
 
@@ -484,6 +485,22 @@ public extension AppShellViewModel {
     func tickTimeText(for event: CalendarEvent) -> String {
         TimeFormatting.coarseRelativeTimeText(
             event.start, relativeTo: core.minuteTick
+        )
+    }
+}
+
+// MARK: - Sidebar recording status
+
+public extension AppShellViewModel {
+    /// The serious capture issue appended to the sidebar's "Recording"
+    /// subtitle (e.g. "No mic audio"), or `nil` when there is none or no
+    /// recording is in progress.
+    var recordingStatusNote: String? {
+        let state = core.recording.state
+        guard state.isRecording else { return nil }
+        return RecordingStatusText.seriousNote(
+            pipelineState: state.pipelineState,
+            warnings: state.warnings
         )
     }
 }

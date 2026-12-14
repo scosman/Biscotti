@@ -175,6 +175,77 @@ struct RemainingChipTests {
     }
 }
 
+// MARK: - Track chips
+
+@Suite("RecordingViewModel.trackChips")
+struct TrackChipsTests {
+    struct Case: CustomTestStringConvertible {
+        let state: PipelineState
+        let warnings: CaptureWarnings
+        let expected: TrackChipsDisplay
+
+        init(_ state: PipelineState, _ warnings: CaptureWarnings, _ expected: TrackChipsDisplay) {
+            self.state = state
+            self.warnings = warnings
+            self.expected = expected
+        }
+
+        var testDescription: String {
+            "\(state) \(warnings.rawValue) -> \(expected)"
+        }
+    }
+
+    static let cases: [Case] = [
+        Case(.recording, [], .tracks(mic: .healthy, system: .healthy)),
+        Case(.recording, [.noMicAudio], .tracks(mic: .noAudio, system: .healthy)),
+        Case(.recording, [.silentMicAudio], .tracks(mic: .silent(serious: true), system: .healthy)),
+        Case(.recording, [.noSystemAudio], .tracks(mic: .healthy, system: .noAudio)),
+        Case(.recording, [.silentSystemAudio], .tracks(mic: .healthy, system: .silent(serious: false))),
+        Case(.recording, [.noMicAudio, .noSystemAudio], .tracks(mic: .noAudio, system: .noAudio)),
+        Case(
+            .recording, [.silentMicAudio, .silentSystemAudio],
+            .tracks(mic: .silent(serious: true), system: .silent(serious: false))
+        ),
+        Case(.recording, [.noMicAudio, .silentSystemAudio], .tracks(mic: .noAudio, system: .silent(serious: false))),
+        Case(.recording, [.silentMicAudio, .noSystemAudio], .tracks(mic: .silent(serious: true), system: .noAudio)),
+        Case(.recording, [.noMicAudio, .silentMicAudio], .tracks(mic: .noAudio, system: .healthy)),
+        Case(.recording, [.noSystemAudio, .silentSystemAudio], .tracks(mic: .healthy, system: .noAudio)),
+        Case(.reconnecting, [], .reconnecting(serious: false)),
+        Case(.reconnecting, [.silentMicAudio, .silentSystemAudio], .reconnecting(serious: false)),
+        Case(.reconnecting, [.noMicAudio], .reconnecting(serious: true)),
+        Case(.reconnecting, [.noSystemAudio], .reconnecting(serious: true)),
+        Case(.reconnecting, [.noMicAudio, .noSystemAudio, .silentSystemAudio], .reconnecting(serious: true))
+    ]
+
+    @Test("Maps pipeline state and warnings to the chips", arguments: cases)
+    @MainActor
+    func trackChipsMapping(_ testCase: Case) {
+        let display = RecordingViewModel.trackChips(
+            pipelineState: testCase.state,
+            warnings: testCase.warnings
+        )
+        #expect(display == testCase.expected)
+    }
+
+    @Test("trackChips follows the pumped recording state")
+    @MainActor
+    func trackChipsFollowsRecordingState() async throws {
+        let fix = try makeCoreFixture(
+            stateValues: [.recording(warnings: [.noMicAudio, .silentSystemAudio])],
+            testName: "RecordingUITests"
+        )
+        defer { fix.cleanup() }
+
+        let viewModel = RecordingViewModel(core: fix.core)
+        #expect(viewModel.trackChips == .tracks(mic: .healthy, system: .healthy))
+
+        await fix.core.startRecording()
+        try await pollUntil { !fix.core.recording.state.warnings.isEmpty }
+
+        #expect(viewModel.trackChips == .tracks(mic: .noAudio, system: .silent(serious: false)))
+    }
+}
+
 // MARK: - Phase 3: Submeta builder tests
 
 @Suite("RecordingViewModel submeta builders")

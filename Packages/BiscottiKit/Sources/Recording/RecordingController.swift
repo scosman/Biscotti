@@ -200,14 +200,16 @@ public final class RecordingController {
     /// Stops the engine and persists the session (audio presence, duration,
     /// notes), then resets state to idle.
     private func finalizeStop(recorder currentRecorder: any RecorderControlling, meetingID: UUID) async {
-        // Stop the engine
-        await currentRecorder.stop()
-
-        // Cancel background tasks
+        // Read the duration and stop the pump before stopping the engine: the
+        // engine emits elapsed-0 snapshots while it stops, and a running pump
+        // would copy one into `state` before the duration is saved.
+        let elapsed = state.elapsed
         stateStreamTask?.cancel()
         stateStreamTask = nil
         denialCheckTask?.cancel()
         denialCheckTask = nil
+
+        await currentRecorder.stop()
 
         // Delete the marker file
         let meetingDir = storageRoot.appendingPathComponent(meetingID.uuidString)
@@ -225,8 +227,7 @@ public final class RecordingController {
             Self.logger.warning("markAudioPresence failed for \(meetingID): \(error.localizedDescription)")
         }
 
-        // Persist recording duration (capture before resetting state)
-        let elapsed = state.elapsed
+        // Persist recording duration
         if elapsed > 0 {
             do {
                 try await store.setRecordingDuration(elapsed, for: meetingID)
@@ -403,14 +404,23 @@ public final class RecordingController {
         cleanupTask = nil
     }
 
-    /// Pumps the engine's `stateStream()` into our observable `state.elapsed`.
+    /// Pumps the engine's `stateStream()` into our observable `state`:
+    /// elapsed time, pipeline state and warnings.
     private func startStateStreamPump(recorder: any RecorderControlling) {
         stateStreamTask = Task { [weak self] in
             let stream = recorder.stateStream()
             for await captureState in stream {
                 guard !Task.isCancelled else { break }
                 guard let self else { break }
-                state.elapsed = captureState.elapsed
+                // One assignment per snapshot, and only on change, so
+                // observers see a single update rather than one per field.
+                var next = state
+                next.elapsed = captureState.elapsed
+                next.pipelineState = captureState.state
+                next.warnings = captureState.warnings
+                if next != state {
+                    state = next
+                }
             }
         }
     }

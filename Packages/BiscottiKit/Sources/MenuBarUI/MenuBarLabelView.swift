@@ -35,6 +35,10 @@ public struct MenuBarLabelView: View {
                     .font(.caption)
                     .monospacedDigit()
             }
+            if let alert = viewModel.recordingAlertText {
+                Text(alert)
+                    .font(.caption)
+            }
         }
     }
 

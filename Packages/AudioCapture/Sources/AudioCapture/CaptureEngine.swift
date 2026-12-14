@@ -5,8 +5,9 @@ import Foundation
 ///
 /// Real implementations use Core Audio / AVAudioEngine and are thin
 /// wrappers tested only by the Manual Test App. Tests inject fakes
-/// to exercise the `AudioRecorder` orchestration logic.
-public protocol CaptureEngine: Sendable {
+/// to exercise the `AudioRecorder` orchestration logic. Internal: only
+/// `AudioRecorder.live()` and this package's tests create engines.
+protocol CaptureEngine: SupervisedEngine {
     /// Begins writing PCM audio to the file at `url`.
     /// Creates (or erases) the file. This is the only method that may erase data.
     func start(writingTo url: URL) async throws
@@ -17,14 +18,11 @@ public protocol CaptureEngine: Sendable {
     /// Reconnects hardware (tap, aggregate device, engine) without reopening
     /// the audio file, so already-captured audio is preserved.
     ///
-    /// Called on route-change events while recording is active. The file
-    /// writer continues appending to the same file. Only the hardware
-    /// pipeline is torn down and rebuilt.
-    ///
-    /// Default implementation falls back to stop + start (file-erasing)
-    /// for engines that don't support reconnect, but production engines
-    /// must override to preserve audio.
-    func reconnect() async throws
+    /// Called by the route supervisor while recording. The file writer
+    /// continues appending to the same file. Only the hardware pipeline is
+    /// torn down and rebuilt. `.followRoute` may keep a current engine;
+    /// `.rebuild` never does.
+    func reconnect(_ mode: ReconnectMode) async throws
 
     /// Registers a callback fired exactly once when the engine writes its
     /// first audio buffer. The argument is the host-clock anchor (seconds,
@@ -46,9 +44,19 @@ public protocol CaptureEngine: Sendable {
     /// `stop()` to surface write errors. Nil for engines without a write
     /// path (mic engine, fakes).
     var writeError: OSStatus? { get }
+
+    /// Registers a callback the engine calls (off its own queues) when its
+    /// own recovery failed and it released its hardware, so the supervisor
+    /// retries. The argument is a reason for the logs. Pass `nil` to clear.
+    func setOnNeedsReconnect(_ callback: (@Sendable (String) -> Void)?)
 }
 
-public extension CaptureEngine {
+extension CaptureEngine {
+    /// A route-following reconnect.
+    func reconnect() async throws {
+        try await reconnect(.followRoute)
+    }
+
     func setOnFirstBuffer(_: (@Sendable (Double) -> Void)?) {}
 
     func setMicAnchor(_: Double) {}
@@ -56,25 +64,8 @@ public extension CaptureEngine {
     var writeError: OSStatus? {
         nil
     }
-}
 
-/// A device-change event relevant to capture continuity.
-public enum DeviceChangeEvent: Sendable, Equatable {
-    /// The default output device changed (e.g. speaker -> AirPods).
-    /// System audio tap + aggregate device must be rebuilt.
-    case outputChanged
-    /// The default input device changed (e.g. built-in mic -> AirPods mic).
-    /// AVAudioEngine must be restarted.
-    case inputChanged
-}
-
-/// Seam for device-change observation.
-///
-/// Real: Core Audio property listeners + AVAudioEngineConfigurationChange.
-/// Tests: inject a `Continuation` to push synthetic events.
-public protocol DeviceChangeProvider: Sendable {
-    /// Returns an async stream of device-change events.
-    func deviceChanges() -> AsyncStream<DeviceChangeEvent>
+    func setOnNeedsReconnect(_: (@Sendable (String) -> Void)?) {}
 }
 
 /// Seam for detecting probable system audio permission denial.

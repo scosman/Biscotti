@@ -20,8 +20,8 @@
 
 ## Features
 
-- 🛡️ **Private by design** — recording, transcription, and AI all run on your Mac. Your data stays local.
-- 🎁 **Totally free** — no account, no subscription, no upsell.
+- 🔒 **Private by design** — recording, transcription, and AI all run on your Mac. Your data stays local.
+- 🆓 **Totally free** — no account, no subscription, no upsell.
 - 🧠 **Powerful AI summaries** - automatic summaries, action items, meeting titles, and real speaker names.
 - 🎯 **State-of-the-art transcription** — low error rates and fast speeds with Cohere Transcribe, Parakeet, Whisper and Apple AI.
 - 🤖 **No bots, any app** — records Zoom, Teams, Meet, FaceTime, or Slack huddles — even an in‑person conversation — without joining your call.

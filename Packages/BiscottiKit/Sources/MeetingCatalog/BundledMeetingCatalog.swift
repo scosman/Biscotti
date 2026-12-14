@@ -71,6 +71,10 @@ public struct BundledMeetingCatalog: MeetingCatalog {
     private static let meetingBundleIDs: Set<String> = [
         // Native meeting apps
         "us.zoom.xos",
+        // Zoom VDI (Zoom inside Azure Virtual Desktop / Citrix / Horizon): the
+        // local media engine inside ZoomVDI.app holds the mic, not the VDI client.
+        "us.zoom.ZoomVDI",
+        "us.zoom.osx.zoomhdxMediaEngine",
         "com.microsoft.teams2",
         "com.microsoft.teams2.modulehost",
         "com.microsoft.teams2.helper",
@@ -102,6 +106,7 @@ public struct BundledMeetingCatalog: MeetingCatalog {
     /// Human-readable names for user-facing apps only.
     private static let appNames: [String: String] = [
         "us.zoom.xos": "Zoom",
+        "us.zoom.ZoomVDI": "Zoom VDI",
         "com.microsoft.teams2": "Microsoft Teams",
         "Cisco-Systems.Spark": "Cisco Webex",
         "com.cisco.webexmeetingsapp": "Cisco Webex",
@@ -127,7 +132,8 @@ public struct BundledMeetingCatalog: MeetingCatalog {
         "com.apple.avconferenced": "com.apple.FaceTime",
         "com.tinyspeck.slackmacgap.helper": "com.tinyspeck.slackmacgap",
         "com.microsoft.teams2.modulehost": "com.microsoft.teams2",
-        "com.microsoft.teams2.helper": "com.microsoft.teams2"
+        "com.microsoft.teams2.helper": "com.microsoft.teams2",
+        "us.zoom.osx.zoomhdxMediaEngine": "us.zoom.ZoomVDI"
     ]
 
     // MARK: - Compiled regex patterns (cached)

@@ -100,6 +100,22 @@ struct AudioProcessTests {
         #expect(proc.displayName == "avconferenced")
     }
 
+    /// Zoom VDI (Zoom running inside Azure Virtual Desktop / Citrix / Horizon)
+    /// captures the mic in the local media engine shipped inside ZoomVDI.app,
+    /// not in the VDI client (e.g. `com.microsoft.rdc.macos`).
+    @Test("Zoom VDI media engine is recognized")
+    func zoomVDIMediaEngineRecognized() {
+        let proc = AudioProcess(
+            id: 22,
+            bundleID: "us.zoom.osx.zoomhdxMediaEngine",
+            pid: 2002,
+            isRunningInput: true,
+            isRunningOutput: true
+        )
+        #expect(proc.isMeetingApp)
+        #expect(proc.displayName == "Zoom VDI")
+    }
+
     @Test("WebKit GPU Process is recognized")
     func webKitGPURecognized() {
         let proc = AudioProcess(

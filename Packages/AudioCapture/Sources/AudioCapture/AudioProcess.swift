@@ -52,6 +52,8 @@ public struct AudioProcess: Identifiable, Sendable, Equatable {
     public static let knownMeetingBundleIDs: Set<String> = [
         // Native meeting apps
         "us.zoom.xos",
+        "us.zoom.ZoomVDI",
+        "us.zoom.osx.zoomhdxMediaEngine",
         "com.microsoft.teams2",
         "com.microsoft.teams2.modulehost",
         "com.microsoft.teams2.helper",
@@ -82,6 +84,8 @@ public struct AudioProcess: Identifiable, Sendable, Equatable {
 
     public static let meetingAppNames: [String: String] = [
         "us.zoom.xos": "Zoom",
+        "us.zoom.ZoomVDI": "Zoom VDI",
+        "us.zoom.osx.zoomhdxMediaEngine": "Zoom VDI",
         "com.microsoft.teams2": "Microsoft Teams",
         "com.microsoft.teams2.modulehost": "Microsoft Teams",
         "com.microsoft.teams2.helper": "Microsoft Teams",

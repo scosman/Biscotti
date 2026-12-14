@@ -10,6 +10,8 @@ struct BundledMeetingCatalogTests {
 
     @Test("Recognized meeting app bundle IDs", arguments: [
         "us.zoom.xos",
+        "us.zoom.ZoomVDI",
+        "us.zoom.osx.zoomhdxMediaEngine",
         "com.microsoft.teams2",
         "com.microsoft.teams2.modulehost",
         "com.microsoft.teams2.helper",
@@ -50,6 +52,7 @@ struct BundledMeetingCatalogTests {
 
     @Test("Display name for bundle ID", arguments: [
         ("us.zoom.xos", "Zoom"),
+        ("us.zoom.ZoomVDI", "Zoom VDI"),
         ("com.microsoft.teams2", "Microsoft Teams"),
         ("Cisco-Systems.Spark", "Cisco Webex"),
         ("com.cisco.webexmeetingsapp", "Cisco Webex"),
@@ -78,6 +81,7 @@ struct BundledMeetingCatalogTests {
         ("com.tinyspeck.slackmacgap.helper", "Slack"),
         ("com.microsoft.teams2.modulehost", "Microsoft Teams"),
         ("com.microsoft.teams2.helper", "Microsoft Teams"),
+        ("us.zoom.osx.zoomhdxMediaEngine", "Zoom VDI"),
     ])
     func helperDisplayName(helperID: String, expectedParentName: String) {
         #expect(catalog.displayName(forBundleID: helperID) == expectedParentName)
@@ -104,6 +108,7 @@ struct BundledMeetingCatalogTests {
         ("com.apple.WebKit.GPU", "com.apple.Safari"),
         ("com.apple.avconferenced", "com.apple.FaceTime"),
         ("com.tinyspeck.slackmacgap.helper", "com.tinyspeck.slackmacgap"),
+        ("us.zoom.osx.zoomhdxMediaEngine", "us.zoom.ZoomVDI"),
     ])
     func helperToParent(helperID: String, expectedParentID: String) {
         #expect(catalog.parentBundleID(forHelperBundleID: helperID) == expectedParentID)

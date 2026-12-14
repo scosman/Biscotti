@@ -310,7 +310,7 @@ final class SupervisorScenarioSession {
               ScenarioAudioDevices.canMute(input),
               let wasMuted = ScenarioAudioDevices.isMuted(input)
         else {
-            return "This input cannot be muted by the app: mute the mic yourself now"
+            return "This input cannot be muted by the app: mute the mic yourself now, or by setting input volume to zero in settings"
         }
         restore.update { $0.mute = (input, wasMuted) }
         try ScenarioAudioDevices.setMuted(true, input)

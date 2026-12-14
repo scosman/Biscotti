@@ -25,14 +25,12 @@
     "timestamp" : "2026-12-13T22:25:27Z"
   },
   "ac_mega_timing" : {
-    "status" : "pass",
-    "stepID" : "ac_mega_timing",
-    "timestamp" : "2026-12-13T22:34:05Z"
+    "status" : "not-run",
+    "stepID" : "ac_mega_timing"
   },
   "ac_mega_voice" : {
-    "status" : "pass",
-    "stepID" : "ac_mega_voice",
-    "timestamp" : "2026-12-13T22:34:04Z"
+    "status" : "not-run",
+    "stepID" : "ac_mega_voice"
   },
   "ac_playback_mic" : {
     "status" : "pass",
@@ -50,14 +48,13 @@
     "timestamp" : "2026-12-13T22:12:32Z"
   },
   "ac_route_change" : {
-    "status" : "pass",
-    "stepID" : "ac_route_change",
-    "timestamp" : "2026-12-13T22:18:57Z"
+    "status" : "not-run",
+    "stepID" : "ac_route_change"
   },
   "ac_start_recording" : {
     "status" : "pass",
     "stepID" : "ac_start_recording",
-    "timestamp" : "2026-12-14T01:03:58Z"
+    "timestamp" : "2026-12-14T01:57:18Z"
   },
   "ac_stop_recording" : {
     "status" : "pass",
@@ -65,15 +62,12 @@
     "timestamp" : "2026-12-14T01:04:30Z"
   },
   "ac_sup_airpods" : {
-    "note" : "FAIL: 1 of 7 checks failed\n✓ Audiocapture log read (124 lines)\n✓ AirPods switched the mic: 4 default-input change(s)\n✓ Mic reconnects for a device change (4) ≤ its device changes (4)\n✓ System reconnects for a device change (4) ≤ its device changes (4)\n✗ Mic gaps at most 3.0 s: 3.15 s, 0.98 s, 3.66 s, 0.97 s\n✓ Every reconnect recovered\n✓ Status at stop: recording, no warnings\nNotes:\n· Other system reconnects (not counted): 2 (device rate changed, device rate changed)\n· Mic output rate request lines: 1\n· Track lengths: mic 70.95 s, system 71.00 s (mic − system -0.04 s)\n· Stopped with Stop at 1:09\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_airpods",
-    "status" : "fail",
-    "stepID" : "ac_sup_airpods",
-    "timestamp" : "2026-12-14T01:25:40Z"
+    "status" : "not-run",
+    "stepID" : "ac_sup_airpods"
   },
   "ac_sup_airpods_listen" : {
-    "status" : "pass",
-    "stepID" : "ac_sup_airpods_listen",
-    "timestamp" : "2026-12-14T00:20:07Z"
+    "status" : "not-run",
+    "stepID" : "ac_sup_airpods_listen"
   },
   "ac_sup_baseline" : {
     "note" : "PASS\n✓ Audiocapture log read (12 lines)\n✓ No reconnects\n✓ No gap fills\n✓ Listeners registered (no unrecovered failure)\n✓ Status stayed clean (recording, no warnings)\n✓ Tracks aligned: mic 180.99 s, system 180.99 s (mic − system +0.00 s, limit ±0.10 s)\n✓ Test tone at 440 Hz: start 440 Hz, end 440 Hz\nNotes:\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_baseline",
@@ -90,20 +84,20 @@
     "stepID" : "ac_sup_force_reconnect"
   },
   "ac_sup_mic_mute" : {
-    "note" : "PASS\n✓ Audiocapture log read (16 lines)\n✓ silentMicAudio shown at 16.3 s\n✓ silentMicAudio cleared at 20.5 s after unmuting\nNotes:\n· The app muted MacBook Pro Microphone\n· Stopped with Stop at 0:27\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_mic_mute",
+    "note" : "PASS\n✓ Audiocapture log read (15 lines)\n✓ silentMicAudio shown at 16.5 s\n✓ silentMicAudio cleared at 21.5 s after unmuting\nNotes:\n· The app muted MacBook Pro Microphone\n· Stopped with Stop at 0:27\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_mic_mute",
     "status" : "pass",
     "stepID" : "ac_sup_mic_mute",
-    "timestamp" : "2026-12-14T00:29:58Z"
+    "timestamp" : "2026-12-14T01:48:09Z"
   },
   "ac_sup_output_rate" : {
     "status" : "not-run",
     "stepID" : "ac_sup_output_rate"
   },
   "ac_sup_silent_system" : {
-    "note" : "PASS\n✓ Audiocapture log read (14 lines)\n✓ No silentSystemAudio while the tone played\n✓ silentSystemAudio shown 10.6 s after the tone stopped (expected about 10 s)\n✓ silentSystemAudio cleared 1.0 s after the tone resumed\n✓ No reconnects\nNotes:\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_silent_system",
+    "note" : "PASS\n✓ Audiocapture log read (15 lines)\n✓ No silentSystemAudio while the tone played\n✓ silentSystemAudio shown 10.5 s after the tone stopped (expected about 10 s)\n✓ silentSystemAudio cleared 0.7 s after the tone resumed\n✓ No reconnects\nNotes:\n· Recording: ~\/Documents\/ManualTestApp\/Captures\/ac_sup_silent_system",
     "status" : "pass",
     "stepID" : "ac_sup_silent_system",
-    "timestamp" : "2026-12-14T00:15:47Z"
+    "timestamp" : "2026-12-14T01:38:54Z"
   },
   "ac_sup_sleep_wake" : {
     "status" : "not-run",

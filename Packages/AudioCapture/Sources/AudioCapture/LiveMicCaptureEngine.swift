@@ -722,6 +722,7 @@ final class LiveMicCaptureEngine: CaptureEngine, @unchecked Sendable { // swiftl
     ///   2. Stop the engine (required before VP can be toggled).
     ///   3. Disable voice processing (engine is stopped → succeeds).
     ///   4. Detach the silence node and nil out references.
+    ///   5. Hand the engine to `retiredEngines`, which releases it 10 s later.
     private func teardownEngine() {
         session?.invalidateTap()
         engineRoute = nil
@@ -759,7 +760,27 @@ final class LiveMicCaptureEngine: CaptureEngine, @unchecked Sendable { // swiftl
         if let node = silenceNode { eng.detach(node) }
         silenceNode = nil
         engine = nil
+
+        // 5. Release the engine later, not now (`retiredEngines`).
+        Self.retiredEngines.retire(eng)
     }
+
+    /// Holds each torn-down engine for 10 s before it is released.
+    ///
+    /// Disabling voice processing gives the engine plain I/O units that
+    /// follow the default-device aggregate. When the default devices have
+    /// just changed, Core Audio can still be rebuilding that aggregate, and
+    /// AVAudioEngine queues I/O-unit property callbacks for the engine on its
+    /// own queue; those blocks do not keep it alive. Released at once, the
+    /// engine was freed under such a block: crash in
+    /// `AVAudioIOUnit::IOUnitPropertyListener` (`objc_msgSend`), 10 ms after
+    /// `Teardown: voice processing disabled`, when the input moved to a
+    /// Studio Display mic while the outputs were still being switched
+    /// (2026-12-13). A retired engine is stopped, has no tap and no voice
+    /// processing, and its configuration changes are ignored
+    /// (`handleConfigurationChange` acts only for the current engine).
+    static let retiredEngines = DeferredRelease(delay: retiredEnginesDelay)
+    static let retiredEnginesDelay: Duration = .seconds(10)
 
     // MARK: - Config-change observer
 

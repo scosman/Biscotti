@@ -166,7 +166,10 @@ public extension SupervisorScenario {
         plan: ScenarioPlan(
             cues: [
                 .human("Keep talking"),
-                .human("Mic muted: by the app, or by you if asked (mute switch, or Audio MIDI Setup → input → Mute)"),
+                .human(
+                    "Mic muted: by the app, or by you if asked (mute switch, Audio MIDI Setup → input → Mute, "
+                        + "or by setting input volume to zero in settings)"
+                ),
                 .human("Mic unmuted: by the app, or by you if asked"),
                 .human("Keep talking a few seconds, then press Stop")
             ],

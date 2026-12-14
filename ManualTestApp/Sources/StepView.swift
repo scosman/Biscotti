@@ -41,6 +41,9 @@ struct StepView: View {
 
                 case let .autoCheck(id, label, check):
                     autoCheckView(id: id, label: label, check: check)
+
+                case let .scenario(id, label, cues, run):
+                    ScenarioStepView(id: id, label: label, cues: cues, run: run, onResult: onResult)
                 }
             }
         }

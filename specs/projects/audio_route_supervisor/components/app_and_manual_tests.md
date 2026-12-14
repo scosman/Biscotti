@@ -89,40 +89,47 @@ Ad-hoc recordings (no REMAINING chip) still show the track chips and ELAPSED.
 - `MenuBarLabelView.body`: after the icon, `if viewModel.iconState == .recording, let alert = viewModel.recordingAlertText { Text(alert).font(.caption) }` — same style as the existing next-meeting text.
 - `MenuBarContentView` (the menu) is **not** changed.
 
-## 6. Manual Test App (phase 4)
+## 6. Manual Test App (phase 4, rebuilt after review)
+
+Phase 4 first shipped seven `.humanQuestion` steps that asked the human to record for minutes, run `log show` and `aac_track_report.py`, and judge the output. On hardware review they were replaced by one-click scenarios that check themselves. This section describes the rebuilt design.
 
 ### 6.1 Live status line and Force Reconnect
-- `WiredScripts`: `ac_start_recording` also starts a task that reads the recorder's `stateStream()` into a `@MainActor @Observable` `AudioCaptureLiveStatus.shared` (`state`, `warnings`, `isRecording`); the task ends with the stream.
-- `AudioCaptureStatusHeader`: one line of text (`Recording · reconnecting · noMicAudio, silentSystemAudio`) and a **Force Reconnect** button that calls `await activeRecorder.forceReconnect(reason: "ManualTestApp button")`, disabled when not recording.
+- `WiredScripts`: `ac_start_recording` (and every scenario) reads the recorder's `stateStream()` into a `@MainActor @Observable` `AudioCaptureLiveStatus.shared` (`state`, `warnings`, `isRecording`); the task ends with the stream.
+- `AudioCaptureStatusHeader`: one line of text (`Recording · reconnecting · noMicAudio, silentSystemAudio`) and a **Force Reconnect** button that calls `await activeRecorder.forceReconnect(reason: "ManualTestApp button")`, disabled when not recording. A running scenario is the active recorder (`WiredScripts.claimActiveRecorder`, marked as the scenario's), so the button works on it too; a scenario refuses to start while another recording runs, and Start / Stop Recording refuse (with a message) while a scenario records.
 - `ScriptTabView.runner(for:)`: the `audio_capture` script uses `ScriptRunnerView(script:store:header: AudioCaptureStatusHeader())` (the existing header slot).
 
-No output-rate helper: the format-change test uses Audio MIDI Setup by hand.
+### 6.2 The `.scenario` step type
+`TestStep.scenario(id:label:cues:run:)` (`ManualTestKit`), opt-in: no other script uses it, so no other tab renders differently. `StepView` hands it to `ScenarioStepView`, which shows the label (title line, then setup text), **Run** and **Stop**, every `ScenarioCue` (current one highlighted; a person icon for the human's steps; a `command` with a Copy button), the live `ScenarioProgress` (`Recording 1:05 · next step in 8 s` plus a note), and the `ScenarioOutcome` (green/red detail, recorded as the result note; **Copy details and log lines** adds the status history and log excerpt). `run` gets a `ScenarioContext` (progress out, Stop in) and returns the outcome; it does not throw. A `ScenarioOutcome.refusal` (the run could not start: another recording, an unsuitable output, setup failed) is shown inline and records nothing, so an earlier result stands.
+
+Each scenario is a `SupervisorScenario` (`Scripts/SupervisorScenarios.swift`): id, label, and a `ScenarioPlan` of cues and timed phases (`seconds`, an optional app `Action`, an optional `Event` that ends the phase early: a coreaudiod restart seen in the log, a wake, or Stop). A human-assisted plan ends with an open-ended `stopPressed` phase (its time is only a cap), so the human, not a timer, ends the run. Stop on an automatic plan before its phases run out aborts the run and records nothing (`ScenarioPlan.outcomeWhenStopped`). App side (`ManualTestApp/Sources`): `SupervisorScenarioSession` runs a plan (test tone via `TestTonePlayer`, recorder, phases, Stop, an 8 s grace for a reconnect in progress, analysis); `ScenarioDeviceRestore` remembers the output rate / default output / input mute a run changed and puts them back after stop and on `willTerminate` (a crash or force quit skips it; the labels of those scenarios say what they change); `ScenarioAudioDevices` holds the Core Audio calls (nominal rate, default output, input mute); `ScenarioEvidenceReader` reads the log with `OSLogStore(scope: .currentProcessIdentifier)`, the tracks (ADTS + `AVAudioFile` decode) and the status history.
+
+Analysis is pure and unit-tested in `ManualTestKit/RecordingAnalysis`: `ADTSTrack` (port of `Tools/aac_track_report.py`), `DecodedTrack` (peak, tone frequency), `SupervisorLog` (parses `Reconnect`/`Poke`/gap fill/`Listener` lines), `StatusTimeline`, `SupervisorChecks` and `SupervisorScenarioVerdicts` (the pass rules).
 
 ### 6.3 Script steps
-`AudioCaptureScript.swift`: **all 17 existing steps stay, unchanged and in order** (extend, don't overhaul). Append:
+`AudioCaptureScript.swift`: **the 17 original steps stay, unchanged and in order**. After them:
 
 | id | kind | content |
 |---|---|---|
-| `ac_plain_baseline` | question | 5-minute recording, no device changes: no `Reconnect` lines, no gap fills, tracks within 0.1 s, no warnings except `silentSystemAudio` while nothing plays |
-| `ac_output_format_change` | question | Built-in or wired output, music playing: in Audio MIDI Setup change the output's format 48 → 44.1 kHz, wait 8 s, change it back, wait 8 s, Stop. The system track plays at the right speed throughout (short gaps at each switch are fine) |
-| `ac_output_format_check` | question | For the previous recording: `aac_track_report.py` shows mic − system within ±0.1 s; the log shows `Check system: reconnect (device rate changed)` or `(tap format changed)` for each switch |
-| `ac_airpods_flap` | question | AirPods in and out ×3 with video playing: per track, reconnects for a device change (`structural poke`, `structural poke while waiting for audio`, `default device switched`) no more than its `Poke: default input\|output changed` lines, as on main (`functional_spec.md` §6.1); reconnects for `device rate changed`, `tap format changed`, `stalled`, `no hardware built` or `retry` don't count and are noted separately, with any `Mic output rate request` line (category `LiveMicCapture`); mic gaps no worse than #129's (≈2.5 s connect, ≈1.2 s disconnect); status shows `reconnecting` then clears |
-| `ac_coreaudiod_restart_capture` | question | `sudo killall coreaudiod` mid-recording: both tracks recover; log shows `Poke: coreaudiod restarted` and the listeners registered again |
-| `ac_sleep_wake` | question | Close the lid for 30 s mid-recording, reopen: both tracks recover (via the check or the watchdog); tracks aligned with each other |
-| `ac_status_warnings` | question | (a) mute the input → `silentMicAudio` within ~5 s, clears on unmute; (b) unplug the only USB mic while it is the default → `reconnecting`, recovers on the built-in mic; (c) stop all playback → `silentSystemAudio` after ~10 s, clears when audio plays; (d) Force Reconnect → one reconnect per track, status returns to `recording` |
+| `ac_sup_intro` | instruction | How the scenarios work (one click, steps shown, Stop any time) |
+| `ac_sup_baseline` | scenario, automatic, 3 min | No reconnects, gap fills or warnings; tracks within ±0.1 s; tone intact |
+| `ac_sup_force_reconnect` | scenario, automatic, 30 s | One `structural poke` reconnect per track, recovered, status back to normal |
+| `ac_sup_silent_system` | scenario, automatic, 40 s | Tone silenced → `silentSystemAudio` after about 10 s; cleared when it resumes |
+| `ac_sup_output_rate` | scenario, automatic, 35 s | Output 48 ↔ 44.1 kHz and back via Core Audio: a system format-change reconnect per change, recovered, aligned, tone at the right pitch throughout |
+| `ac_sup_airpods` | scenario, human, ~1½ min | AirPods in/out ×2: the flap rule (`functional_spec.md` §6.1) per track, mic gaps ≤ 3 s, recovered |
+| `ac_sup_airpods_listen` | question | Voice audible in that `mic.aac`, apart from short gaps |
+| `ac_sup_coreaudiod_restart` | scenario, human, ~1 min | `sudo killall coreaudiod` (Copy button); the app then switches the output away and back: both tracks recover after the restart, listeners back, audio at the end |
+| `ac_sup_sleep_wake` | scenario, human, ~1 min | Lid closed ~15 s: the Mac slept, both tracks have audio after wake, aligned |
+| `ac_sup_mic_mute` | scenario, human, ~40 s | Input muted (by the app when it can) → `silentMicAudio`, cleared on unmute |
 
-The steps' prompts carry the log predicate for the `Supervisor` category (see §6.5).
+Pass rules in detail: `specs/research/audio/hardware_debugging_workflow.md` §8. Dropped from the first version: the 5-minute human soak and the USB-mic unplug sub-test. Human-assisted checks count and order events rather than timing them.
 
-`ScriptShapeTests` (`Packages/BiscottiKit/Tests/ManualTestKitTests/ScriptShapeTests.swift`) updated for the new ids and counts.
+`ScriptShapeTests` cover ids, order, recordability, that each scenario step matches its `SupervisorScenario`, that phases cover every cue, that automatic scenarios have no human step, a two-minute budget for human-assisted phases, and that no step asks for a command-line check.
 
 ### 6.4 Results file and staleness
-`ManualTestApp/Results/manual_test_results.json`:
-- add the seven new ids as `not-run`;
-- reset to `not-run` every existing recordable `ac_*` step whose code path changes (all of them run through `AudioRecorder` start/stop and the supervisor, except `ac_request_permissions`/`ac_two_dialogs`, which start the system engine whose build path changed), and `au_record_started` (stops a real recording through `AudioRecorder.stop()`);
-- leave `md_*`, `tx_*`, `llm_*`, `mcp_*` untouched (meeting detection is out of scope).
+`ManualTestApp/Results/manual_test_results.json`: the seven first-version ids are removed and the nine recordable `ac_sup_*` ids added as `not-run`. The rebuild does not touch `Packages/AudioCapture`, so no other result is reset.
 
 ### 6.5 Docs
-- `specs/research/audio/hardware_debugging_workflow.md`: new section "Supervisor decisions": the log predicate for category `Supervisor`, how to read `Poke`/`Check`/`Reconnect`/`Status` lines (`components/supervisor.md` §9), and the new steps.
+- `specs/research/audio/hardware_debugging_workflow.md` §8 "Supervisor decisions": the log predicate for category `Supervisor`, how to read `Poke`/`Check`/`Reconnect`/`Status` lines (`components/supervisor.md` §9), and the `ac_sup_*` scenarios with their pass rules.
 - `specs/research/audio/README.md`: replace the "notification gap" note's recommendation with a pointer to the supervisor design.
 
 ## 7. Tests (phase 5)

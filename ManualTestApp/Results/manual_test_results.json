@@ -1,12 +1,4 @@
 {
-  "ac_airpods_flap" : {
-    "status" : "not-run",
-    "stepID" : "ac_airpods_flap"
-  },
-  "ac_coreaudiod_restart_capture" : {
-    "status" : "not-run",
-    "stepID" : "ac_coreaudiod_restart_capture"
-  },
   "ac_crash_safety_check" : {
     "status" : "not-run",
     "stepID" : "ac_crash_safety_check"
@@ -35,18 +27,6 @@
     "status" : "not-run",
     "stepID" : "ac_mega_voice"
   },
-  "ac_output_format_change" : {
-    "status" : "not-run",
-    "stepID" : "ac_output_format_change"
-  },
-  "ac_output_format_check" : {
-    "status" : "not-run",
-    "stepID" : "ac_output_format_check"
-  },
-  "ac_plain_baseline" : {
-    "status" : "not-run",
-    "stepID" : "ac_plain_baseline"
-  },
   "ac_playback_mic" : {
     "status" : "not-run",
     "stepID" : "ac_playback_mic"
@@ -63,21 +43,49 @@
     "status" : "not-run",
     "stepID" : "ac_route_change"
   },
-  "ac_sleep_wake" : {
-    "status" : "not-run",
-    "stepID" : "ac_sleep_wake"
-  },
   "ac_start_recording" : {
     "status" : "not-run",
     "stepID" : "ac_start_recording"
   },
-  "ac_status_warnings" : {
-    "status" : "not-run",
-    "stepID" : "ac_status_warnings"
-  },
   "ac_stop_recording" : {
     "status" : "not-run",
     "stepID" : "ac_stop_recording"
+  },
+  "ac_sup_airpods" : {
+    "status" : "not-run",
+    "stepID" : "ac_sup_airpods"
+  },
+  "ac_sup_airpods_listen" : {
+    "status" : "not-run",
+    "stepID" : "ac_sup_airpods_listen"
+  },
+  "ac_sup_baseline" : {
+    "status" : "not-run",
+    "stepID" : "ac_sup_baseline"
+  },
+  "ac_sup_coreaudiod_restart" : {
+    "status" : "not-run",
+    "stepID" : "ac_sup_coreaudiod_restart"
+  },
+  "ac_sup_force_reconnect" : {
+    "status" : "not-run",
+    "stepID" : "ac_sup_force_reconnect"
+  },
+  "ac_sup_mic_mute" : {
+    "status" : "not-run",
+    "stepID" : "ac_sup_mic_mute"
+  },
+  "ac_sup_output_rate" : {
+    "status" : "not-run",
+    "stepID" : "ac_sup_output_rate"
+  },
+  "ac_sup_silent_system" : {
+    "status" : "not-run",
+    "stepID" : "ac_sup_silent_system"
+  },
+  "ac_sup_sleep_wake" : {
+    "status" : "not-run",
+    "stepID" : "ac_sup_sleep_wake"
   },
   "ac_two_dialogs" : {
     "status" : "not-run",

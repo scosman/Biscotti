@@ -36,11 +36,25 @@ enum WiredScripts {
 
     /// The recorder for the current recording run. `AudioRecorder` is
     /// single-use (reuse throws `recorderConsumed`), so a fresh one is
-    /// created on `ac_start_recording` and discarded on `ac_stop_recording`.
-    /// The lock just guards hand-off between the start and stop steps.
-    private static let activeRecorder = OSAllocatedUnfairLock<AudioRecorder?>(
+    /// created on `ac_start_recording` and discarded on `ac_stop_recording`,
+    /// or owned by a route-supervisor scenario while it runs. The lock just
+    /// guards hand-off between the steps.
+    private static let activeRecorder = OSAllocatedUnfairLock<ActiveRecording?>(
         initialState: nil
     )
+
+    private struct ActiveRecording {
+        let recorder: AudioRecorder
+        /// A scenario owns it: Start and Stop Recording leave it alone.
+        let isScenario: Bool
+    }
+
+    /// Start or Stop Recording pressed while a scenario records.
+    private struct ScenarioRecordingError: LocalizedError {
+        var errorDescription: String? {
+            "A route-supervisor scenario is recording: press Stop on that scenario first."
+        }
+    }
 
     /// Shared transcriber instance (actor -- hosted via BiscottiTranscriber.xpc).
     private static let transcriber = Transcriber(
@@ -87,11 +101,16 @@ enum WiredScripts {
                         )
                         // Single-use: a fresh recorder per run, handed to the stop step.
                         let recorder = AudioRecorder.live()
-                        activeRecorder.withLock { $0 = recorder }
+                        let claimed = activeRecorder.withLock { current -> Bool in
+                            guard current?.isScenario != true else { return false }
+                            current = ActiveRecording(recorder: recorder, isScenario: false)
+                            return true
+                        }
+                        guard claimed else { throw ScenarioRecordingError() }
                         do {
                             try await recorder.start(paths: paths)
                         } catch {
-                            activeRecorder.withLock { $0 = nil }
+                            releaseActiveRecorder(recorder)
                             throw error
                         }
                         // Feed the tab's live status line until this recording stops.
@@ -100,11 +119,13 @@ enum WiredScripts {
                     }
                 case "ac_stop_recording":
                     return .action(id: id, label: label) { _ in
-                        let recorder = activeRecorder.withLock { current -> AudioRecorder? in
+                        let taken = activeRecorder.withLock { current -> (recorder: AudioRecorder?, refused: Bool) in
+                            guard current?.isScenario != true else { return (nil, true) }
                             defer { current = nil }
-                            return current
+                            return (current?.recorder, false)
                         }
-                        await recorder?.stop()
+                        guard !taken.refused else { throw ScenarioRecordingError() }
+                        await taken.recorder?.stop()
                         // Reveal both recordings in Finder so the human can play
                         // them for the playback questions that follow — there is
                         // otherwise no UI to open the captures folder.
@@ -131,6 +152,16 @@ enum WiredScripts {
                     return step
                 }
 
+            case let .scenario(id, label, cues, _):
+                guard let scenario = SupervisorScenario.with(id: id) else { return step }
+                return .scenario(id: id, label: label, cues: cues) { context in
+                    await SupervisorScenarioSession(
+                        scenario: scenario,
+                        context: context,
+                        directory: captureDirectory
+                    ).run()
+                }
+
             case .instruction, .humanQuestion:
                 return step
             }
@@ -142,8 +173,25 @@ enum WiredScripts {
     /// Asks the current recording, if any, to rebuild both tracks (the Audio
     /// Capture tab's Force Reconnect button).
     static func forceReconnect(reason: String) async {
-        let recorder = activeRecorder.withLock { $0 }
+        let recorder = activeRecorder.withLock { $0?.recorder }
         await recorder?.forceReconnect(reason: reason)
+    }
+
+    /// Makes a scenario's `recorder` the tab's current recording (for Force
+    /// Reconnect); false when another recording is already running.
+    static func claimActiveRecorder(_ recorder: AudioRecorder) -> Bool {
+        activeRecorder.withLock { current in
+            guard current == nil else { return false }
+            current = ActiveRecording(recorder: recorder, isScenario: true)
+            return true
+        }
+    }
+
+    /// Clears the tab's current recording if it is still `recorder`.
+    static func releaseActiveRecorder(_ recorder: AudioRecorder) {
+        activeRecorder.withLock { current in
+            if current?.recorder === recorder { current = nil }
+        }
     }
 
     // MARK: - Local LLM wiring
@@ -579,7 +627,7 @@ enum WiredScripts {
                     return step
                 }
 
-            case .instruction, .humanQuestion:
+            case .instruction, .humanQuestion, .scenario:
                 return step
             }
         }
@@ -803,7 +851,7 @@ enum WiredScripts {
                     return step
                 }
 
-            case .instruction, .humanQuestion, .autoCheck:
+            case .instruction, .humanQuestion, .autoCheck, .scenario:
                 return step
             }
         }
@@ -996,7 +1044,7 @@ enum WiredScripts {
                     return step
                 }
 
-            case .instruction, .humanQuestion, .autoCheck:
+            case .instruction, .humanQuestion, .autoCheck, .scenario:
                 return step
             }
         }

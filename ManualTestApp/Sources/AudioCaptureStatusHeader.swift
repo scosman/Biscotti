@@ -3,7 +3,8 @@ import Observation
 import SwiftUI
 
 /// The live route-supervisor status of the Audio Capture tab's recording,
-/// fed from the recorder's `stateStream()` by `ac_start_recording`.
+/// fed from the recorder's `stateStream()` by `ac_start_recording` and by each
+/// route-supervisor scenario.
 @MainActor @Observable
 final class AudioCaptureLiveStatus {
     static let shared = AudioCaptureLiveStatus()

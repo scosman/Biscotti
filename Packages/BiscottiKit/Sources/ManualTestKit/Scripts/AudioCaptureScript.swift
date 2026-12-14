@@ -7,8 +7,8 @@ public extension TestScript {
     /// Audio Capture test script — covers permissions, dual-stream recording,
     /// file validation, playback quality, route-change resilience, meeting
     /// open/close mid-capture, mega experiment, crash safety, and the route
-    /// supervisor (baseline, format change, flaps, coreaudiod restart,
-    /// sleep/wake, status warnings).
+    /// supervisor scenarios (baseline soak, Force Reconnect, silent Mac audio,
+    /// output rate change, AirPods, coreaudiod restart, sleep/wake, mic mute).
     static let audioCapture = TestScript(
         id: "audio_capture",
         title: "Audio Capture",
@@ -106,89 +106,33 @@ public extension TestScript {
                 id: "ac_crash_safety_check",
                 prompt: "Relaunch and check: does the partial .aac from the killed session still decode and play?"
             ),
-            // Route supervisor steps (audio_route_supervisor). Use Start / Stop
-            // Recording above; the status line at the top of this tab shows the
-            // supervisor's state and warnings live. How to read the log:
-            // specs/research/audio/hardware_debugging_workflow.md §8.
-            .humanQuestion(
-                id: "ac_plain_baseline",
-                prompt: "Record for 5 minutes with no device changes (speak now and then; play some audio). "
-                    + "Pass if the Supervisor log has no `Reconnect` lines, the audiocapture log (the same command "
-                    + "without the category clause) has no `gap fill` lines, "
-                    + "`python3 Tools/aac_track_report.py ~/Documents/ManualTestApp/Captures` shows mic − system "
-                    + "within ±0.1 s, and the status line never shows a warning other than silentSystemAudio while "
-                    + "nothing plays. "
-                    + supervisorLogCommand
+            // Route supervisor scenarios (audio_route_supervisor): each is
+            // one click and checks itself; see SupervisorScenarios.swift.
+            .instruction(
+                id: "ac_sup_intro",
+                text: """
+                Route supervisor scenarios: one click each.
+                Run starts a recording and shows the steps (the current one highlighted); then it stops and checks the result itself.
+                Automatic ones stop by themselves. Steps marked with a person are yours: timings are a guide; press Stop when you are done, or any time it goes wrong.
+                Stop any recording above first. While a scenario records, Start and Stop Recording above are blocked: pressing them marks that step failed, so leave them alone.
+                """
             ),
+            SupervisorScenario.baseline.step,
+            SupervisorScenario.forceReconnect.step,
+            SupervisorScenario.silentSystem.step,
+            SupervisorScenario.outputRate.step,
+            SupervisorScenario.airPods.step,
             .humanQuestion(
-                id: "ac_output_format_change",
-                prompt: "Use the built-in or a wired output and play music. Start Recording. In Audio MIDI Setup, "
-                    + "change that output's format from 48 kHz to 44.1 kHz, wait 8 s, change it back to 48 kHz, "
-                    + "wait 8 s, then Stop Recording. Play the system recording: does the music play at the right "
-                    + "speed and pitch throughout? (A short gap at each switch is fine.) "
-                    + supervisorLogCommand
+                id: "ac_sup_airpods_listen",
+                prompt: """
+                AirPods: listen to the mic track.
+                The AirPods run showed mic.aac in Finder: select it and press Space.
+                Is your voice there throughout, apart from short gaps at each switch?
+                """
             ),
-            .humanQuestion(
-                id: "ac_output_format_check",
-                prompt: "For the previous recording: `python3 Tools/aac_track_report.py "
-                    + "~/Documents/ManualTestApp/Captures` shows mic − system within ±0.1 s, and the log has `Check system: reconnect (device rate changed)` or "
-                    + "`Check system: reconnect (tap format changed)` for each of the two switches, each followed by "
-                    + "`Reconnect system recovered`. "
-                    + supervisorLogCommand
-            ),
-            .humanQuestion(
-                id: "ac_airpods_flap",
-                prompt: "With a video playing, Start Recording, then put AirPods in and take them out 3 times "
-                    + "(about 10 s apart), then Stop Recording. Pass if no track reconnects for a device change more "
-                    + "often than main (main reconnects once per default-device change): count each track's "
-                    + "`Reconnect <track> start` lines with `reason=structural poke`, `reason=structural poke while "
-                    + "waiting for audio` or `reason=default device switched`; the mic's count is no more than the "
-                    + "`Poke: default input changed` lines, the system's no more than the `Poke: default output "
-                    + "changed` lines. Reconnects for `device rate changed`, `tap format changed`, `stalled`, `no hardware built` or "
-                    + "`retry` do not count; note them separately, with any `Mic output rate request` line "
-                    + "(category LiveMicCapture). Mic gaps (`Mic gap fill` in the audiocapture log) no worse than "
-                    + "#129's (about 2.5 s on connect, 1.2 s on disconnect); the status line shows reconnecting at "
-                    + "each change, then clears. "
-                    + supervisorLogCommand
-            ),
-            .humanQuestion(
-                id: "ac_coreaudiod_restart_capture",
-                prompt: "Start Recording with audio playing, speak, run `sudo killall coreaudiod`, keep speaking for "
-                    + "10 s, switch the default output once (e.g. to AirPods), then Stop Recording. Pass if both "
-                    + "tracks have audio after the restart, and the log shows `Poke: coreaudiod restarted`, then "
-                    + "`Reconnect system recovered` and `Reconnect mic recovered`, no `Listener failed` line left "
-                    + "without a later `Listener recovered`, and a `Poke: default output changed` for the output "
-                    + "switch (the listeners are registered again). "
-                    + supervisorLogCommand
-            ),
-            .humanQuestion(
-                id: "ac_sleep_wake",
-                prompt: "Start Recording with audio playing, speak, close the lid for 30 s, reopen and unlock, keep "
-                    + "speaking for 10 s, then Stop Recording. Pass if both tracks have audio after wake (recovered "
-                    + "by the check or by the watchdog: a `Reconnect` line, or none if capture simply resumed) and "
-                    + "`python3 Tools/aac_track_report.py ~/Documents/ManualTestApp/Captures` shows mic − system "
-                    + "within ±0.1 s (both tracks are shorter than wall time by the sleep; that is expected). "
-                    + supervisorLogCommand
-            ),
-            .humanQuestion(
-                id: "ac_status_warnings",
-                prompt: "Watch the status line at the top of this tab while recording: "
-                    + "(a) mute the input (a mic's hardware mute switch, or the input device's Mute checkbox in "
-                    + "Audio MIDI Setup) → silentMicAudio within about 5 s, cleared on unmute; "
-                    + "(b) with a USB mic as the only external input and the default, unplug it → reconnecting, "
-                    + "then recording on the built-in mic; "
-                    + "(c) stop all playback → silentSystemAudio after about 10 s, cleared when audio plays; "
-                    + "(d) press Force Reconnect → one `Reconnect mic start` and one `Reconnect system start` "
-                    + "(`reason=structural poke`), and the status returns to recording with no warnings (other than "
-                    + "silentSystemAudio while nothing plays). "
-                    + supervisorLogCommand
-            )
+            SupervisorScenario.coreaudiodRestart.step,
+            SupervisorScenario.sleepWake.step,
+            SupervisorScenario.micMute.step
         ]
     )
-
-    /// The unified-log command for the route supervisor's decisions, appended
-    /// to the supervisor steps' prompts.
-    private static let supervisorLogCommand = "Supervisor log: /usr/bin/log show --style compact "
-        + "--start '<recording start>' --predicate "
-        + "'subsystem == \"net.scosman.biscotti.audiocapture\" AND category == \"Supervisor\"'"
 }

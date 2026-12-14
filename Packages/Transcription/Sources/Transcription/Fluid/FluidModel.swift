@@ -175,8 +175,9 @@ public enum FluidModelCatalog {
             // "cohere-transcribe-2.0-nano/q8" (includes the variant subfolder).
             // Must match so download, presence, load and delete all agree.
             folderName: "cohere-transcribe-2.0-nano/q8",
-            // Recorded from public HF API on 2026-12-09.
-            revision: "98f452ae43451bd13c66d9a9ef697f439c5e8a61",
+            // Recorded from public HF API on 2026-12-14 (adds the v5 decoder +
+            // cohere_cross_kv from FluidAudio #1262).
+            revision: "79acae34e5ca9a7f6c21615788db8fd67305423e",
             estimatedDownloadBytes: 600_000_000, // measured 585 MB required files on HF
             languages: cohereLanguages,
             asrVersion: nil,

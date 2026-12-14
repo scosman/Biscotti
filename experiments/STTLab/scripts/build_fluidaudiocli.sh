@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Pinned to same FluidAudio revision as Packages/Transcription/Package.swift.
-# TODO: Re-pin to a tagged FluidInference/FluidAudio release (one that contains 21da845 or later) when one ships.
-FLUID_REV="21da845be254c736aa7f02e68e0b5e129f8deb6f"
+# TODO: Re-pin to a tagged FluidInference/FluidAudio release (v0.18.8 or later; it must contain e2097ea) when one ships.
+FLUID_REV="e2097ea7cca9e1457c927d16e3aea97053f0e3b0"
 FLUID_REMOTE="https://github.com/FluidInference/FluidAudio.git"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BUILD_DIR="$SCRIPT_DIR/../build"

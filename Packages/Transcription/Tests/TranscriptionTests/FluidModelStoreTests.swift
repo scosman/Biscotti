@@ -171,6 +171,34 @@ struct FluidModelStoreTests {
         }
     }
 
+    @Test("Cohere isPresent accepts the v5-only file set and requires cross_kv with v5")
+    func coherePresentWithV5FileSet() throws {
+        let base = try makeTempBase()
+        defer { cleanupBase(base) }
+
+        try ModelStorage.$overrideBase.withValue(base) {
+            let model = cohereTestModel
+            let dir = FluidModelStore.directory(for: model)
+            func makeBundle(_ name: String) throws {
+                try FileManager.default.createDirectory(
+                    at: dir.appendingPathComponent("\(name).mlmodelc"), withIntermediateDirectories: true
+                )
+            }
+            // The file set a download of the pinned revision writes (no v4 decoder).
+            for bundle in ["cohere_encoder_v3", "cohere_decoder_cache_external_v5", "cohere_alignment_head"] {
+                try makeBundle(bundle)
+            }
+            for file in [".biscotti-revision", "vocab.json", "alignment_tokenizer.json"] {
+                try Data(model.revision.utf8).write(to: dir.appendingPathComponent(file))
+            }
+
+            // v5 decoder without its cross-attention K/V model is incomplete.
+            #expect(FluidModelStore.isPresent(model) == false)
+            try makeBundle("cohere_cross_kv")
+            #expect(FluidModelStore.isPresent(model) == true)
+        }
+    }
+
     // MARK: - Delete
 
     @Test("delete removes the model directory")

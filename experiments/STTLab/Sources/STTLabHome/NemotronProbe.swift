@@ -66,7 +66,7 @@ public enum NemotronProbe {
         let machine = MachineInfo.current()
         let settings: [String: String] = [
             "method": "nemotron-unified",
-            "fluidAudioVersion": "0.18.6",
+            "fluidAudioVersion": "0.18.7",
             "source": "fluidaudiocli"
         ]
 
@@ -155,7 +155,7 @@ public enum NemotronProbe {
                     runTag: runTag,
                     methodID: "nemotron-unified",
                     modelRevision: "cli",
-                    fluidAudioVersion: "0.18.6",
+                    fluidAudioVersion: "0.18.7",
                     settings: settings,
                     machine: machine,
                     decodeSeconds: decodeSeconds,
@@ -177,7 +177,7 @@ public enum NemotronProbe {
                     runTag: runTag,
                     methodID: "nemotron-unified",
                     modelRevision: "cli",
-                    fluidAudioVersion: "0.18.6",
+                    fluidAudioVersion: "0.18.7",
                     settings: settings,
                     machine: machine,
                     audioDurationSeconds: 0,

@@ -199,7 +199,7 @@ public enum FluidModelStore {
     /// - Parameter hasFusedEncoder: `true` for versions that fuse
     ///   preprocessor + encoder (3 `loadModels` calls); `false` for separate
     ///   preprocessor + encoder + decoder + joint (4 calls). Coupled to
-    ///   `AsrModels.download`'s internal spec list at FluidAudio rev 21da845;
+    ///   `AsrModels.download`'s internal spec list at FluidAudio rev e2097ea;
     ///   update `specCount` if FluidAudio changes the loop.
     static func makeParakeetProgressHandler(
         _ downstream: (@Sendable (Double) -> Void)?,
@@ -218,7 +218,7 @@ public enum FluidModelStore {
     }
 
     /// FluidAudio's `downloadPhaseWeight` for repo-level downloads (the
-    /// value hard-coded in `ModelHub.download` at pinned revision 21da845).
+    /// value hard-coded in `ModelHub.download` at pinned revision e2097ea).
     /// The standalone download path never calls `compiling()`/`finished()`,
     /// so the raw fraction caps at this value. Update if FluidAudio changes
     /// the constant.
@@ -383,9 +383,9 @@ private extension FluidModelStore {
     ///
     /// Uses the same file set FluidAudio's `ModelNames.CohereTranscribe
     /// .requiredModelsWithWordTimestamps` expects: the v3 encoder (with
-    /// alignment outputs), v4 decoder (the x*x re-export), vocab, alignment
-    /// head, and alignment tokenizer. Falls back to the v3 decoder if v4
-    /// is absent (FluidAudio's `loadModels` does the same).
+    /// alignment outputs), v5 decoder with its cross-attention K/V model,
+    /// vocab, alignment head, and alignment tokenizer. Falls back to the v4
+    /// then v3 decoder if v5 is absent (FluidAudio's `loadModels` does the same).
     static func cohereModelsExist(at dir: URL) -> Bool {
         let fileManager = FileManager.default
         // Encoder: prefer v3, accept v2 or v1.
@@ -396,8 +396,13 @@ private extension FluidModelStore {
         ) || fileManager.fileExists(
             atPath: dir.appendingPathComponent("cohere_encoder.mlmodelc").path
         )
-        // Decoder: prefer v4, accept v3.
-        let hasDecoder = fileManager.fileExists(
+        // Decoder: prefer v5 (needs cohere_cross_kv), accept v4 or v3.
+        let hasDecoderV5 = fileManager.fileExists(
+            atPath: dir.appendingPathComponent("cohere_decoder_cache_external_v5.mlmodelc").path
+        ) && fileManager.fileExists(
+            atPath: dir.appendingPathComponent("cohere_cross_kv.mlmodelc").path
+        )
+        let hasDecoder = hasDecoderV5 || fileManager.fileExists(
             atPath: dir.appendingPathComponent("cohere_decoder_cache_external_v4.mlmodelc").path
         ) || fileManager.fileExists(
             atPath: dir.appendingPathComponent("cohere_decoder_cache_external_v3.mlmodelc").path

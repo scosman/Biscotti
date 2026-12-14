@@ -33,6 +33,23 @@
     <string>Biscotti transcribes meetings on your Mac with Apple's built-in speech model.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Biscotti reads your calendar to show upcoming meetings and enrich recordings with event details.</string>
+    <!-- Sparkle in-app updates. The appcast and DMG are assets on the latest
+         GitHub release; see specs/releasing.md. -->
+    <key>SUFeedURL</key>
+    <string>https://github.com/scosman/Biscotti/releases/latest/download/appcast.xml</string>
+    <!-- TODO: replace with the real public key from Sparkle's `generate_keys`
+         (see specs/releasing.md). Until then the app runs with updates off
+         (UpdaterConfiguration.isConfigured rejects this placeholder). -->
+    <key>SUPublicEDKey</key>
+    <string>REPLACE_WITH_SPARKLE_PUBLIC_ED_KEY</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>86400</integer>
+    <key>SUEnableSystemProfiling</key>
+    <false/>
+    <key>SUAutomaticallyUpdate</key>
+    <false/>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

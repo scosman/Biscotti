@@ -39,6 +39,12 @@ public struct MenuBarContentView: View {
             viewModel.openApp()
         }
 
+        if viewModel.isUpdaterAvailable {
+            Button("Check for Updates\u{2026}") {
+                viewModel.checkForUpdates()
+            }
+        }
+
         Button("Quit Biscotti") {
             viewModel.quit()
         }

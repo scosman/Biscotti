@@ -265,7 +265,7 @@ public final class AppShellViewModel {
 
     /// Whether a newer release is available (drives the settings-row dot).
     public var isUpdateAvailable: Bool {
-        core.updateChecker.isUpdateAvailable
+        core.appUpdates.isUpdateAvailable
     }
 
     /// Whether the sidebar should show the upgrade prompt for Whisper users

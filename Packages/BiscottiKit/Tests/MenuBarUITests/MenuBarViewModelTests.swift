@@ -537,3 +537,24 @@ private func makeDTO(
         organizer: nil
     )
 }
+
+// MARK: - Check for Updates
+
+@Suite("MenuBarViewModel -- check for updates")
+@MainActor
+struct MenuBarCheckForUpdatesTests {
+    @Test("the item is hidden without an updater and forwards the check once attached")
+    func checkForUpdates() throws {
+        let fix = try makeCoreFixture(testName: "MenuBarTests")
+        defer { fix.cleanup() }
+        let model = MenuBarViewModel(core: fix.core)
+        #expect(model.isUpdaterAvailable == false)
+
+        let driver = FakeUpdateDriver()
+        fix.core.appUpdates.attach(driver)
+        #expect(model.isUpdaterAvailable)
+
+        model.checkForUpdates()
+        #expect(driver.checkCount == 1)
+    }
+}

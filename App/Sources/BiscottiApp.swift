@@ -56,6 +56,7 @@ struct BiscottiApp: App {
             // opens the custom About window (icon, version, licences).
             CommandGroup(replacing: .appInfo) {
                 AboutMenuItem()
+                CheckForUpdatesMenuItem(launchState: appDelegate.launchState)
             }
 
             // Replace the standard Settings menu item with one that
@@ -239,6 +240,9 @@ final class LaunchState: @unchecked Sendable {
     var menuBarViewModel: MenuBarViewModel?
     var launchError: String?
 
+    /// The core's update model, for the app-menu "Check for Updates…" item.
+    var appUpdates: AppUpdates?
+
     /// Cached "exit app on window close" setting. Read by
     /// `applicationShouldTerminateAfterLastWindowClosed` and the
     /// custom Cmd+Q handler. Updated from the store at launch and
@@ -255,7 +259,7 @@ final class LaunchState: @unchecked Sendable {
 
     /// Nonisolated init so `AppDelegate` (an `NSObject` subclass whose
     /// stored-property initializers run in a nonisolated context) can
-    /// create the instance inline. All three properties start as `nil`;
+    /// create the instance inline. The optional properties start as `nil`;
     /// subsequent reads/writes happen on the MainActor.
     nonisolated init() {}
 }
@@ -461,6 +465,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
 
             core = appCore
             notificationService = appCore.notifications
+            attachUpdater(to: appCore)
 
             launchState.shellViewModel = AppShellViewModel(core: appCore)
             launchState.shellViewModel?.onLaunchCompletion = { [weak self] in
@@ -494,6 +499,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             launchState.launchError = error.localizedDescription
         }
         logger.info("buildCore: done")
+    }
+
+    /// Plugs Sparkle into the core's update model. Scheduled checks start
+    /// later, when `AppCore` calls `AppUpdates.start()` after onboarding.
+    @MainActor
+    private func attachUpdater(to appCore: AppCore) {
+        launchState.appUpdates = appCore.appUpdates
+        guard let driver = SparkleUpdateDriver(updates: appCore.appUpdates) else {
+            logger.notice("buildCore: updater not configured (no SUPublicEDKey); updates off")
+            return
+        }
+        appCore.appUpdates.attach(driver)
     }
 
     /// Reads the "exit on window close" setting from the store and
@@ -728,6 +745,23 @@ private struct AboutMenuItem: View {
     var body: some View {
         Button("About Biscotti") {
             openWindow(id: "about")
+        }
+    }
+}
+
+// MARK: - Check for Updates menu item
+
+/// App-menu "Check for Updates…" item. A `View` (not inline in the
+/// command closure) so it observes `LaunchState`; hidden when no updater
+/// is configured.
+private struct CheckForUpdatesMenuItem: View {
+    let launchState: LaunchState
+
+    var body: some View {
+        if let updates = launchState.appUpdates, updates.isUpdaterAvailable {
+            Button("Check for Updates\u{2026}") {
+                updates.checkForUpdates()
+            }
         }
     }
 }

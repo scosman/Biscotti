@@ -306,8 +306,8 @@ public final class AppCore {
     /// Model state owner (selection, downloads, suitability).
     public let modelManager: ModelManager
 
-    /// Checks for newer releases on GitHub.
-    public let updateChecker: UpdateChecker
+    /// App-update state; the app attaches its Sparkle driver after launch.
+    public let appUpdates: AppUpdates
 
     /// Serial post-processing queue (transcribe -> AI auto-enhancements).
     /// Initialized with a placeholder runner, then reassigned in `init`
@@ -414,7 +414,7 @@ public final class AppCore {
         intelligence: Intelligence,
         modelManager: ModelManager,
         scheduler: any AppScheduler = LiveAppScheduler(),
-        updateChecker: UpdateChecker? = nil,
+        appUpdates: AppUpdates? = nil,
         mcpServer: MCPServerController? = nil,
         speechEngines: SpeechEngineManager? = nil,
         sendEnvironment: SendEnvironment = .live,
@@ -430,7 +430,7 @@ public final class AppCore {
         self.intelligence = intelligence
         self.modelManager = modelManager
         self.scheduler = scheduler
-        self.updateChecker = updateChecker ?? UpdateChecker()
+        self.appUpdates = appUpdates ?? AppUpdates()
         self.mcpServer = mcpServer ?? MCPServerController(store: store)
         self.speechEngines = speechEngines ?? SpeechEngineManager(
             store: store,
@@ -557,7 +557,7 @@ public final class AppCore {
         logger.info("onLaunch: routing to home")
         route = .home
 
-        updateChecker.startPeriodicChecks()
+        appUpdates.start()
 
         await startBackgroundServices()
 
@@ -779,7 +779,7 @@ public final class AppCore {
 
         route = .home
 
-        updateChecker.startPeriodicChecks()
+        appUpdates.start()
 
         // Start background services deferred during onboarding
         await startBackgroundServices()

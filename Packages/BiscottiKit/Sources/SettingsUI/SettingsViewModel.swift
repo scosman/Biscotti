@@ -538,9 +538,24 @@ public final class SettingsViewModel {
 // MARK: - Computed forwarding properties (extracted for type_body_length)
 
 public extension SettingsViewModel {
-    /// The update checker status, forwarded from AppCore.
+    /// The app-update status, forwarded from AppCore.
     var updateStatus: UpdateStatus {
-        core.updateChecker.status
+        core.appUpdates.status
+    }
+
+    /// The running app's display version (e.g. `"v1.2.0"`).
+    var currentVersionDisplay: String? {
+        core.appUpdates.currentVersionDisplay
+    }
+
+    /// Whether an updater is wired in (hides the update controls if not).
+    var isUpdaterAvailable: Bool {
+        core.appUpdates.isUpdaterAvailable
+    }
+
+    /// Whether the updater checks for updates daily on its own.
+    var automaticUpdateChecksEnabled: Bool {
+        core.appUpdates.automaticChecksEnabled
     }
 
     /// Whether any AI model is available (active model exists).
@@ -903,14 +918,14 @@ public extension SettingsViewModel {
 // MARK: - Update actions
 
 public extension SettingsViewModel {
-    /// Triggers a one-off update check.
-    func checkForUpdate() async {
-        await core.updateChecker.check()
+    /// Runs a user-initiated check. The updater shows its own UI,
+    /// including the install prompt when an update is available.
+    func checkForUpdates() {
+        core.appUpdates.checkForUpdates()
     }
 
-    /// Opens the release page for an available update.
-    func openUpdate() {
-        guard let url = core.updateChecker.releaseURL else { return }
-        NSWorkspace.shared.open(url)
+    /// Turns the updater's daily automatic checks on or off.
+    func setAutomaticUpdateChecksEnabled(_ enabled: Bool) {
+        core.appUpdates.setAutomaticChecksEnabled(enabled)
     }
 }

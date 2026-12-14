@@ -31,6 +31,11 @@ packages:
     path: ../Packages/AudioCapture
   LocalLLM:
     path: ../Packages/LocalLLM
+  # In-app updates. The release tools (`make appcast`) pin the same version
+  # via SPARKLE_VERSION in the Makefile; bump both together.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.11.0
 
 targets:
   Biscotti:
@@ -71,6 +76,8 @@ targets:
         product: AudioCapture
       - package: LocalLLM
         product: LocalLLM
+      - package: Sparkle
+        product: Sparkle
       - target: BiscottiTranscriber
         embed: true
       - target: BiscottiLLM

@@ -133,6 +133,7 @@ public struct SettingsView: View {
                 }
             }
             appUpdatesRow
+            automaticUpdateChecksRow
             mcpRow
         }
     }
@@ -605,56 +606,66 @@ private extension SettingsView {
         HStack {
             VStack(alignment: .leading, spacing: Tokens.spacingXS) {
                 Text(Self.appUpdatesTitle)
-                Text(updateSubtitle)
-                    .font(Tokens.metadataFont)
-                    .foregroundStyle(Tokens.secondaryText)
+                Text(Self.updateSubtitle(
+                    status: viewModel.updateStatus,
+                    currentVersion: viewModel.currentVersionDisplay,
+                    isUpdaterAvailable: viewModel.isUpdaterAvailable
+                ))
+                .font(Tokens.metadataFont)
+                .foregroundStyle(Tokens.secondaryText)
             }
 
             Spacer()
 
-            updateActionButton
-        }
-    }
-
-    var updateSubtitle: String {
-        switch viewModel.updateStatus {
-        case .idle, .checking:
-            "Checking\u{2026}"
-        case let .upToDate(version):
-            "You're up to date: \(version)"
-        case let .updateAvailable(version, _):
-            "Update available: \(version)"
-        case let .failed(version):
-            if let version {
-                "Update check failed. Current version: \(version)"
-            } else {
-                "Update check failed."
+            if viewModel.isUpdaterAvailable {
+                Button(viewModel.updateStatus.isUpdateAvailable ? "Update" : "Check for Updates") {
+                    viewModel.checkForUpdates()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         }
     }
 
     @ViewBuilder
-    var updateActionButton: some View {
-        switch viewModel.updateStatus {
-        case .idle, .checking:
-            Button("Check for Update") {}
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(true)
+    var automaticUpdateChecksRow: some View {
+        if viewModel.isUpdaterAvailable {
+            Toggle(
+                Self.automaticUpdateChecksTitle,
+                isOn: Binding(
+                    get: { viewModel.automaticUpdateChecksEnabled },
+                    set: { viewModel.setAutomaticUpdateChecksEnabled($0) }
+                )
+            )
+        }
+    }
+}
 
-        case .upToDate, .failed:
-            Button("Check for Update") {
-                Task { await viewModel.checkForUpdate() }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+// MARK: - App Updates row text
 
-        case .updateAvailable:
-            Button("Update") {
-                viewModel.openUpdate()
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+extension SettingsView {
+    /// Label for the automatic update checks toggle.
+    static let automaticUpdateChecksTitle = "Check for Updates Automatically"
+
+    /// The update row's subtitle for a given state.
+    static func updateSubtitle(
+        status: UpdateStatus,
+        currentVersion: String?,
+        isUpdaterAvailable: Bool
+    ) -> String {
+        let current = currentVersion.map { "Current version: \($0)" } ?? "Current version unknown"
+        guard isUpdaterAvailable else {
+            return "\(current). Updates are not set up in this build."
+        }
+        return switch status {
+        case .idle:
+            current
+        case .upToDate:
+            currentVersion.map { "You're up to date: \($0)" } ?? "You're up to date."
+        case let .updateAvailable(version):
+            "Update available: \(version)"
+        case .failed:
+            "Update check failed. \(current)"
         }
     }
 }

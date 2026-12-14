@@ -46,12 +46,12 @@ Cross-project items and feature ideas that are not part of an active spec projec
 
 - [ ] **Clearer update-available banner in Settings.**
   - Today the only sign of an update is a dot on the Settings icon, and Settings says little about what the dot means. Users can miss it.
-  - Add a green banner at the top of Settings while an update is available (`UpdateStatus.updateAvailable` from `AppCore/UpdateChecker.swift`). Show the new version and a button that opens the release (or, once the item below is built, installs it).
+  - Add a green banner at the top of Settings while an update is available (`UpdateStatus.updateAvailable` from `AppCore/AppUpdates.swift`). Show the new version and an "Update" button that calls `AppUpdates.checkForUpdates()` (Sparkle then shows its install window).
 
-- [ ] **In-app updater (Sparkle or similar).**
-  - Download and install updates in the app, instead of sending users to the GitHub release page to download the DMG by hand.
-  - Evaluate Sparkle against alternatives. Check: signature checks (EdDSA plus Developer ID), where the appcast is hosted (GitHub Releases?), and the privacy promise in `UpdateChecker` (contact `api.github.com` only, collect nothing). Sparkle's system profiling must stay off.
-  - Depends on signing and notarization (Project 9).
+- [x] **In-app updater (Sparkle or similar).** Done with Sparkle 2 (task `add-sparkle-support-for-upgrades`). The appcast and DMG are assets on the latest GitHub release; release steps are in `specs/releasing.md`. Follow-ups:
+  - [ ] **Set the real Sparkle signing key.** `SUPublicEDKey` in `App/Resources/Info.plist` is a placeholder, so the app runs with updates off until the maintainer runs `generate_keys` and pastes the public key (`specs/releasing.md`, one-time setup).
+  - [ ] **Release notes in the update window.** The appcast has no `sparkle:releaseNotesLink`, so Sparkle's window shows no notes. Consider generating notes from the GitHub release body in `make appcast`.
+  - [ ] **Manual test pass for updates.** Not covered by unit tests: a real update from one signed release to the next, the gentle-reminder path while the app is a menu-bar (accessory) app, "Skip This Version", and the automatic-checks toggle.
 
 ## Export and sync
 

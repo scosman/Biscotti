@@ -146,6 +146,16 @@ public final class MenuBarViewModel {
 
     // TODO(see-all): add a 'See All' menu entry once a full upcoming/recent list page exists
 
+    /// Whether the "Check for Updates…" item shows (an updater is wired in).
+    public var isUpdaterAvailable: Bool {
+        core.appUpdates.isUpdaterAvailable
+    }
+
+    /// Runs a user-initiated update check; the updater shows its own UI.
+    public func checkForUpdates() {
+        core.appUpdates.checkForUpdates()
+    }
+
     /// Quit the application. Called from the menu bar Quit button.
     /// The app target handles quit-while-recording via
     /// NSApplicationDelegate; this just triggers termination.

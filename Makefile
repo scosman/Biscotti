@@ -34,7 +34,15 @@ SWIFTFORMAT_SHA256  := b990400779aceb7d7020796eb9ba814d4480543f671d38fc0ff48cb72
 SWIFTFORMAT_DIR := $(TOOLS_DIR)/swiftformat-$(SWIFTFORMAT_VERSION)
 SWIFTFORMAT := $(SWIFTFORMAT_DIR)/swiftformat
 
-.PHONY: help bootstrap generate build test test-ai bench lint format build-app test-app precommit-checks hooks ci clean manual-tests-check
+# Sparkle's release tools (generate_keys, sign_update) for `make appcast`. Pinned
+# to the same version as the app's Sparkle package (App/project.yml); bump both
+# together. The version is in the path so bumping re-downloads.
+SPARKLE_VERSION := 2.11.0
+SPARKLE_SHA256  := 34940e60a4f8a0b1c3bcbb8a6ecc15a0708b55d0b667e9a3bfc732df354bb89e
+SPARKLE_DIR := $(TOOLS_DIR)/sparkle-$(SPARKLE_VERSION)
+SPARKLE_SIGN_UPDATE := $(SPARKLE_DIR)/bin/sign_update
+
+.PHONY: help bootstrap generate build test test-ai bench lint format build-app test-app precommit-checks hooks ci clean manual-tests-check sparkle-tools appcast
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -76,6 +84,22 @@ $(SWIFTFORMAT):
 	@chmod +x "$(SWIFTFORMAT)"
 	@touch "$(SWIFTFORMAT)"
 
+# Fetch + verify the pinned Sparkle release tools on demand (mirrors SwiftLint).
+$(SPARKLE_SIGN_UPDATE):
+	@echo "==> Fetching pinned Sparkle $(SPARKLE_VERSION) tools"
+	@mkdir -p "$(SPARKLE_DIR)"
+	@curl -fL --retry 3 -o "$(SPARKLE_DIR)/Sparkle.tar.xz" \
+	  "https://github.com/sparkle-project/Sparkle/releases/download/$(SPARKLE_VERSION)/Sparkle-$(SPARKLE_VERSION).tar.xz"
+	@echo "$(SPARKLE_SHA256)  $(SPARKLE_DIR)/Sparkle.tar.xz" | shasum -a 256 -c -
+	@tar -xJf "$(SPARKLE_DIR)/Sparkle.tar.xz" -C "$(SPARKLE_DIR)"
+	@touch "$(SPARKLE_SIGN_UPDATE)"
+
+sparkle-tools: $(SPARKLE_SIGN_UPDATE) ## Fetch Sparkle's release tools (generate_keys, sign_update) into .tools/
+
+appcast: $(SPARKLE_SIGN_UPDATE) ## Write appcast.xml for a release: make appcast DMG=path/to/Biscotti.dmg (see specs/releasing.md)
+	@test -n "$(DMG)" || { echo "usage: make appcast DMG=path/to/Biscotti.dmg"; exit 1; }
+	python3 Tools/make_appcast.py "$(DMG)" --sign-update "$(SPARKLE_SIGN_UPDATE)"
+
 generate: ## Generate Xcode projects from project.yml files
 	cd App && xcodegen generate
 	cd ManualTestApp && xcodegen generate
@@ -92,7 +116,8 @@ SWIFT_STRICT := -Xswiftc -warnings-as-errors
 build: ## Build all SPM packages
 	@for pkg in $(LOCAL_PACKAGES); do echo "==> Building $$pkg"; swift build --package-path $$pkg $(SWIFT_STRICT) || exit 1; done
 
-test: ## GATING: run package tests
+test: ## GATING: run package tests (+ the release-tool Python tests)
+	@echo "==> Testing Tools (Python)"; python3 -B -m unittest discover -q -s Tools -p 'test_*.py'
 	@for pkg in $(LOCAL_PACKAGES); do \
 	  echo "==> Testing $$pkg"; \
 	  swift test --no-parallel --package-path $$pkg 2>&1 \

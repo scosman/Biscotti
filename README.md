@@ -81,7 +81,7 @@ If you use Homebrew, installation is easy:
 ## FAQ
 
 **Is it really private?**
-Yes. Recording, transcription, and AI all run locally on your Mac. There's no account, and your audio and transcripts are never uploaded. It works completely offline (after downloading models).
+Yes. Recording, transcription, and AI all run locally on your Mac. There's no account, and your audio and transcripts are never uploaded. It works completely offline (after downloading models). Biscotti checks GitHub for app updates once a day; the check sends nothing about you, and you can turn it off in Settings.
 
 **Does it join my meeting as a bot?**
 No. Biscotti records your Mac's audio directly, so nothing appears in the call and other participants aren't notified.

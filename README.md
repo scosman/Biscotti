@@ -33,7 +33,7 @@
 - ⚡ **Fast, small, native** — launches instantly, native design, built by an ex‑Apple engineer.
 - 🎤 **Voice isolation** — captures your mic and everyone else as separate, clean channels. No echo.
 - 📝 **Markdown notes** — jot notes in markdown, linked to the moment they happened.
-- 📤 **Send to your notes app** — one click sends a meeting's summary and notes to clipboard, Obsidian, Bear, or Apple Notes.
+- 📤 **Send to your notes app** — one click sends a meeting summary to clipboard, Obsidian, Bear, or Apple Notes.
 
 ## Biscotti vs. other notetaking apps
 

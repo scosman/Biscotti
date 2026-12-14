@@ -206,7 +206,7 @@
   "au_open_record" : {
     "status" : "pass",
     "stepID" : "au_open_record",
-    "timestamp" : "2026-12-10T02:20:03Z"
+    "timestamp" : "2026-12-14T02:53:36Z"
   },
   "au_open_search" : {
     "status" : "pass",
@@ -224,8 +224,9 @@
     "timestamp" : "2026-08-31T23:38:26Z"
   },
   "au_record_started" : {
-    "status" : "not-run",
-    "stepID" : "au_record_started"
+    "status" : "pass",
+    "stepID" : "au_record_started",
+    "timestamp" : "2026-12-14T02:53:48Z"
   },
   "au_search_filtered" : {
     "status" : "pass",

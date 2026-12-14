@@ -105,6 +105,8 @@ How to use the numbers:
 - **bytes/sec profile:** a rough activity signal. Silence encodes to about 250 B/s, speech to several KB/s. Zeros mean nothing was written. A step change can show where a device changed.
 - Gap fills from the log must add up: the sum of the fill lengths should equal the wall time missing from the track.
 
+**Do not time events by playing the raw `.aac` in a player.** Raw ADTS has no duration or seek index, so players (and Core Audio's `afinfo` "estimated duration") guess them from the bitrate of the first frames. A system track that starts near-silent and then plays music is badly mis-timed: Core Audio estimated a 77.48 s `system.aac` at 1458.6 s, and a music pause at 53 s showed at 1:14 in a player (2026-12-13). The ManualTestApp writes `mic.m4a` / `system.m4a` next to the AAC files after Stop Recording and after each scenario's verdict, for listening only (`ListeningCopies`: every frame decoded in order, so the timing is exact). Listen to those; measure with `Tools/aac_track_report.py`.
+
 Other tools, when they are needed: `afinfo` / `afconvert` (they fail in the sandbox with `AudioFileOpenURL failed`; run them outside the sandbox), or `ffprobe`/`sox` if installed, for decoded-sample checks (RMS per window, finding digital silence runs). The human listening to the audio is still useful for quality, but alignment and duration errors are not audible on one track; measure them.
 
 ## 4. Building and handing a build to the human

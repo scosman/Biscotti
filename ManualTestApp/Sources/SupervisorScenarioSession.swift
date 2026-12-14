@@ -111,9 +111,11 @@ final class SupervisorScenarioSession {
         // Give the log store a moment to hold the last lines.
         try? await Task.sleep(for: .seconds(1.5))
         let outcome = analyse(timeline: collector.current)
+        // After the verdict, for listening only: players mis-time the raw AAC.
+        let copies = ListeningCopies.write(for: paths)
         if scenario.id == SupervisorScenario.airPods.id {
-            let mic = paths.micAAC
-            await MainActor.run { NSWorkspace.shared.activateFileViewerSelecting([mic]) }
+            let mic = [paths.micAAC] + copies.filter { $0 == ListeningCopies.copyURL(for: paths.micAAC) }
+            await MainActor.run { NSWorkspace.shared.activateFileViewerSelecting(mic) }
         }
         return outcome
     }

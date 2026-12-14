@@ -126,12 +126,14 @@ enum WiredScripts {
                         }
                         guard !taken.refused else { throw ScenarioRecordingError() }
                         await taken.recorder?.stop()
+                        // M4A copies for listening: players mis-time the raw AAC.
+                        let copies = ListeningCopies.write(for: paths)
                         // Reveal both recordings in Finder so the human can play
                         // them for the playback questions that follow — there is
                         // otherwise no UI to open the captures folder.
                         await MainActor.run {
                             NSWorkspace.shared.activateFileViewerSelecting(
-                                [paths.micAAC, paths.systemAAC]
+                                [paths.micAAC, paths.systemAAC] + copies
                             )
                         }
                     }

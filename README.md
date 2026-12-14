@@ -27,14 +27,13 @@
 - 🤖 **No bots, any app** — records Zoom, Teams, Meet, FaceTime, or Slack huddles — even an in‑person conversation — without joining your call.
 - 🗣️ **Speaker identification** — accurate transcripts, automatically split by speaker and tagged with speaker name. 
 - 📅 **Calendar‑aware** — sees your upcoming meetings, offers to start recording.
-- 📤 **Send to your notes app** — one click sends a meeting's summary and notes to clipboard, Obsidian, Bear, or Apple Notes.
-- 📂 **Import recordings** — drag in any audio or video file to transcribe and summarize it like a meeting.
 - 🧩 **MCP** - chat with your meeting notes in apps like Claude Desktop or LM Studio.
 - ⏹️ **Auto‑stop** — detects when your call ends and stops recording.
 - 📖 **Custom vocabulary** — transcribe uncommon words you use, like names or jargon (Whisper and Parakeet).
 - ⚡ **Fast, small, native** — launches instantly, native design, built by an ex‑Apple engineer.
 - 🎤 **Voice isolation** — captures your mic and everyone else as separate, clean channels. No echo.
 - 📝 **Markdown notes** — jot notes in markdown, linked to the moment they happened.
+- 📤 **Send to your notes app** — one click sends a meeting's summary and notes to clipboard, Obsidian, Bear, or Apple Notes.
 
 ## Biscotti vs. other notetaking apps
 

@@ -20,21 +20,20 @@
 
 ## Features
 
-- 🔒 **Private by design** — recording, transcription, and AI all run on your Mac. Your data stays local.
-- 🆓 **Totally free** — no account, no subscription, no upsell.
+- 🛡️ **Private by design** — recording, transcription, and AI all run on your Mac. Your data stays local.
+- 🎁 **Totally free** — no account, no subscription, no upsell.
 - 🧠 **Powerful AI summaries** - automatic summaries, action items, meeting titles, and real speaker names.
 - 🎯 **State-of-the-art transcription** — choose from four on-device speech models, including Cohere Transcribe (46% fewer errors than Whisper) and Parakeet (up to 16× faster). Biscotti recommends the best one for your Mac.
 - 🤖 **No bots, any app** — records Zoom, Teams, Meet, FaceTime, or Slack huddles — even an in‑person conversation — without joining your call.
 - 🗣️ **Speaker identification** — accurate transcripts, automatically split by speaker and tagged with speaker name. 
 - 📅 **Calendar‑aware** — sees your upcoming meetings, offers to start recording.
-- 📤 **Send to your notes app** — one click sends a meeting's summary and notes to Obsidian, Bear, or Apple Notes.
-- 📥 **Import recordings** — drag in any audio or video file to transcribe and summarize it like a meeting.
+- 📤 **Send to your notes app** — one click sends a meeting's summary and notes to clipboard, Obsidian, Bear, or Apple Notes.
+- 📂 **Import recordings** — drag in any audio or video file to transcribe and summarize it like a meeting.
 - 🧩 **MCP** - chat with your meeting notes in apps like Claude Desktop or LM Studio.
 - ⏹️ **Auto‑stop** — detects when your call ends and stops recording.
 - 📖 **Custom vocabulary** — transcribe uncommon words you use, like names or jargon (Whisper and Parakeet).
 - ⚡ **Fast, small, native** — launches instantly, native design, built by an ex‑Apple engineer.
 - 🎤 **Voice isolation** — captures your mic and everyone else as separate, clean channels. No echo.
-- 🎧 **Reliable recording** — keeps recording when you switch AirPods, headsets, mics, or speakers mid‑meeting, and warns you if a track goes silent.
 - 📝 **Markdown notes** — jot notes in markdown, linked to the moment they happened.
 
 ## Biscotti vs. other notetaking apps
@@ -102,10 +101,10 @@ All AI runs locally on your Mac.
  - Transcription: choose from four engines. Biscotti recommends one based on your Mac, and you can change it anytime in Settings.
    - Cohere Transcribe 2.0 Nano via [FluidAudio](https://github.com/FluidInference/FluidAudio): our most accurate, with 46% fewer word errors than Whisper in our tests.
    - NVIDIA Parakeet TDT Ultra via [FluidAudio](https://github.com/FluidInference/FluidAudio): up to 16× faster than Whisper with 25% fewer errors. Supports custom vocabulary.
-   - Apple Speech: built into macOS 26.
+   - Apple Speech: built into macOS 26+. Fast but least accurate.
    - Whisper V3 Turbo via [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift): the widest language support (99 languages). Supports custom vocabulary.
  - Speaker identification by Pyannote, run by [SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift)
- - Language models by Google Gemma 4 (12B, E4B or E2B, depending on your Mac), run on [llama.cpp](https://github.com/ggml-org/llama.cpp)
+ - Language models by Google Gemma 4 (12B, E4B or E2B), run on [llama.cpp](https://github.com/ggml-org/llama.cpp)
 
 **How does it know when to suggest starting/stopping recording?**
 Biscotti monitors active audio apps, without listening to their audio streams. Nothing is recorded unless you click record. You can add apps to Ignored Apps in Settings to stop them triggering meeting notifications.
@@ -114,7 +113,7 @@ Biscotti monitors active audio apps, without listening to their audio streams. N
 Yes. Drag an audio or video file into Biscotti (or use File → Import Audio File…), and it's transcribed and summarized like any other meeting.
 
 **Can I get my notes into other apps?**
-Yes. One click sends a meeting's summary and notes to Obsidian, Bear, or Apple Notes. You can also export meetings to CSV, or connect AI apps via MCP.
+Yes. One click sends a meeting's summary and notes to clipboard, Obsidian, Bear, or Apple Notes. You can also export meetings to CSV, or connect AI apps via MCP.
 
 **Can I connect my calendars?**
 Yes. Biscotti can sync any calendars you connect to the Apple Calendar app on your Mac. Event data enables meeting start notifications, speaker identity matching, and enhances meeting summaries.

@@ -16,25 +16,59 @@ It unlocks a lot:
 
 ## Design
 
+### What lives where
+
 - **Transcripts stay in the database.** They carry word timings, speaker IDs, versions and voiceprints that markdown can't hold. No transcript file.
-- **One file per meeting, holding summary and notes.** The first tab in a meeting becomes "Notes" and contains:
+- **One file per meeting, holding summary and notes.** The first tab in a meeting becomes "Notes" and shows this file. There's no split-out UI any more: a single tab of plain text. That's actually a cleaner UI. The file is:
   - the AI summary first,
-  - then `# Notes`, followed by any live notes the user took during the meeting.
-  - There's no split-out UI any more: a single tab of plain text. That's actually a cleaner UI.
-- **Splitting the file.** The summary is everything above the `# Notes` line. If the user deletes the `# Notes` heading, a save fails. When the AI writes a summary, it goes at the top, followed by `\n\n# Notes\n`.
-- **Frontmatter.** The file carries a markdown metadata field linking back to the Biscotti meeting, for:
+  - then `# Notes`, followed by the notes taken during the meeting.
+- **Live notes keep going into the `Meeting.notes` field, same as today.** That field isn't deprecated: it isn't rendered any more, but it is used. It's the saved record of notes taken during the meeting, and the pipeline injects it below `# Notes`.
+- **The AI summary column stops being written.** Old database columns and content are not deleted, for safety. The database stays as a backup.
+
+### Creating the file
+
+- **No placeholder file.** After a recording, the Notes tab shows the summarizing spinner. Notes are saved in the database but not visible yet. The file is created once the summary exists, as: summary + `\n\n# Notes\n` + the live notes.
+- **No live notes:** the `# Notes` section reads `[No notes recorded during meeting]`.
+- **Summarizing fails:** a Retry button. If the user took notes, a secondary "Manual notes only" button fills the file instantly from the saved notes.
+- **AI turned off, or no model downloaded:** create the notes-only file right at stop, with no spinner.
+- **Waiting is a lock-out.** The user can't type in the Notes tab until the summary lands. Accepted for now.
+- **When the AI may write.** Auto-runs only create a notes file for a meeting that has never had one, so a deleted note stays deleted and an old file syncing in later doesn't collide with a new one.
+
+### Re-summarize
+
+- Re-summarize reruns the full pipeline and replaces the whole file: new summary + `# Notes` + the live notes re-injected from the database, exactly as the first time.
+- **Edited files are locked.** People often just edit the summary. If the file has changed at all since the pipeline wrote it (anywhere, including under `# Notes`), the user is warned "Re-summarize will lose your edits" and has to agree. How we track edits is for architecture (for example, a hash of the whole file as last written).
+
+### Splitting the file
+
+- The summary is everything above the `# Notes` line. If the user deletes the `# Notes` heading, the save fails.
+
+### Frontmatter
+
+- The file carries a metadata field linking back to the Biscotti meeting (`biscotti://meeting/<id>`), for:
   1. playing audio,
   2. using the app,
   3. detecting moved files.
+- Biscotti's editor hides the frontmatter and keeps it intact, including keys other apps add.
 
-  Biscotti's editor hides the frontmatter and keeps it intact (including keys other apps add).
-- **Moved and renamed files.** Reconnect files to meetings by the meeting ID in the frontmatter, not by path. The stored path is just a cache. A file moved outside the folder is treated as deleted; moved back, it reconnects. Duplicated files share an ID: keep the tracked one and ignore the copy.
+### Titles and filenames
+
+- The filename is the meeting title.
+- **AI titles are filename-friendly.** Tweak the title prompt along the lines of "Generate a filename-friendly title (no `/`, `\`, `:`)". When typing a title manually, the user just doesn't use those characters. If another app can't open a valid macOS filename, that's their problem.
+- macOS (Finder) rejects `:` and `/`. Other characters such as `* " < > | ?` work.
+- Name length is limited (about 255 bytes, less in practice: a 235-character, 255-byte test name failed in Finder). Titles from calendar events or typed by hand can still contain bad characters or be too long, so the filename needs a cleanup and a length cap. Details for the functional spec.
 - **Renaming a file in another app renames the meeting** (the title follows the file name).
+
+### Sync
+
+- **Moved and renamed files.** Reconnect files to meetings by the meeting ID in the frontmatter, not by path. The stored path is just a cache. A file moved outside the folder is treated as deleted; moved back, it reconnects. Duplicated files share an ID: keep the tracked one and ignore the copy.
 - **Deleting a notes file is exactly that: deleting the summary and notes.** Nothing more, nothing less. The meeting remains.
-- **When the AI may write.** Auto-runs only create a notes file for a meeting that has never had one, so a deleted note stays deleted and an old file syncing in later doesn't collide with a new one.
 - **Sync is the fun part.** Watch the folder and pick up external writes: the UI updates for any open notes, and search updates its index. Maybe store a "last file edit time" in SwiftData as the trigger. Design TBD.
+
+### Location and migration
+
 - **Default location.** `iCloud Drive/Biscotti` if the user has iCloud Drive, otherwise `~/Documents/Biscotti`. No onboarding step; Settings can change it. Update the marketing text, since notes in iCloud no longer "never leave your Mac".
-- **Migration.** A one-time, non-destructive migration on launch moves existing summaries and notes into the folder in this format. The old database columns and content are not deleted, for safety: we just stop writing them, and the database stays as a backup.
+- **Migration.** A one-time, non-destructive migration on launch writes existing summaries and notes into the folder in this format. Nothing in the database is deleted.
 
 ## Accepted costs
 

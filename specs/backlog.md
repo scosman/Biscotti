@@ -70,6 +70,11 @@ Cross-project items and feature ideas that are not part of an active spec projec
 
 ## Export and sync
 
+- [ ] **"Just files": store meetings as markdown files.** (Idea.)
+  - Summaries, titles, transcripts and notes live as markdown files in a folder the user controls, instead of only inside the app's database.
+  - Why: it's the ideal interop option. Obsidian works perfectly (a vault is just markdown in folders), and iCloud Drive sync works perfectly with no CloudKit work.
+  - Related: a bigger version of **Auto-export meetings to a folder** below (files become the source of truth, not a copy), and an alternative to **Optional iCloud sync for the SwiftData store**.
+
 - [ ] **Auto-export meetings to a folder.**
   - Option to save summaries and transcripts as markdown files in a folder outside the app, kept up to date automatically. This gives two things almost for free:
     1. Read access on mobile, if the default folder is in iCloud Drive.

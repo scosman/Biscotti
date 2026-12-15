@@ -58,9 +58,9 @@ Cross-project items and feature ideas that are not part of an active spec projec
 - [ ] **Setting to remove old recordings.**
   - A simple setting in Settings:
     - Title: "Keep Recordings"
-    - Subtitle: "Moves audio files to trash. Summaries and transcription are never deleted."
-    - Options: **Forever** (default), 1 day, 7 days, 14 days, 1 month, 2 months, 3 months, 6 months.
-  - Only the audio files go to the Trash (recoverable by the user). The meeting, its transcript, summary and speaker names stay.
+    - Subtitle: "Moves audio files to trash after transcribing. Summaries, notes and transcripts are never deleted."
+    - Options, in this order: **Forever** (default), 6 months, 3 months, 2 months, 1 month, 14 days, 7 days, 1 day.
+  - Only the audio files go to the Trash (recoverable by the user). The meeting, its transcript, summary, notes and speaker names stay.
   - Check before building: when the cleanup runs (launch, then periodically), that a meeting still recording or transcribing is never touched, and how meeting detail handles a missing recording (playback and re-transcribe disabled with a clear note, not an error).
 
 ## Export and sync

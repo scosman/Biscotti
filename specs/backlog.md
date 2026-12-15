@@ -58,7 +58,7 @@ Cross-project items and feature ideas that are not part of an active spec projec
 - [ ] **Setting to remove old recordings.**
   - A simple setting in Settings:
     - Title: "Keep Recordings"
-    - Subtitle: "Moves audio files to trash after transcribing. Summaries, notes and transcripts are never deleted."
+    - Subtitle: "Moves audio files to trash after transcribing. Summaries, notes and transcripts remain in Biscotti."
     - Options, in this order: **Forever** (default), 6 months, 3 months, 2 months, 1 month, 14 days, 7 days, 1 day.
   - Only the audio files go to the Trash (recoverable by the user). The meeting, its transcript, summary, notes and speaker names stay.
   - Audio that hasn't been transcribed is never deleted automatically. Audio is removed only once its transcription has finished, so the transcript is safe.

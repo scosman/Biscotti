@@ -1,5 +1,5 @@
 ---
-status: draft
+status: complete
 ---
 
 # Notes as Files
@@ -37,18 +37,19 @@ It unlocks a lot:
 ### Re-summarize
 
 - Re-summarize reruns the full pipeline and replaces the whole file: new summary + `# Notes` + the live notes re-injected from the database, exactly as the first time.
-- **Edited files are locked.** People often just edit the summary. If the file has changed at all since the pipeline wrote it (anywhere, including under `# Notes`), the user is warned "Re-summarize will lose your edits" and has to agree. How we track edits is for architecture (for example, a hash of the whole file as last written).
+- **Edited files are locked.** People often just edit the summary. If the file has changed at all since the pipeline wrote it (anywhere, including under `# Notes`), the user is warned "Re-summarize will lose your edits" and has to agree. How we track edits is for architecture (for example, a hash of the whole file or a precise modified time, as last written).
 
-### Splitting the file
+### The file is opaque text
 
-- The summary is everything above the `# Notes` line. If the user deletes the `# Notes` heading, the save fails.
+- `# Notes` is just part of the template the pipeline writes. Nothing parses the file or splits it into summary and notes, so the user (or another app) can delete or move the heading freely.
+- Everything that used the summary (MCP, Send-to, search, CSV export) uses the whole note instead. The search index uses one "notes" column instead of separate summary and notes columns.
 
 ### Frontmatter
 
-- The file carries a metadata field linking back to the Biscotti meeting (`biscotti://meeting/<id>`), for:
+- The file carries one frontmatter key, `biscotti_link: "biscotti://meeting/<id>"` (key name locked), for:
   1. playing audio,
   2. using the app,
-  3. detecting moved files.
+  3. a future fallback for reconnecting files (below).
 - Biscotti's editor hides the frontmatter and keeps it intact, including keys other apps add.
 
 ### Titles and filenames
@@ -62,19 +63,21 @@ It unlocks a lot:
 
 ### Sync
 
-- **Moved and renamed files.** Reconnect files to meetings by the meeting ID in the frontmatter, not by path. The stored path is just a cache. A file moved outside the folder is treated as deleted; moved back, it reconnects. Duplicated files share an ID: keep the tracked one and ignore the copy.
+- **Moved and renamed files: follow a macOS bookmark.** Each meeting stores a bookmark to its file (as `AudioFileRef` already does for recordings), which macOS keeps pointing at the file through moves and renames on the same disk. If the bookmark resolves, follow the file; if it doesn't, the note was deleted. Rebuilding links from `biscotti_link` (for example after restoring the folder on a new Mac) is P2. To verify on hardware: bookmarks survive changes that iCloud syncs in from another device.
+- **Ignore every file Biscotti didn't create.** iCloud conflict copies ("Name 2.md"), copies made in Finder and notes the user adds to the folder are invisible to Biscotti.
 - **Deleting a notes file is exactly that: deleting the summary and notes.** Nothing more, nothing less. The meeting remains.
-- **Sync is the fun part.** Watch the folder and pick up external writes: the UI updates for any open notes, and search updates its index. Maybe store a "last file edit time" in SwiftData as the trigger. Design TBD.
+- **Check for changes, don't watch the folder.** Check the size and modified date of every tracked file when the app becomes active, and when a search runs if the last check is more than a minute old. Re-read and re-index only files that changed. Watch only the note open in the editor, which is the one case that needs instant updates. MCP reads files directly, so it's always current. Exactly what we store as the trigger (for example a "last file edit time" in SwiftData) is for architecture.
+- **The other app wins.** When the open note changes in another app, the editor reloads. Anything typed but not yet saved is lost; autosave keeps that window to about a second.
 
 ### Location and migration
 
-- **Default location.** `iCloud Drive/Biscotti` if the user has iCloud Drive, otherwise `~/Documents/Biscotti`. No onboarding step; Settings can change it. Update the marketing text, since notes in iCloud no longer "never leave your Mac".
+- **Default location.** `iCloud Drive/Biscotti` if the user has iCloud Drive, otherwise `~/Documents/Biscotti`. No onboarding step; Settings can change it. Changing the folder moves every notes file to the new folder, with a progress bar, and fails safely (nothing moved) if anything goes wrong. Update the marketing text, since notes in iCloud no longer "never leave your Mac".
 - **Migration.** A one-time, non-destructive migration on launch writes existing summaries and notes into the folder in this format. Nothing in the database is deleted.
 
 ## Accepted costs
 
 - Reads of summary and notes go to a file.
-- Search needs a second update feed (from the folder watcher, not just SwiftData history).
+- Search needs a second update feed (from the change check, not just SwiftData history), and is stale for edits made while Biscotti is in the background until the next check.
 - Saving can fail (folder unavailable): design for it.
 - iCloud can move old files off the Mac (download on open, which fails offline): design for it.
 - Edits arrive while a note is open in Biscotti: design for it.

@@ -57,7 +57,7 @@ public enum FluidRunner {
         let machine = MachineInfo.current()
         let settings: [String: String] = [
             "method": model.id,
-            "fluidAudioVersion": "0.18.6",
+            "fluidAudioVersion": "0.18.7",
             "melChunkContext": melChunkContext.map { String($0) } ?? "default",
             "transcriptMode": cohereTranscriptMode ?? "default"
         ]
@@ -146,7 +146,7 @@ public enum FluidRunner {
                     runTag: runTag,
                     methodID: model.id,
                     modelRevision: model.revision,
-                    fluidAudioVersion: "0.18.6",
+                    fluidAudioVersion: "0.18.7",
                     settings: settings,
                     machine: machine,
                     loadSeconds: transcript.loadSeconds,
@@ -170,7 +170,7 @@ public enum FluidRunner {
                     runTag: runTag,
                     methodID: model.id,
                     modelRevision: model.revision,
-                    fluidAudioVersion: "0.18.6",
+                    fluidAudioVersion: "0.18.7",
                     settings: settings,
                     machine: machine,
                     audioDurationSeconds: 0,

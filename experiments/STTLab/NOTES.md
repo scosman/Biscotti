@@ -195,7 +195,7 @@ Final method IDs: `cohere-nano-v1` and `parakeet-ultra-v2` (Ultra with
 vocabulary (1.2% precision on the STTLab A/B). The booster infrastructure is
 preserved for future threshold tuning. See `specs/projects/fluid_v2/results/vocabulary.md`.
 
-FluidAudio is pinned to `FluidInference/FluidAudio` revision `21da845` (a
+FluidAudio is pinned to `FluidInference/FluidAudio` revision `e2097ea` (a
 `// TODO` in `Packages/Transcription/Package.swift` tracks re-pinning to a
 tagged release when one ships).
 

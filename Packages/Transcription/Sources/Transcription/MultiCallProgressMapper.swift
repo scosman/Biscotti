@@ -31,7 +31,7 @@ final class ParakeetProgressMapper: @unchecked Sendable {
 
     /// FluidAudio's download-phase boundary within a single call.
     /// Raw fractions 0→0.5 are download, 0.5→1.0 are compile.
-    /// Update if FluidAudio changes this constant (pinned rev 21da845,
+    /// Update if FluidAudio changes this constant (pinned rev e2097ea,
     /// ModelHub.swift's ProgressReporter(downloadPhaseWeight: 0.5)).
     private static let downloadPhaseWeight = 0.5
 

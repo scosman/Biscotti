@@ -53,7 +53,27 @@ Cross-project items and feature ideas that are not part of an active spec projec
   - Evaluate Sparkle against alternatives. Check: signature checks (EdDSA plus Developer ID), where the appcast is hosted (GitHub Releases?), and the privacy promise in `UpdateChecker` (contact `api.github.com` only, collect nothing). Sparkle's system profiling must stay off.
   - Depends on signing and notarization (Project 9).
 
+## Storage
+
+- [ ] **Setting to remove old recordings.**
+  - A simple setting in Settings:
+    - Title: "Keep Recordings"
+    - Subtitle: "Moves audio files to trash after transcribing. Summaries, notes and transcripts remain in Biscotti."
+    - Options, in this order: **Forever** (default), 6 months, 3 months, 2 months, 1 month, 14 days, 7 days, 1 day.
+  - Only the audio files go to the Trash (recoverable by the user). The meeting, its transcript, summary, notes and speaker names stay.
+  - Audio that hasn't been transcribed is never deleted automatically. Audio is removed only once its transcription has finished, so the transcript is safe.
+  - Confirmation sheet when the user picks a setting that would remove audio from existing meetings:
+    - Title: "Delete Audio from N Meetings?"
+    - Body: "This will immediately delete the audio from N meetings, and will delete audio older than [X] going forward."
+    - N counts only meetings whose audio would actually be removed (transcribed and older than the new setting).
+  - Check before building: when the cleanup runs (launch, then periodically), that a meeting still recording or transcribing is never touched, and how meeting detail handles a missing recording (playback and re-transcribe disabled with a clear note, not an error).
+
 ## Export and sync
+
+- [ ] **"Just files": store meetings as markdown files.** (Idea.)
+  - Summaries, titles, transcripts and notes live as markdown files in a folder the user controls, instead of only inside the app's database.
+  - Why: it's the ideal interop option. Obsidian works perfectly (a vault is just markdown in folders), and iCloud Drive sync works perfectly with no CloudKit work.
+  - Related: a bigger version of **Auto-export meetings to a folder** below (files become the source of truth, not a copy), and an alternative to **Optional iCloud sync for the SwiftData store**.
 
 - [ ] **Auto-export meetings to a folder.**
   - Option to save summaries and transcripts as markdown files in a folder outside the app, kept up to date automatically. This gives two things almost for free:

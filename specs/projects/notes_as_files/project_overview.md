@@ -53,11 +53,11 @@ It unlocks a lot:
 
 ### Titles and filenames
 
+- **The title lives in the database** (`Meeting.title`), as today. It is not in the frontmatter. The filename is a "best approximation" of it.
 - **No AI guidance on titles.** The AI just generates the best possible title, as today.
-- **The title is stored in the frontmatter** (`title:`). That's the official title.
-- **No typing filter.** Users can type any character in a title. The frontmatter keeps it exactly; only the filename gets cleaned up.
-- **The initial filename is the sanitized title**, using the existing filename cleanup (`SendFilename.sanitize`). Example: "1:1 Steve / Boris" keeps its exact title in the frontmatter, while the file gets a safe name.
-- **The filename is never the official title store.** Renaming a file in another app doesn't change the meeting's title. Biscotti and Obsidian names can drift apart: accepted.
+- **No typing filter.** Users can type any character in a title. The database keeps it exactly; only the filename gets cleaned up.
+- **The filename is the sanitized title**, using the existing filename cleanup (`SendFilename.sanitize`). Example: "1:1 Steve / Boris" keeps its exact title in Biscotti, while the file gets a safe name.
+- **Title changes flow out only.** When the title changes in Biscotti (user rename, calendar link, AI title), the file is renamed to match. Renaming a file in another app doesn't change the meeting's title: Biscotti and the filename can drift apart, accepted.
 - For reference: macOS rejects `/` in filenames; Finder hides `:` but it works in Biscotti and Obsidian. Name length is limited to about 255 bytes (less in practice: a 235-character, 255-byte test name failed in Finder), so the cleanup must cap the length.
 
 ### Sync

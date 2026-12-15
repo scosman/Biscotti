@@ -61,6 +61,11 @@ Cross-project items and feature ideas that are not part of an active spec projec
     - Subtitle: "Moves audio files to trash after transcribing. Summaries, notes and transcripts are never deleted."
     - Options, in this order: **Forever** (default), 6 months, 3 months, 2 months, 1 month, 14 days, 7 days, 1 day.
   - Only the audio files go to the Trash (recoverable by the user). The meeting, its transcript, summary, notes and speaker names stay.
+  - Audio that hasn't been transcribed is never deleted automatically. Audio is removed only once its transcription has finished, so the transcript is safe.
+  - Confirmation sheet when the user picks a setting that would remove audio from existing meetings:
+    - Title: "Delete Audio from N Meetings?"
+    - Body: "This will immediately delete the audio from N meetings, and will delete audio older than [X] going forward."
+    - N counts only meetings whose audio would actually be removed (transcribed and older than the new setting).
   - Check before building: when the cleanup runs (launch, then periodically), that a meeting still recording or transcribing is never touched, and how meeting detail handles a missing recording (playback and re-transcribe disabled with a clear note, not an error).
 
 ## Export and sync

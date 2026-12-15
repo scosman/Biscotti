@@ -53,6 +53,16 @@ Cross-project items and feature ideas that are not part of an active spec projec
   - Evaluate Sparkle against alternatives. Check: signature checks (EdDSA plus Developer ID), where the appcast is hosted (GitHub Releases?), and the privacy promise in `UpdateChecker` (contact `api.github.com` only, collect nothing). Sparkle's system profiling must stay off.
   - Depends on signing and notarization (Project 9).
 
+## Storage
+
+- [ ] **Setting to remove old recordings.**
+  - A simple setting in Settings:
+    - Title: "Keep Recordings"
+    - Subtitle: "Moves audio files to trash. Summaries and transcription are never deleted."
+    - Options: **Forever** (default), 1 day, 7 days, 14 days, 1 month, 2 months, 3 months, 6 months.
+  - Only the audio files go to the Trash (recoverable by the user). The meeting, its transcript, summary and speaker names stay.
+  - Check before building: when the cleanup runs (launch, then periodically), that a meeting still recording or transcribing is never touched, and how meeting detail handles a missing recording (playback and re-transcribe disabled with a clear note, not an error).
+
 ## Export and sync
 
 - [ ] **Auto-export meetings to a folder.**

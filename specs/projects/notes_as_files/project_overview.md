@@ -53,11 +53,11 @@ It unlocks a lot:
 
 ### Titles and filenames
 
-- The filename is the meeting title.
-- **AI titles are filename-friendly.** Tweak the title prompt along the lines of "Generate a filename-friendly title (no `/`, `\`, `:`)". When typing a title manually, the user just doesn't use those characters. If another app can't open a valid macOS filename, that's their problem.
-- macOS (Finder) rejects `:` and `/`. Other characters such as `* " < > | ?` work.
-- Name length is limited (about 255 bytes, less in practice: a 235-character, 255-byte test name failed in Finder). Titles from calendar events or typed by hand can still contain bad characters or be too long, so the filename needs a cleanup and a length cap. Details for the functional spec.
-- **Renaming a file in another app renames the meeting** (the title follows the file name).
+- **No AI guidance on titles.** The AI just generates the best possible title, as today.
+- **The title is stored in the frontmatter** (`title:`). That's the official title.
+- **The initial filename is the sanitized title**, using the existing filename cleanup (`SendFilename.sanitize`). Example: "1:1 Steve / Boris" keeps its exact title in the frontmatter, while the file gets a safe name.
+- **The filename is never the official title store.** Renaming a file in another app doesn't change the meeting's title. Biscotti and Obsidian names can drift apart: accepted.
+- For reference: macOS rejects `/` in filenames; Finder hides `:` but it works in Biscotti and Obsidian. Name length is limited to about 255 bytes (less in practice: a 235-character, 255-byte test name failed in Finder), so the cleanup must cap the length.
 
 ### Sync
 

@@ -184,7 +184,8 @@ Deleting a meeting in Biscotti moves its notes file to the Trash.
 |---|---|
 | **Search** | Indexes the note body as one "notes" field, replacing separate summary and notes fields. Matches snippets from it. Fed by the change check (§6.1) as well as database changes. |
 | **MCP** | `biscotti_get_meeting` replaces `summary` and `notes` with one `notes` field: the note body, `null` when there's no file. Tool and schema descriptions updated (search fields, `app_url` tab names). |
-| **Send to Obsidian / Bear / Apple Notes** | Minimal change: keep today's output (title heading, date line, attendees, Obsidian frontmatter and tags). The summary and notes sections become the note body. The notes file's own frontmatter isn't included (Send-to's Obsidian frontmatter already carries the link). "Already sent" detection hashes the new content. |
+| **Send to Obsidian** | Removed from the Send-to menu: the notes folder replaces it. Stored "sent to Obsidian" records stay readable (the destination value is kept so existing records still decode) but are no longer shown. |
+| **Send to Bear / Apple Notes** | Same as today (title heading, date line, attendees, tags), except the summary and notes sections become the note body. The notes file's frontmatter isn't included. "Already sent" detection hashes the new content. |
 | **Copy (Notes tab)** | Copies the note body. |
 | **CSV export** | Writes the note body into `notes` and leaves `summary` empty. Import handles that shape (§4.5), so round trips don't duplicate text. |
 | **AI speaker naming, title generation** | Unchanged. They read the transcript, not the notes. |
@@ -197,7 +198,7 @@ A full-screen migration screen appears at launch when all of these are true:
 
 - onboarding is complete,
 - at least one meeting has a non-empty summary or notes in the database,
-- migration hasn't been completed.
+- migration state is not `done` (§10.4).
 
 It cannot be skipped.
 
@@ -218,6 +219,14 @@ For each meeting with a non-empty summary or notes in the database:
 - A meeting whose summary was hand-edited (`editedSummary = true`) starts as **edited**, so Re-summarize warns. Others start unedited.
 - The database's summary and notes are left untouched. After migration, Biscotti never writes `Meeting.summary` again; `Meeting.notes` is still written at recording stop (§4.1).
 
+### 10.4 Migration state
+
+Stored in user defaults: `notStarted`, `started` or `done`.
+
+- `notStarted`: show the migration screen (§10.2) when §10.1 applies.
+- `started`: set when the user presses Continue. If the app quits or crashes before finishing, the next launch resumes migration automatically, showing only the progress overlay (the user already agreed and chose the folder).
+- `done`: set when every meeting has been handled. The screen never shows again.
+
 ## 11. Migration safety and downgrades
 
 Migration must be safe to run many times, and safe across downgrades. The failure to prevent: install the new version, edit notes in files, install an older version (which may drop database fields it doesn't know), install the new version again, and migration runs fresh and overwrites the edits.
@@ -228,7 +237,7 @@ Rules:
 2. **Adopt before creating.** Before writing a meeting's file, migration scans the folder for a file whose `biscotti_link` names that meeting. If one exists, it is adopted as the tracked file (counted as edited) and nothing is written.
 3. **Per-meeting state is plain database data.** The bookmark, edit baseline and "has had a file" are SwiftData fields, added the usual additive way. An older version may drop them; rules 1–2 keep that safe (see limitations). App-level settings (migration completed, folder location) live in user defaults.
 4. **The database is never cleared.** Summary and notes columns are kept as a backup.
-5. **Resumable.** If migration is interrupted (crash, quit), the next launch shows the screen again and finishes; rules 1–2 make the rerun harmless.
+5. **Resumable.** If migration is interrupted (crash, quit), the next launch resumes it (§10.4); rules 1–2 make the rerun harmless.
 
 Accepted limitations:
 

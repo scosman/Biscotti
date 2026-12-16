@@ -226,13 +226,13 @@ Rules:
 
 1. **Never overwrite or delete a notes file during migration.** Files are only ever created, and creation fails rather than replacing an existing file.
 2. **Adopt before creating.** Before writing a meeting's file, migration scans the folder for a file whose `biscotti_link` names that meeting. If one exists, it is adopted as the tracked file (counted as edited) and nothing is written.
-3. **No new SwiftData fields or models in this project.** All new per-meeting state (bookmark, edit baseline, "has had a file") lives outside SwiftData, where an older version can't drop it. App-level flags (migration completed, folder location) live in user defaults.
+3. **Per-meeting state is plain database data.** The bookmark, edit baseline and "has had a file" are SwiftData fields, added the usual additive way. An older version may drop them; rules 1–2 keep that safe (see limitations). App-level settings (migration completed, folder location) live in user defaults.
 4. **The database is never cleared.** Summary and notes columns are kept as a backup.
 5. **Resumable.** If migration is interrupted (crash, quit), the next launch shows the screen again and finishes; rules 1–2 make the rerun harmless.
 
 Accepted limitations:
 
-- If the external per-meeting state is lost (for example, a reinstall that clears Application Support), notes files the user deleted are recreated from the database on the next migration. Edited files are safe (adopted by rule 2).
+- After a downgrade that drops the new fields, the next migration re-adopts every file by `biscotti_link` and counts it as edited (Re-summarize asks first). Notes files the user had deleted are recreated from the database copy. No file is overwritten.
 - Edits made in an older Biscotti after a downgrade go to the database only and are not brought into the files on re-upgrade.
 
 ## 12. Privacy copy
@@ -244,7 +244,7 @@ Notes in iCloud Drive leave the Mac. Update copy that says notes never leave the
 
 ## 13. Testing requirements
 
-- **Migration:** run it repeatedly on the same data; simulate a downgrade (drop the external per-meeting state, keep the files, edit some files) and rerun; interrupt it mid-way and rerun. After every run: no file overwritten, no duplicate files, database unchanged.
+- **Migration:** run it repeatedly on the same data; simulate a downgrade (clear the new per-meeting fields, keep the files, edit some files) and rerun; interrupt it mid-way and rerun. After every run: no file overwritten, no duplicate files, database unchanged.
 - **Change check:** external edits, deletes, moves and renames are detected; Biscotti's own writes aren't reported as external edits.
 - **Filenames:** sanitizing, the 200-byte cap with emoji and decomposed accents, case-insensitive collisions, renames on title change.
 - **Manual hardware tests** (new ManualTestApp script or app-level checklist): the file-access prompt on the migration screen for iCloud Drive and `~/Documents`; bookmarks surviving moves and renames, including changes synced in by iCloud from another device; an iCloud file moved off the Mac, opened online and offline; editing the open note in Obsidian.

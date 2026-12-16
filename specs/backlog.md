@@ -55,7 +55,7 @@ Cross-project items and feature ideas that are not part of an active spec projec
 
 ## Export and sync
 
-- [ ] **Auto-export meetings to a folder.**
+- [ ] **Auto-export meetings to a folder.** Superseded by `specs/projects/notes_as_files/`: notes now live as files instead of being exported. Kept for reference.
   - Option to save summaries and transcripts as markdown files in a folder outside the app, kept up to date automatically. This gives two things almost for free:
     1. Read access on mobile, if the default folder is in iCloud Drive.
     2. Obsidian integration: a vault is just markdown in folders.
@@ -78,3 +78,10 @@ Cross-project items and feature ideas that are not part of an active spec projec
     - Whether audio recordings sync (large files), or only transcripts and summaries.
     - An iCloud container entitlement and provisioning profile for the Developer ID build (Project 9).
     - The privacy story: today all data stays on the device. Sync must be opt-in and off by default.
+
+## Recording
+
+- [ ] **Live notes are lost if the app crashes during a recording.**
+  - Notes typed during a recording (`MeetingNote`, text plus timestamp) live only in memory in `RecordingController.notes`. They're written to `Meeting.notes` as markdown (`NotesMarkdown.generate`) only when the recording stops. Orphan recovery saves the audio but not the notes.
+  - Fix idea: persist each note as it's added, as structured records (meeting, timestamp, text), and render the markdown from them at stop. Would also give re-summarize structured input.
+  - Found while speccing `notes_as_files`.

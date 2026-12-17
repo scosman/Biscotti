@@ -41,7 +41,7 @@ See `project_overview.md` for the motivation. This spec is the complete behavior
 
 When the notes folder can't be read or written (signed out of iCloud, external drive missing, permission revoked):
 
-- The Notes tab shows "Notes folder unavailable" with an **Open Settings** button. The editor is not shown, so nothing can be typed and lost.
+- The Notes tab shows "Folder Unavailable" ("The notes folder <path> is unavailable.") with a **Retry** button. The editor is not shown, so nothing can be typed and lost.
 - Pipeline writes are skipped. The meeting keeps its "needs a file" state, and the write happens on the next attempt once the folder is back (next app activation or next pipeline run).
 - There is no database fallback for reading notes.
 
@@ -103,7 +103,9 @@ The Notes tab shows the failure with:
 
 ### 4.4 When the AI may create a file
 
-Automatic runs only create a file for a meeting that has **never had one**. A meeting whose file was deleted (§6.3) is never given a new file automatically. Only an explicit user action (Generate Summary, Re-summarize, Re-transcribe with replace, Start blank note) creates one.
+Automatic runs only create a file for a meeting that has **never had one**. A meeting whose file was deleted (§6.3) is never given a new file automatically. Only an explicit user action (Generate Summary, Re-summarize, Re-transcribe, Manual notes only, Start blank note) creates one.
+
+A meeting that never had a file and has no pipeline running (for example, an older meeting with no summary or notes) shows "No notes yet" with **Generate Summary** (when a model is available) and **Manual notes only** (live notes exist) or **Start blank note** (none).
 
 ### 4.5 Imported meetings
 
@@ -168,7 +170,8 @@ The other app wins. When the open note changes on disk, the editor reloads it. T
 
 ### 7.2 Re-transcribe
 
-- When the user chooses Re-transcribe on a meeting that has a notes file, Biscotti asks right away whether to also replace the notes with a new summary: **Replace Notes** or **Keep Notes**. Same wording style as §7.1.
+- File exists and is **edited**: when the user chooses Re-transcribe, Biscotti asks right away whether to also replace the notes with a new summary: **Replace Notes** or **Keep Notes**. Same wording style as §7.1.
+- File exists and is **not edited**: no question; after transcription, the summary pipeline replaces the file.
 - Replace Notes: after transcription, the summary pipeline replaces the whole file, as Re-summarize does. The approval is held in memory until that run ends.
 - Keep Notes: the transcript updates and the file is untouched.
 - No file yet (never had one): no question; the file is created as in §4.1.

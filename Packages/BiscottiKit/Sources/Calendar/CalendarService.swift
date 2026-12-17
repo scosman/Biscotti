@@ -19,6 +19,16 @@ public final class CalendarService {
     public private(set) var auth: CalendarAuthStatus
     public private(set) var upcoming: [CalendarEvent] = []
 
+    /// Events a refresh dropped from `upcoming` after they ended, kept
+    /// until `endedEventRetentionSeconds` after their start. Kept events
+    /// still resolve through `event(forKey:)` and `snapshot(forKey:)`, so
+    /// a meeting that just ended can still be recorded against.
+    public private(set) var recentlyEnded: [CalendarEvent] = []
+
+    /// How long after its start an ended event stays in `recentlyEnded`.
+    /// The default, 0, keeps none.
+    public var endedEventRetentionSeconds: TimeInterval = 0
+
     // MARK: - Dependencies
 
     private let store: DataStore
@@ -35,6 +45,9 @@ public final class CalendarService {
 
     /// Cached DTOs from the last `refreshUpcoming` for snapshot lookup.
     private var cachedDTOs: [String: EKEventDTO] = [:]
+
+    /// DTOs for `recentlyEnded`, for snapshot lookup.
+    private var recentlyEndedDTOs: [String: EKEventDTO] = [:]
 
     /// Separate cache for DTOs fetched by `eventsNear(_:)`. Replaced
     /// (not merged) on each call -- bounded to the last picker fetch.
@@ -91,7 +104,8 @@ public final class CalendarService {
         }.value
     }
 
-    /// Re-fetch meeting-like events in the given window. Updates `upcoming`.
+    /// Re-fetch meeting-like events in the given window. Updates `upcoming`,
+    /// and `recentlyEnded` taking `window.start` as the current time.
     public func refreshUpcoming(window: DateInterval) async {
         let dtos = await fetchDTOs(in: window)
 
@@ -110,13 +124,16 @@ public final class CalendarService {
         }
 
         events.sort { $0.start < $1.start }
+        keepRecentlyEnded(freshKeys: Set(dtoCache.keys), now: window.start)
         upcoming = events
         cachedDTOs = dtoCache
     }
 
-    /// Look up a cached CalendarEvent by its composite key string.
+    /// Look up a cached CalendarEvent by its composite key string, in
+    /// `upcoming` then `recentlyEnded`.
     public func event(forKey key: String) -> CalendarEvent? {
         upcoming.first { $0.id == key }
+            ?? recentlyEnded.first { $0.id == key }
     }
 
     /// Fetch calendar events near `date` (the recording start) for
@@ -211,8 +228,9 @@ public final class CalendarService {
     public func snapshot(
         forKey key: String
     ) async -> CalendarSnapshotInput? {
-        // Resolve from upcoming cache first, then candidate (picker) cache.
-        guard let cached = cachedDTOs[key] ?? candidateDTOs[key]
+        // Resolve from upcoming cache first, then recently ended, then
+        // candidate (picker) cache.
+        guard let cached = cachedDTOs[key] ?? recentlyEndedDTOs[key] ?? candidateDTOs[key]
         else { return nil }
 
         let freshDTO = await Task.detached { [provider] in
@@ -284,6 +302,30 @@ public final class CalendarService {
             logger.error("Failed to read settings: \(error)")
             cachedEnabledIDs = nil
         }
+    }
+
+    /// Before a refresh replaces `upcoming`, keeps the events it no longer
+    /// returns (`freshKeys` are the ones it does) that had already ended
+    /// by `now`, whatever made them drop out (ended before the fetch
+    /// window, deleted, calendar disabled). Events that dropped out before
+    /// ending (cancelled, moved) aren't kept. Prunes events more than
+    /// `endedEventRetentionSeconds` past their start.
+    private func keepRecentlyEnded(freshKeys: Set<String>, now: Date) {
+        var candidates = Dictionary(
+            uniqueKeysWithValues: recentlyEnded.map { ($0.id, $0) }
+        )
+        for event in upcoming {
+            candidates[event.id] = event
+        }
+        let kept = candidates.values.filter { event in
+            let pastRetention = now.timeIntervalSince(event.start) > endedEventRetentionSeconds
+            return !freshKeys.contains(event.id) && event.end <= now && !pastRetention
+        }
+        let keptKeys = Set(kept.map(\.id))
+        recentlyEnded = kept.sorted { $0.start < $1.start }
+        recentlyEndedDTOs = recentlyEndedDTOs
+            .merging(cachedDTOs) { _, latest in latest }
+            .filter { keptKeys.contains($0.key) }
     }
 
     private func enabledCalendarIDsForProvider() -> [String]? {

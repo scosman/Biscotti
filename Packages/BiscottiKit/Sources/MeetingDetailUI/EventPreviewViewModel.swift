@@ -66,9 +66,10 @@ public final class EventPreviewViewModel {
         core.calendar.event(forKey: eventKey)
     }
 
-    /// Whether the Record button should be disabled (recording already active).
+    /// Whether the Record button should be disabled (a recording is in
+    /// progress or still finishing its stop).
     public var recordDisabled: Bool {
-        core.recording.state.isRecording
+        core.recording.state.isRecording || !core.canStartRecording
     }
 
     // MARK: - Action & Prominence
@@ -205,10 +206,11 @@ public final class EventPreviewViewModel {
 
     /// Opens the conference URL AND starts recording with the event key.
     public func joinAndRecord() async {
-        if let url = event?.conferenceURL {
-            urlOpener(url)
-        }
-        await core.startRecording(eventKey: eventKey)
+        await core.joinAndRecord(
+            eventKey: eventKey,
+            conferenceURL: event?.conferenceURL,
+            urlOpener: urlOpener
+        )
     }
 
     /// Opens the linked calendar event in Calendar.app via the shared

@@ -58,6 +58,14 @@ public struct MenuBarContentView: View {
                 )
             }
         } else {
+            if let joinItem = viewModel.joinItem {
+                Button {
+                    Task { await viewModel.joinAndRecord(joinItem) }
+                } label: {
+                    Label(joinItem.label, systemImage: "record.circle")
+                }
+            }
+
             Button {
                 Task { await viewModel.startRecording() }
             } label: {

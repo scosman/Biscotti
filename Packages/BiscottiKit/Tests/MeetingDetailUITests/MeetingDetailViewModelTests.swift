@@ -977,5 +977,9 @@ struct EventPreviewViewModelTests {
 
         await fix.core.startRecording()
         #expect(epVM.recordDisabled == true)
+
+        // Capture stopped, but the stop is still finishing
+        await fix.core.recording.stop()
+        #expect(epVM.recordDisabled == true)
     }
 }

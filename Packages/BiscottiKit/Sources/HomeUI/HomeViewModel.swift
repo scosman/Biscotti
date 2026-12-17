@@ -97,9 +97,10 @@ public final class HomeViewModel {
         heroEvent?.conferenceURL == nil
     }
 
-    /// Whether recording is currently in progress (disables Join & Record).
+    /// Whether a recording is in progress or still finishing its stop
+    /// (disables Join & Record).
     public var recordDisabled: Bool {
-        core.recording.state.isRecording
+        core.recording.state.isRecording || !core.canStartRecording
     }
 
     // MARK: - State (derived from core)
@@ -165,10 +166,11 @@ public final class HomeViewModel {
 
     /// Open the conference URL (if present) and start recording for this event.
     public func joinAndRecord(_ event: CalendarEvent) async {
-        if let url = event.conferenceURL {
-            urlOpener(url)
-        }
-        await core.startRecording(eventKey: event.id)
+        await core.joinAndRecord(
+            eventKey: event.id,
+            conferenceURL: event.conferenceURL,
+            urlOpener: urlOpener
+        )
     }
 
     /// Open Calendar.app to the event via the shared deep-link helper.

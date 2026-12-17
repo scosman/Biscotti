@@ -231,6 +231,27 @@ public final class AppCore {
         upcoming.filter { $0.end > minuteTick }
     }
 
+    /// The events the menu bar's "Join & Record" item picks from:
+    /// `upcoming` (including events that ended since the last minute
+    /// tick) plus the calendar's `recentlyEnded`, which a refresh dropped
+    /// after they ended and keeps through the join grace period. A short
+    /// meeting stays eligible through the whole grace period even though
+    /// it is gone from `displayedUpcoming`. The caller applies the window.
+    public var menuBarJoinCandidates: [CalendarEvent] {
+        let liveIDs = Set(upcoming.map(\.id))
+        return upcoming + calendar.recentlyEnded.filter {
+            !liveIDs.contains($0.id)
+        }
+    }
+
+    /// Whether `startRecording` would start a recording now: no recording
+    /// is in progress or still finishing its stop. UI that offers a start
+    /// gates on this, since `recording.state.isRecording` turns false
+    /// before a stop has finished.
+    public var canStartRecording: Bool {
+        runState == .idle || runState == .detectedPending
+    }
+
     /// The current run state. UI + menu bar observe this.
     public private(set) var runState: RunState = .idle
 
@@ -425,6 +446,9 @@ public final class AppCore {
         self.recording = recording
         self.transcription = transcription
         self.calendar = calendar
+        // Keep just-ended meetings resolvable for the menu bar's
+        // Join & Record through its grace period.
+        calendar.endedEventRetentionSeconds = MeetingTiming.menuBarJoinGraceSeconds
         self.detector = detector
         self.notifications = notifications
         self.intelligence = intelligence
@@ -633,7 +657,7 @@ public final class AppCore {
         title: String? = nil
     ) async {
         // One-recording-at-a-time guard
-        guard runState == .idle || runState == .detectedPending else {
+        guard canStartRecording else {
             return
         }
 
@@ -660,6 +684,24 @@ public final class AppCore {
             title: title,
             generation: startupGeneration
         )
+    }
+
+    /// The "Join & Record" action shared by every surface that offers it
+    /// (Home hero row, event preview, menu bar): opens the event's
+    /// conference link when it has one, then starts a recording
+    /// associated with the event. Without a link it only records.
+    /// Does nothing (opens no link) when a recording can't start, e.g.
+    /// while the previous one is still finishing its stop.
+    public func joinAndRecord(
+        eventKey: String,
+        conferenceURL: URL?,
+        urlOpener: (URL) -> Void
+    ) async {
+        guard canStartRecording else { return }
+        if let conferenceURL {
+            urlOpener(conferenceURL)
+        }
+        await startRecording(eventKey: eventKey)
     }
 
     /// Stops the current recording, reloads the sidebar, routes to the

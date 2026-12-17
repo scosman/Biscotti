@@ -858,6 +858,143 @@ struct EventForKeyTests {
     }
 }
 
+// MARK: - recentlyEnded Tests
+
+@Suite("CalendarService — recentlyEnded")
+struct RecentlyEndedTests {
+    /// A 5-minute meeting starting at `now`.
+    private let shortDTO = makeDTO(
+        startDate: now, endDate: now.addingTimeInterval(5 * 60)
+    )
+
+    /// A service with 10 minutes' retention, refreshed at `now` with
+    /// `shortDTO`, then refreshed at `refreshAt` with no events.
+    @MainActor
+    private func serviceAfterDrop(
+        at refreshAt: Date,
+        retention: TimeInterval = 10 * 60
+    ) async throws -> (CalendarService, key: String) {
+        let provider = MutableEventsProvider(eventList: [shortDTO])
+        provider.refreshResult = shortDTO
+        let service = try CalendarService(
+            store: makeStore(),
+            catalog: BundledMeetingCatalog(),
+            provider: provider
+        )
+        service.endedEventRetentionSeconds = retention
+        await service.refreshUpcoming(window: window24h)
+        let key = try #require(service.upcoming.first?.id)
+
+        provider.eventList = []
+        await service.refreshUpcoming(
+            window: DateInterval(start: refreshAt, duration: 24 * 3600)
+        )
+        return (service, key)
+    }
+
+    @Test("an event dropped after it ended stays resolvable during retention")
+    @MainActor
+    func endedEventKept() async throws {
+        let (service, key) = try await serviceAfterDrop(
+            at: now.addingTimeInterval(6 * 60)
+        )
+
+        #expect(service.upcoming.isEmpty)
+        #expect(service.recentlyEnded.map(\.id) == [key])
+        #expect(service.event(forKey: key) != nil)
+        #expect(await service.snapshot(forKey: key) != nil)
+    }
+
+    @Test("a kept event is pruned by the first refresh after retention")
+    @MainActor
+    func keptEventPruned() async throws {
+        let (service, key) = try await serviceAfterDrop(
+            at: now.addingTimeInterval(6 * 60)
+        )
+
+        await service.refreshUpcoming(
+            window: DateInterval(
+                start: now.addingTimeInterval(10 * 60 + 1), duration: 24 * 3600
+            )
+        )
+
+        #expect(service.recentlyEnded.isEmpty)
+        #expect(service.event(forKey: key) == nil)
+        #expect(await service.snapshot(forKey: key) == nil)
+    }
+
+    @Test("an event dropped before it ended (cancelled) is not kept")
+    @MainActor
+    func cancelledEventNotKept() async throws {
+        let (service, key) = try await serviceAfterDrop(
+            at: now.addingTimeInterval(2 * 60)
+        )
+
+        #expect(service.recentlyEnded.isEmpty)
+        #expect(service.event(forKey: key) == nil)
+    }
+
+    @Test("no events are kept without a retention period")
+    @MainActor
+    func noRetentionByDefault() async throws {
+        let (service, _) = try await serviceAfterDrop(
+            at: now.addingTimeInterval(6 * 60), retention: 0
+        )
+
+        #expect(service.recentlyEnded.isEmpty)
+    }
+
+    @Test("an event the refresh still returns is not in recentlyEnded")
+    @MainActor
+    func stillReturnedEventNotKept() async throws {
+        let provider = MutableEventsProvider(eventList: [shortDTO])
+        let service = try CalendarService(
+            store: makeStore(),
+            catalog: BundledMeetingCatalog(),
+            provider: provider
+        )
+        service.endedEventRetentionSeconds = 10 * 60
+        await service.refreshUpcoming(window: window24h)
+
+        await service.refreshUpcoming(
+            window: DateInterval(start: now.addingTimeInterval(6 * 60), duration: 24 * 3600)
+        )
+
+        #expect(service.upcoming.count == 1)
+        #expect(service.recentlyEnded.isEmpty)
+    }
+}
+
+/// Provider whose events can change between refreshes.
+private final class MutableEventsProvider: EventStoreProviding, @unchecked Sendable {
+    var eventList: [EKEventDTO]
+    var refreshResult: EKEventDTO?
+
+    init(eventList: [EKEventDTO]) {
+        self.eventList = eventList
+    }
+
+    func authorizationStatus() -> CalendarAuthStatus {
+        .authorized
+    }
+
+    func requestAccess() async throws -> Bool {
+        true
+    }
+
+    func calendars() -> [CalendarInfo] {
+        []
+    }
+
+    func events(in _: DateInterval, calendars _: [String]?) -> [EKEventDTO] {
+        eventList
+    }
+
+    func refreshEvent(eventIdentifier _: String, occurrenceStart _: Date) -> EKEventDTO? {
+        refreshResult
+    }
+}
+
 // MARK: - Observation Tests
 
 @Suite("CalendarService — Observation")

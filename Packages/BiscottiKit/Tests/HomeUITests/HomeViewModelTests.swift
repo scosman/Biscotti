@@ -825,6 +825,10 @@ struct HomeViewModelHeroTests {
         // Start a recording
         await fix.core.startRecording()
         #expect(viewModel.recordDisabled == true)
+
+        // Capture stopped, but the stop is still finishing
+        await fix.core.recording.stop()
+        #expect(viewModel.recordDisabled == true)
     }
 }
 

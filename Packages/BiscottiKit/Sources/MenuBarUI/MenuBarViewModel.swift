@@ -19,19 +19,32 @@ public final class MenuBarViewModel {
     /// Closure that opens the main window and brings the app to the
     /// front (switching activation policy to `.regular`). Injected by
     /// the app target's `AppDelegate` at construction; the VM stays
-    /// AppKit-free beyond `NSApplication.shared.terminate`.
+    /// AppKit-free beyond `NSApplication.shared.terminate` and the
+    /// default `NSWorkspace` URL opener.
     ///
     /// The closure routes through `AppDelegate.showMainWindow()` which
     /// is the single owner of `openWindow(id: "main")` + activation
     /// policy + `NSApp.activate()`.
     public let windowOpener: @MainActor () -> Void
 
+    /// Opens a meeting's conference link for the menu's "Join & Record".
+    private let urlOpener: (URL) -> Void
+
+    /// The wall clock, injectable for tests.
+    private let now: () -> Date
+
     public init(
         core: AppCore,
-        windowOpener: @escaping @MainActor () -> Void = {}
+        windowOpener: @escaping @MainActor () -> Void = {},
+        urlOpener: @escaping (URL) -> Void = { url in
+            NSWorkspace.shared.open(url)
+        },
+        now: @escaping () -> Date = { Date() }
     ) {
         self.core = core
         self.windowOpener = windowOpener
+        self.urlOpener = urlOpener
+        self.now = now
     }
 
     // MARK: - Icon state
@@ -103,6 +116,22 @@ public final class MenuBarViewModel {
         Array(core.summaries.prefix(2))
     }
 
+    /// The menu's "Join & Record" / "Record" item for a meeting that is
+    /// about to start or just started, or `nil` when none is in the
+    /// window or a recording is in progress or still finishing its stop.
+    public var joinItem: JoinItem? {
+        guard !isRecording, core.canStartRecording else { return nil }
+        // Reading `minuteTick` re-renders the menu every minute, so the
+        // item appears/disappears even while the menu stays open. The
+        // window itself is checked against `now()` at evaluation time
+        // (exact on each tick, since events start on minute boundaries).
+        _ = core.minuteTick
+        guard let event = Self.joinCandidate(
+            in: core.menuBarJoinCandidates, now: now()
+        ) else { return nil }
+        return JoinItem(event: event)
+    }
+
     /// SF Symbol name for the record/stop action in the menu body.
     public var recordActionIcon: String {
         isRecording ? "record.circle.fill" : "circle.dotted.circle"
@@ -113,6 +142,16 @@ public final class MenuBarViewModel {
     /// Start a new recording from the menu bar.
     public func startRecording() async {
         await core.startRecording()
+    }
+
+    /// Join (when the meeting has a link) and record the menu's
+    /// next-meeting item, via the same path as the in-app button.
+    public func joinAndRecord(_ item: JoinItem) async {
+        await core.joinAndRecord(
+            eventKey: item.eventKey,
+            conferenceURL: item.conferenceURL,
+            urlOpener: urlOpener
+        )
     }
 
     /// Stop the current recording from the menu bar.
@@ -169,6 +208,29 @@ public final class MenuBarViewModel {
             ) + "\u{2026}"
         }
         return truncated + "\u{2026}"
+    }
+
+    /// Whether `now` falls in the menu's join window for an event:
+    /// from `MeetingTiming.menuBarJoinLeadSeconds` before its start
+    /// through `MeetingTiming.menuBarJoinGraceSeconds` after, inclusive.
+    public nonisolated static func isInJoinWindow(
+        start: Date, now: Date
+    ) -> Bool {
+        let sinceStart = now.timeIntervalSince(start)
+        return sinceStart >= -MeetingTiming.menuBarJoinLeadSeconds
+            && sinceStart <= MeetingTiming.menuBarJoinGraceSeconds
+    }
+
+    /// The earliest-starting meeting-like event in the join window.
+    public nonisolated static func joinCandidate(
+        in events: [CalendarEvent], now: Date
+    ) -> CalendarEvent? {
+        events
+            .filter { event in
+                event.isMeetingLike
+                    && isInJoinWindow(start: event.start, now: now)
+            }
+            .min { $0.start < $1.start }
     }
 
     /// Formats a future date as relative text: "in 5m", "in 1h 12m".

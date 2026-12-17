@@ -118,16 +118,16 @@ public final class MenuBarViewModel {
 
     /// The menu's "Join & Record" / "Record" item for a meeting that is
     /// about to start or just started, or `nil` when none is in the
-    /// window or a recording is already in progress.
+    /// window or a recording is in progress or still finishing its stop.
     public var joinItem: JoinItem? {
-        guard !isRecording else { return nil }
+        guard !isRecording, core.canStartRecording else { return nil }
         // Reading `minuteTick` re-renders the menu every minute, so the
         // item appears/disappears even while the menu stays open. The
         // window itself is checked against `now()` at evaluation time
         // (exact on each tick, since events start on minute boundaries).
         _ = core.minuteTick
         guard let event = Self.joinCandidate(
-            in: core.displayedUpcoming, now: now()
+            in: core.menuBarJoinCandidates, now: now()
         ) else { return nil }
         return JoinItem(event: event)
     }

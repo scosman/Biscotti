@@ -630,6 +630,96 @@ struct MenuBarJoinItemTests {
         #expect(model.joinItem == nil)
     }
 
+    @Test("joinItem stays hidden while the previous recording finishes stopping")
+    @MainActor
+    func hiddenWhileStopFinishes() async throws {
+        let fix = try makeCoreFixture(testName: "MenuBarJoinItem")
+        defer { fix.cleanup() }
+        let now = Date()
+        fix.core.upcoming = [makeEvent(id: "ev", start: now)]
+        let model = MenuBarViewModel(core: fix.core, now: { now })
+
+        await fix.core.startRecording()
+        await stopCaptureOnly(fix)
+
+        #expect(!model.isRecording)
+        #expect(model.joinItem == nil)
+    }
+
+    @Test("joinAndRecord opens no link while the previous recording finishes stopping")
+    @MainActor
+    func joinOpensNothingWhileStopFinishes() async throws {
+        let fix = try makeCoreFixture(testName: "MenuBarJoinItem")
+        defer { fix.cleanup() }
+        var openedURLs: [URL] = []
+        let model = MenuBarViewModel(
+            core: fix.core, urlOpener: { openedURLs.append($0) }
+        )
+        let item = MenuBarViewModel.JoinItem(
+            event: makeEvent(id: "ev", start: Date())
+        )
+
+        await fix.core.startRecording()
+        await stopCaptureOnly(fix)
+        await model.joinAndRecord(item)
+
+        #expect(openedURLs.isEmpty)
+        #expect(!fix.core.recording.state.isRecording)
+    }
+
+    @Test("a short meeting stays eligible after it ends, before any calendar refresh")
+    @MainActor
+    func shortMeetingEligibleAfterEndWithoutRefresh() throws {
+        let fix = try makeCoreFixture(testName: "MenuBarJoinItem")
+        defer { fix.cleanup() }
+        let start = Date().addingTimeInterval(30 * 60)
+        let graceEnd = start.addingTimeInterval(10 * 60)
+        fix.core.upcoming = [makeEvent(id: "short", start: start, duration: 5 * 60)]
+        fix.core.setMinuteTick(start.addingTimeInterval(6 * 60))
+        #expect(fix.core.displayedUpcoming.isEmpty)
+
+        var clock = graceEnd
+        let model = MenuBarViewModel(core: fix.core, now: { clock })
+        #expect(model.joinItem?.eventKey == "short")
+
+        clock = graceEnd.addingTimeInterval(1)
+        #expect(model.joinItem == nil)
+    }
+
+    @Test("a short meeting a calendar refresh dropped stays eligible through the grace period")
+    @MainActor
+    func shortMeetingEligibleAfterRefreshDropsIt() async throws {
+        let ready = try await makeLaunchedFixture(location: nil, duration: 5 * 60)
+        defer { ready.fix.cleanup() }
+        let graceEnd = ready.start.addingTimeInterval(10 * 60)
+        await dropFromCalendar(ready, refreshAt: ready.start.addingTimeInterval(6 * 60))
+        #expect(ready.fix.core.calendar.upcoming.isEmpty)
+
+        var clock = graceEnd
+        let model = MenuBarViewModel(core: ready.fix.core, now: { clock })
+        #expect(model.joinItem?.label == "Record: Weekly Sync")
+
+        clock = graceEnd.addingTimeInterval(1)
+        #expect(model.joinItem == nil)
+    }
+
+    @Test("recording a meeting a calendar refresh dropped still links it")
+    @MainActor
+    func recordDroppedShortMeetingLinksEvent() async throws {
+        let ready = try await makeLaunchedFixture(location: nil, duration: 5 * 60)
+        defer { ready.fix.cleanup() }
+        await dropFromCalendar(ready, refreshAt: ready.start.addingTimeInterval(6 * 60))
+        let model = MenuBarViewModel(
+            core: ready.fix.core,
+            now: { ready.start.addingTimeInterval(8 * 60) }
+        )
+        let item = try #require(model.joinItem)
+
+        await model.joinAndRecord(item)
+
+        try await expectRecordingLinked(to: "Weekly Sync", fix: ready.fix)
+    }
+
     @Test("joinAndRecord opens the link and records against the event")
     @MainActor
     func joinAndRecordWithLink() async throws {
@@ -674,14 +764,15 @@ struct MenuBarJoinItemTests {
     /// starting 3 minutes from now.
     @MainActor
     private func makeLaunchedFixture(
-        location: String?
+        location: String?,
+        duration: TimeInterval = 30 * 60
     ) async throws -> (fix: CoreFixture, start: Date) {
         let start = Date().addingTimeInterval(3 * 60)
         let dto = makeDTO(
             eventIdentifier: "ev-sync",
             title: "Weekly Sync",
             start: start,
-            end: start.addingTimeInterval(30 * 60),
+            end: start.addingTimeInterval(duration),
             location: location
         )
         let fix = try makeCoreFixture(
@@ -692,6 +783,27 @@ struct MenuBarJoinItemTests {
         try await fix.store.updateSettings { $0.onboardingComplete = true }
         await fix.core.onLaunch()
         return (fix, start)
+    }
+
+    /// Removes the meeting from the calendar and refreshes as of
+    /// `refreshAt`, as a calendar change after the meeting ended would.
+    @MainActor
+    private func dropFromCalendar(
+        _ ready: (fix: CoreFixture, start: Date), refreshAt: Date
+    ) async {
+        ready.fix.fakeEventStore.eventDTOs = []
+        await ready.fix.core.calendar.refreshUpcoming(
+            window: DateInterval(start: refreshAt, duration: 24 * 3600)
+        )
+    }
+
+    /// Stops the capture without `AppCore.stopRecording` finishing, the
+    /// state while a stop is still finalizing: `isRecording` is already
+    /// false but the run state hasn't returned to idle.
+    @MainActor
+    private func stopCaptureOnly(_ fix: CoreFixture) async {
+        await fix.core.recording.stop()
+        #expect(!fix.core.canStartRecording)
     }
 
     @MainActor
@@ -745,6 +857,7 @@ private func makeEvent(
     id: String,
     title: String = "Standup",
     start: Date,
+    duration: TimeInterval = 30 * 60,
     conferenceURL: URL? = URL(string: "https://zoom.us/j/123"),
     isMeetingLike: Bool = true
 ) -> CalendarEvent {
@@ -752,7 +865,7 @@ private func makeEvent(
         id: id,
         title: title,
         start: start,
-        end: start.addingTimeInterval(30 * 60),
+        end: start.addingTimeInterval(duration),
         conferencePlatform: conferenceURL == nil ? nil : "Zoom",
         conferenceURL: conferenceURL,
         attendeeCount: 3,

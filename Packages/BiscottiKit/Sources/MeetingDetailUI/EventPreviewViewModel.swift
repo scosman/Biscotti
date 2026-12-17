@@ -66,9 +66,10 @@ public final class EventPreviewViewModel {
         core.calendar.event(forKey: eventKey)
     }
 
-    /// Whether the Record button should be disabled (recording already active).
+    /// Whether the Record button should be disabled (a recording is in
+    /// progress or still finishing its stop).
     public var recordDisabled: Bool {
-        core.recording.state.isRecording
+        core.recording.state.isRecording || !core.canStartRecording
     }
 
     // MARK: - Action & Prominence

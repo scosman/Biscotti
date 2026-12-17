@@ -97,9 +97,10 @@ public final class HomeViewModel {
         heroEvent?.conferenceURL == nil
     }
 
-    /// Whether recording is currently in progress (disables Join & Record).
+    /// Whether a recording is in progress or still finishing its stop
+    /// (disables Join & Record).
     public var recordDisabled: Bool {
-        core.recording.state.isRecording
+        core.recording.state.isRecording || !core.canStartRecording
     }
 
     // MARK: - State (derived from core)

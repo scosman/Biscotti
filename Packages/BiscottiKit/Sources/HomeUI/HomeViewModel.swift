@@ -165,10 +165,11 @@ public final class HomeViewModel {
 
     /// Open the conference URL (if present) and start recording for this event.
     public func joinAndRecord(_ event: CalendarEvent) async {
-        if let url = event.conferenceURL {
-            urlOpener(url)
-        }
-        await core.startRecording(eventKey: event.id)
+        await core.joinAndRecord(
+            eventKey: event.id,
+            conferenceURL: event.conferenceURL,
+            urlOpener: urlOpener
+        )
     }
 
     /// Open Calendar.app to the event via the shared deep-link helper.

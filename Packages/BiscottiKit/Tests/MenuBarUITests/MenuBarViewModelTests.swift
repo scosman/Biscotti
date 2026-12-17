@@ -502,6 +502,209 @@ struct MenuBarRecordingAlertTextTests {
     }
 }
 
+// MARK: - Join & Record item
+
+@Suite("MenuBarViewModel -- join window")
+struct MenuBarJoinWindowTests {
+    private let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    @Test("window opens exactly 5 minutes before start")
+    func opensAtLeadEdge() {
+        let edge = start.addingTimeInterval(-5 * 60)
+        #expect(MenuBarViewModel.isInJoinWindow(start: start, now: edge))
+        #expect(!MenuBarViewModel.isInJoinWindow(
+            start: start, now: edge.addingTimeInterval(-1)
+        ))
+    }
+
+    @Test("window closes exactly 10 minutes after start")
+    func closesAtGraceEdge() {
+        let edge = start.addingTimeInterval(10 * 60)
+        #expect(MenuBarViewModel.isInJoinWindow(start: start, now: edge))
+        #expect(!MenuBarViewModel.isInJoinWindow(
+            start: start, now: edge.addingTimeInterval(1)
+        ))
+    }
+
+    @Test("window includes the start time itself")
+    func includesStart() {
+        #expect(MenuBarViewModel.isInJoinWindow(start: start, now: start))
+    }
+
+    @Test("joinCandidate picks the earliest-starting event in the window")
+    func picksEarliest() {
+        let later = makeEvent(id: "later", start: start.addingTimeInterval(4 * 60))
+        let earlier = makeEvent(id: "earlier", start: start.addingTimeInterval(-8 * 60))
+        let outside = makeEvent(id: "outside", start: start.addingTimeInterval(-20 * 60))
+
+        let picked = MenuBarViewModel.joinCandidate(
+            in: [later, outside, earlier], now: start
+        )
+
+        #expect(picked?.id == "earlier")
+    }
+
+    @Test("joinCandidate ignores events that aren't meeting-like")
+    func ignoresNonMeetingLike() {
+        let focus = makeEvent(id: "focus", start: start, isMeetingLike: false)
+
+        #expect(MenuBarViewModel.joinCandidate(in: [focus], now: start) == nil)
+    }
+}
+
+@Suite("MenuBarViewModel -- join item label")
+@MainActor
+struct MenuBarJoinItemLabelTests {
+    @Test("label is Join & Record when the meeting has a link")
+    func joinAndRecordLabel() {
+        let item = MenuBarViewModel.JoinItem(
+            event: makeEvent(id: "ev", title: "Standup", start: Date())
+        )
+        #expect(item.label == "Join & Record: Standup")
+    }
+
+    @Test("label is Record when the meeting has no link")
+    func recordLabel() {
+        let item = MenuBarViewModel.JoinItem(
+            event: makeEvent(id: "ev", title: "1:1", start: Date(), conferenceURL: nil)
+        )
+        #expect(item.label == "Record: 1:1")
+    }
+
+    @Test("long meeting titles are truncated")
+    func longTitleTruncated() {
+        let title = "Quarterly Planning Review With The Whole Extended Leadership Team"
+        let item = MenuBarViewModel.JoinItem(
+            event: makeEvent(id: "ev", title: title, start: Date())
+        )
+        #expect(item.label == "Join & Record: Quarterly Planning Review With The\u{2026}")
+    }
+}
+
+@Suite("MenuBarViewModel -- join item")
+struct MenuBarJoinItemTests {
+    @Test("joinItem is nil when no meeting is in the window")
+    @MainActor
+    func nilOutsideWindow() throws {
+        let fix = try makeCoreFixture(testName: "MenuBarJoinItem")
+        defer { fix.cleanup() }
+        let now = Date()
+        fix.core.upcoming = [
+            makeEvent(id: "soon", start: now.addingTimeInterval(6 * 60))
+        ]
+
+        let model = MenuBarViewModel(core: fix.core, now: { now })
+
+        #expect(model.joinItem == nil)
+    }
+
+    @Test("joinItem uses the live clock, not the last minute tick")
+    @MainActor
+    func usesLiveClock() throws {
+        let fix = try makeCoreFixture(testName: "MenuBarJoinItem")
+        defer { fix.cleanup() }
+        let start = Date().addingTimeInterval(30 * 60)
+        fix.core.upcoming = [makeEvent(id: "ev", title: "Standup", start: start)]
+
+        var clock = start.addingTimeInterval(-6 * 60)
+        let model = MenuBarViewModel(core: fix.core, now: { clock })
+        #expect(model.joinItem == nil)
+
+        clock = start.addingTimeInterval(-5 * 60)
+        #expect(model.joinItem?.eventKey == "ev")
+        #expect(model.joinItem?.label == "Join & Record: Standup")
+    }
+
+    @Test("joinItem is hidden while recording")
+    @MainActor
+    func hiddenWhileRecording() async throws {
+        let fix = try makeCoreFixture(testName: "MenuBarJoinItem")
+        defer { fix.cleanup() }
+        let now = Date()
+        fix.core.upcoming = [makeEvent(id: "ev", start: now)]
+        let model = MenuBarViewModel(core: fix.core, now: { now })
+        #expect(model.joinItem != nil)
+
+        await fix.core.startRecording()
+
+        #expect(model.joinItem == nil)
+    }
+
+    @Test("joinAndRecord opens the link and records against the event")
+    @MainActor
+    func joinAndRecordWithLink() async throws {
+        let ready = try await makeLaunchedFixture(location: "https://zoom.us/j/123")
+        defer { ready.fix.cleanup() }
+        var openedURLs: [URL] = []
+        let model = MenuBarViewModel(
+            core: ready.fix.core,
+            urlOpener: { openedURLs.append($0) },
+            now: { ready.start }
+        )
+        let item = try #require(model.joinItem)
+        #expect(item.label == "Join & Record: Weekly Sync")
+
+        await model.joinAndRecord(item)
+
+        #expect(openedURLs.map(\.absoluteString) == ["https://zoom.us/j/123"])
+        try await expectRecordingLinked(to: "Weekly Sync", fix: ready.fix)
+    }
+
+    @Test("joinAndRecord without a link only records against the event")
+    @MainActor
+    func recordWithoutLink() async throws {
+        let ready = try await makeLaunchedFixture(location: nil)
+        defer { ready.fix.cleanup() }
+        var openedURLs: [URL] = []
+        let model = MenuBarViewModel(
+            core: ready.fix.core,
+            urlOpener: { openedURLs.append($0) },
+            now: { ready.start }
+        )
+        let item = try #require(model.joinItem)
+        #expect(item.label == "Record: Weekly Sync")
+
+        await model.joinAndRecord(item)
+
+        #expect(openedURLs.isEmpty)
+        try await expectRecordingLinked(to: "Weekly Sync", fix: ready.fix)
+    }
+
+    /// A launched core whose calendar holds one "Weekly Sync" meeting
+    /// starting 3 minutes from now.
+    @MainActor
+    private func makeLaunchedFixture(
+        location: String?
+    ) async throws -> (fix: CoreFixture, start: Date) {
+        let start = Date().addingTimeInterval(3 * 60)
+        let dto = makeDTO(
+            eventIdentifier: "ev-sync",
+            title: "Weekly Sync",
+            start: start,
+            end: start.addingTimeInterval(30 * 60),
+            location: location
+        )
+        let fix = try makeCoreFixture(
+            calendarEventDTOs: [dto],
+            calendarRefreshResult: dto,
+            testName: "MenuBarJoinItem"
+        )
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+        await fix.core.onLaunch()
+        return (fix, start)
+    }
+
+    @MainActor
+    private func expectRecordingLinked(
+        to title: String, fix: CoreFixture
+    ) async throws {
+        #expect(fix.core.recording.state.isRecording)
+        let meetingID = try #require(fix.core.recording.state.meetingID)
+        let detail = try await fix.store.meetingDetail(id: meetingID)
+        #expect(detail?.calendar?.title == title)
+    }
+}
+
 // MARK: - Helpers
 
 private func makeDTO(
@@ -535,5 +738,26 @@ private func makeDTO(
         attendeeCount: attendeeCount,
         attendees: [],
         organizer: nil
+    )
+}
+
+private func makeEvent(
+    id: String,
+    title: String = "Standup",
+    start: Date,
+    conferenceURL: URL? = URL(string: "https://zoom.us/j/123"),
+    isMeetingLike: Bool = true
+) -> CalendarEvent {
+    CalendarEvent(
+        id: id,
+        title: title,
+        start: start,
+        end: start.addingTimeInterval(30 * 60),
+        conferencePlatform: conferenceURL == nil ? nil : "Zoom",
+        conferenceURL: conferenceURL,
+        attendeeCount: 3,
+        calendarTitle: "Work",
+        calendarColorHex: "#0066CC",
+        isMeetingLike: isMeetingLike
     )
 }

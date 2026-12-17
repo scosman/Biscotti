@@ -662,6 +662,21 @@ public final class AppCore {
         )
     }
 
+    /// The "Join & Record" action shared by every surface that offers it
+    /// (Home hero row, event preview, menu bar): opens the event's
+    /// conference link when it has one, then starts a recording
+    /// associated with the event. Without a link it only records.
+    public func joinAndRecord(
+        eventKey: String,
+        conferenceURL: URL?,
+        urlOpener: (URL) -> Void
+    ) async {
+        if let conferenceURL {
+            urlOpener(conferenceURL)
+        }
+        await startRecording(eventKey: eventKey)
+    }
+
     /// Stops the current recording, reloads the sidebar, routes to the
     /// meeting detail, and auto-enqueues transcription.
     @discardableResult

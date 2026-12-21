@@ -25,7 +25,7 @@ struct AppCoreAutoExportTests {
         defer { fix.cleanup() }
         let dir = fix.storageRoot.appendingPathComponent("exports", isDirectory: true)
         try await fix.store.updateSettings { $0.autoExportMarkdownDirectory = dir.path }
-        fix.core.autoExportMarkdownDirectory = dir.path
+        fix.core.loadNotificationSettings(from: try await fix.store.settings())
 
         let id = try await fix.createMeetingWithAudio(title: "Design review")
         fix.core.postProcessing.enqueue(id, kind: .transcribe)
@@ -56,7 +56,7 @@ struct AppCoreAutoExportTests {
         defer { fix.cleanup() }
         let dir = fix.storageRoot.appendingPathComponent("exports", isDirectory: true)
         try await fix.store.updateSettings { $0.autoExportMarkdownDirectory = dir.path }
-        fix.core.autoExportMarkdownDirectory = dir.path
+        fix.core.loadNotificationSettings(from: try await fix.store.settings())
         fix.fakeEngine.backing.processAudioError = NSError(domain: "test", code: 1)
 
         let id = try await fix.createMeetingWithAudio(title: "Failed")
@@ -67,6 +67,33 @@ struct AppCoreAutoExportTests {
             Issue.record("expected transcription to fail")
             return
         }
+        #expect(!FileManager.default.fileExists(atPath: dir.path))
+    }
+
+    @Test("Does nothing for a bulk-imported meeting even when transcription completed")
+    func skipsImportedMeeting() async throws {
+        let fix = try makeCoreFixture(testName: "AutoExportImported")
+        defer { fix.cleanup() }
+        let dir = fix.storageRoot.appendingPathComponent("exports", isDirectory: true)
+        try await fix.store.updateSettings { $0.autoExportMarkdownDirectory = dir.path }
+        fix.core.loadNotificationSettings(from: try await fix.store.settings())
+
+        let csv = FileManager.default.temporaryDirectory
+            .appendingPathComponent("auto-export-import-\(UUID().uuidString).csv")
+        try Data("id,title,created\nabc-1,Imported,2026-01-03T14:26:42Z\n".utf8).write(to: csv)
+        defer { try? FileManager.default.removeItem(at: csv) }
+        let scan = await fix.core.scanMeetingImport(at: csv)
+        _ = try await fix.core.commitMeetingImport(scan)
+        let importedID = scan.drafts[0].meetingID
+
+        fix.core.postProcessing.enqueue(importedID, kind: .transcribe)
+        await fix.core.awaitPendingTranscription()
+
+        guard case .completed = fix.core.transcription.jobs[importedID] else {
+            Issue.record("expected transcription to complete for the imported meeting")
+            return
+        }
+        try await Task.sleep(for: .milliseconds(300))
         #expect(!FileManager.default.fileExists(atPath: dir.path))
     }
 }

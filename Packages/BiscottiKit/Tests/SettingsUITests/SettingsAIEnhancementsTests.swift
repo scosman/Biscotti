@@ -65,6 +65,29 @@ struct SettingsAIEnhancementsTests {
         #expect(viewModel.aiAnalysisEnabled == true)
     }
 
+    @Test("setAutoExportMarkdownDirectory reverts on store failure and posts no notification")
+    func autoExportDirectoryRevertsOnFailure() async throws {
+        let (core, storeDir) = try makeFailableCore()
+        defer { restoreAndCleanup(storeDir) }
+
+        let viewModel = SettingsViewModel(core: core)
+        await viewModel.setAutoExportMarkdownDirectory("/tmp/before")
+
+        var received = false
+        let token = NotificationCenter.default.addObserver(
+            forName: .autoExportMarkdownDirectoryDidChange,
+            object: nil,
+            queue: .main
+        ) { _ in received = true }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        corruptStore(storeDir)
+        await viewModel.setAutoExportMarkdownDirectory(nil)
+
+        #expect(viewModel.autoExportMarkdownDirectory == "/tmp/before")
+        #expect(!received)
+    }
+
     // MARK: - Load reads from store
 
     @Test("load reads aiAnalysisEnabled from store")

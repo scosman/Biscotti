@@ -284,7 +284,7 @@ public final class AppCore {
     public private(set) var stopRecordingAutomatically = true
 
     /// Cached folder for the automatic Markdown export. `nil` means off.
-    public internal(set) var autoExportMarkdownDirectory: String?
+    public private(set) var autoExportMarkdownDirectory: String?
 
     // MARK: - Child services (publicly readable for the UI layer)
 

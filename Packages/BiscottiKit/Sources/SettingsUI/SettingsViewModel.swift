@@ -126,6 +126,14 @@ public final class SettingsViewModel {
     /// Whether recording auto-stops when all mic users leave.
     public private(set) var stopRecordingAutomatically: Bool = true
 
+    /// Folder for the automatic Markdown export after each meeting, or `nil`
+    /// when the feature is off.
+    public private(set) var autoExportMarkdownDirectory: String?
+
+    /// Seam for the folder picker used by the automatic export setting.
+    /// Defaults to a live `NSOpenPanel` in directory mode. Injected in tests.
+    let presentDirectoryPanel: @MainActor () -> URL?
+
     /// Whether the "Notifications Stay Visible" row should be shown.
     /// True only when the macOS alert style is `.banner` (notifications
     /// are enabled but auto-dismiss). Hidden for `.alert` (goal met)
@@ -227,7 +235,8 @@ public final class SettingsViewModel {
         core: AppCore,
         readLaunchAtLoginStatus: (@MainActor () -> Bool)? = nil,
         presentOpenPanel: (@MainActor () -> URL?)? = nil,
-        presentSavePanel: (@MainActor (String) -> URL?)? = nil
+        presentSavePanel: (@MainActor (String) -> URL?)? = nil,
+        presentDirectoryPanel: (@MainActor () -> URL?)? = nil
     ) {
         appCore = core
         self.readLaunchAtLoginStatus = readLaunchAtLoginStatus ?? {
@@ -242,6 +251,9 @@ public final class SettingsViewModel {
         }
         self.presentSavePanel = presentSavePanel ?? { fileName in
             Self.presentCSVSavePanel(fileName: fileName)
+        }
+        self.presentDirectoryPanel = presentDirectoryPanel ?? {
+            Self.presentAutoExportDirectoryPanel()
         }
     }
 
@@ -487,6 +499,7 @@ public final class SettingsViewModel {
             ignoredMeetingApps = settings.ignoredMeetingApps
             calendarNotificationMode = settings.calendarNotificationMode
             stopRecordingAutomatically = settings.stopRecordingAutomatically
+            autoExportMarkdownDirectory = settings.autoExportMarkdownDirectory
             mcpServerEnabled = settings.mcpServerEnabled
             aiAnalysisEnabled = settings.aiAnalysisEnabled
             customVocabularyEnabled = settings.customVocabularyResolved
@@ -669,6 +682,39 @@ public extension SettingsViewModel {
             )
         } catch {
             stopRecordingAutomatically = !enabled
+        }
+    }
+
+    // MARK: - Automatic Markdown export
+
+    /// Asks for a folder and turns the automatic export on, saving the
+    /// chosen path. Does nothing when the user cancels the panel.
+    func chooseAutoExportDirectory() async {
+        guard let url = presentDirectoryPanel() else { return }
+        await setAutoExportMarkdownDirectory(url.path)
+    }
+
+    /// Turns the automatic export off by clearing the saved folder.
+    func turnOffAutoExport() async {
+        await setAutoExportMarkdownDirectory(nil)
+    }
+
+    /// Persists the export folder (`nil` = off) and posts
+    /// `.autoExportMarkdownDirectoryDidChange` so AppCore refreshes its cache.
+    /// Reverts the local value if the store write fails.
+    func setAutoExportMarkdownDirectory(_ path: String?) async {
+        let previous = autoExportMarkdownDirectory
+        autoExportMarkdownDirectory = path
+        do {
+            try await core.store.updateSettings { settings in
+                settings.autoExportMarkdownDirectory = path
+            }
+            NotificationCenter.default.post(
+                name: .autoExportMarkdownDirectoryDidChange,
+                object: nil
+            )
+        } catch {
+            autoExportMarkdownDirectory = previous
         }
     }
 }

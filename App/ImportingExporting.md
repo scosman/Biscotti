@@ -88,3 +88,27 @@ Export writes **every** meeting, newest first, to a file named
 The `id` column always carries Biscotti's own UUID for each meeting — an
 imported meeting's original (non-UUID) identifier is never re-exported. If you
 round-trip a file through another tool, use Biscotti's UUIDs as the identity.
+
+## Automatic Markdown export
+
+You can have Biscotti save each meeting as a Markdown file as soon as it has
+finished processing (transcript done). Turn it on in **Settings → Import/Export →
+Automatic Markdown Export**, then choose the folder the files should go to.
+Biscotti creates the folder if it doesn't exist. Choose **Turn Off** to stop.
+
+Each file uses the same layout as an Obsidian send: YAML frontmatter (tags, a
+`biscotti_url` deep link, date, and attendees), then the summary and notes.
+
+- **Filename:** `<meeting title> <yyyy-MM-dd>.md`. Characters that aren't allowed
+  in filenames are removed from the title, and the name is capped at 120
+  characters.
+- **When it runs:** after the transcript is produced and AI enhancement has run.
+  A meeting whose transcription failed is not exported.
+- **Re-runs:** re-transcribing a meeting overwrites its file in place.
+- **Renames:** if you change the meeting's title or its date later, Biscotti
+  writes a new file with the new name and leaves the old one in the folder. Delete
+  the old one yourself.
+- **Imports:** meetings brought in with CSV import are not exported automatically.
+  Use the regular export for those.
+- **Failures** (for example, a folder that has been removed) are logged and do not
+  show an alert. The meeting itself is unaffected.

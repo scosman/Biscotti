@@ -48,6 +48,12 @@ import SwiftData
     /// Whether recording auto-stops when all mic users leave.
     public var stopRecordingAutomatically: Bool = true
 
+    /// Absolute path of the folder that receives an automatic Markdown export
+    /// after each meeting finishes processing. `nil` means the feature is off.
+    /// Stored as a plain path: the app is not sandboxed (see
+    /// `App/Biscotti.entitlements`), so no security-scoped bookmark is needed.
+    public var autoExportMarkdownDirectory: String?
+
     /// Raw string backing for `CalendarNotificationMode`. Stored as a
     /// String for SwiftData safety (same pattern as other enum-backed fields).
     public var calendarNotificationModeRaw: String = "allMeetings"
@@ -140,6 +146,7 @@ import SwiftData
         monitorForMeetings: Bool = true,
         ignoredMeetingApps: [String] = [],
         stopRecordingAutomatically: Bool = true,
+        autoExportMarkdownDirectory: String? = nil,
         calendarNotificationModeRaw: String = "allMeetings",
         onboardingComplete: Bool = false,
         enabledCalendarIDs: Set<String>? = nil,
@@ -162,6 +169,7 @@ import SwiftData
         self.monitorForMeetings = monitorForMeetings
         ignoredMeetingAppsData = (try? JSONEncoder().encode(ignoredMeetingApps)) ?? Data()
         self.stopRecordingAutomatically = stopRecordingAutomatically
+        self.autoExportMarkdownDirectory = autoExportMarkdownDirectory
         self.calendarNotificationModeRaw = calendarNotificationModeRaw
         self.onboardingComplete = onboardingComplete
         if let enabledCalendarIDs {

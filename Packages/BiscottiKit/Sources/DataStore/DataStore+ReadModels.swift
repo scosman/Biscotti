@@ -193,6 +193,8 @@ public struct AppSettingsData: Sendable, Equatable {
     public var ignoredMeetingApps: [String]
     /// Whether recording auto-stops when all mic users leave.
     public var stopRecordingAutomatically: Bool
+    /// Folder for automatic Markdown export after a meeting completes. `nil` = off.
+    public var autoExportMarkdownDirectory: String?
     /// Which calendar events trigger pre-meeting notifications.
     public var calendarNotificationMode: CalendarNotificationMode
     public var onboardingComplete: Bool
@@ -255,6 +257,7 @@ public struct AppSettingsData: Sendable, Equatable {
         monitorForMeetings: Bool = true,
         ignoredMeetingApps: [String] = [],
         stopRecordingAutomatically: Bool = true,
+        autoExportMarkdownDirectory: String? = nil,
         calendarNotificationMode: CalendarNotificationMode = .allMeetings,
         onboardingComplete: Bool = false,
         enabledCalendarIDs: Set<String>? = nil,
@@ -277,6 +280,7 @@ public struct AppSettingsData: Sendable, Equatable {
         self.monitorForMeetings = monitorForMeetings
         self.ignoredMeetingApps = ignoredMeetingApps
         self.stopRecordingAutomatically = stopRecordingAutomatically
+        self.autoExportMarkdownDirectory = autoExportMarkdownDirectory
         self.calendarNotificationMode = calendarNotificationMode
         self.onboardingComplete = onboardingComplete
         self.enabledCalendarIDs = enabledCalendarIDs
@@ -653,6 +657,7 @@ public extension DataStore {
                 monitorForMeetings: existing.monitorForMeetings,
                 ignoredMeetingApps: existing.ignoredMeetingApps,
                 stopRecordingAutomatically: existing.stopRecordingAutomatically,
+                autoExportMarkdownDirectory: existing.autoExportMarkdownDirectory,
                 calendarNotificationMode: CalendarNotificationMode(raw: existing.calendarNotificationModeRaw),
                 onboardingComplete: existing.onboardingComplete,
                 enabledCalendarIDs: existing.enabledCalendarIDs,
@@ -705,6 +710,7 @@ public extension DataStore {
             monitorForMeetings: model.monitorForMeetings,
             ignoredMeetingApps: model.ignoredMeetingApps,
             stopRecordingAutomatically: model.stopRecordingAutomatically,
+            autoExportMarkdownDirectory: model.autoExportMarkdownDirectory,
             calendarNotificationMode: CalendarNotificationMode(raw: model.calendarNotificationModeRaw),
             onboardingComplete: model.onboardingComplete,
             enabledCalendarIDs: model.enabledCalendarIDs,
@@ -729,6 +735,7 @@ public extension DataStore {
         model.monitorForMeetings = dto.monitorForMeetings
         model.ignoredMeetingApps = dto.ignoredMeetingApps
         model.stopRecordingAutomatically = dto.stopRecordingAutomatically
+        model.autoExportMarkdownDirectory = dto.autoExportMarkdownDirectory
         model.calendarNotificationModeRaw = dto.calendarNotificationMode.rawValue
         model.onboardingComplete = dto.onboardingComplete
         model.enabledCalendarIDs = dto.enabledCalendarIDs

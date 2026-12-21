@@ -65,6 +65,12 @@ public extension Notification.Name {
         "net.scosman.biscotti.stopRecordingAutomaticallyDidChange"
     )
 
+    /// Posted after the automatic Markdown export folder is set or cleared.
+    /// AppCore observes this to refresh its cached folder.
+    static let autoExportMarkdownDirectoryDidChange = Notification.Name(
+        "net.scosman.biscotti.autoExportMarkdownDirectoryDidChange"
+    )
+
     /// Posted after the "MCP server" setting is toggled. AppCore observes
     /// this to start/stop the MCP server live, without a restart.
     static let mcpServerEnabledDidChange = Notification.Name(
@@ -276,6 +282,9 @@ public final class AppCore {
     /// Cached "stop recording automatically" toggle. Gates whether the
     /// auto-stop countdown fires when mic users leave.
     public private(set) var stopRecordingAutomatically = true
+
+    /// Cached folder for the automatic Markdown export. `nil` means off.
+    public internal(set) var autoExportMarkdownDirectory: String?
 
     // MARK: - Child services (publicly readable for the UI layer)
 
@@ -492,6 +501,7 @@ public final class AppCore {
         // Refresh cached summaries so the sidebar reflects any title or
         // metadata changes made by transcription and AI enhancements.
         await reloadSummaries()
+        autoExportMarkdownIfNeeded(meetingID: entry.meetingID)
     }
 
     // MARK: - Lifecycle
@@ -1076,6 +1086,7 @@ extension AppCore {
         ignoredMeetingApps = Set(settings.ignoredMeetingApps)
         calendarNotificationMode = settings.calendarNotificationMode
         stopRecordingAutomatically = settings.stopRecordingAutomatically
+        autoExportMarkdownDirectory = settings.autoExportMarkdownDirectory
     }
 
     /// Starts async observers that refresh cached notification settings
@@ -1103,6 +1114,9 @@ extension AppCore {
             },
             settingsObserverTask(for: .stopRecordingAutomaticallyDidChange) { [weak self] in
                 self?.stopRecordingAutomatically = $0.stopRecordingAutomatically
+            },
+            settingsObserverTask(for: .autoExportMarkdownDirectoryDidChange) { [weak self] in
+                self?.autoExportMarkdownDirectory = $0.autoExportMarkdownDirectory
             },
             settingsObserverTask(for: .mcpServerEnabledDidChange) { [weak self] in
                 await self?.mcpServer.applyEnabled($0.mcpServerEnabled)

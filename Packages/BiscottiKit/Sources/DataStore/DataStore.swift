@@ -143,6 +143,17 @@ public actor DataStore {
         return try context.fetch(descriptor).first
     }
 
+    /// Returns the import batch of a meeting, or `nil` when the meeting was
+    /// recorded live (or the meeting does not exist). `Sendable`, so it is safe
+    /// to call across the actor boundary.
+    public func meetingImportBatch(id: UUID) throws -> Int? {
+        var descriptor = FetchDescriptor<Meeting>(
+            predicate: #Predicate { $0.id == id }
+        )
+        descriptor.fetchLimit = 1
+        return try context.fetch(descriptor).first?.importBatch
+    }
+
     /// Returns whether a meeting with the given ID exists. Returns a `Sendable`
     /// `Bool`, so it is safe to call across the actor boundary (unlike
     /// ``meeting(id:)``, which returns a non-`Sendable` model).

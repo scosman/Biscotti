@@ -46,6 +46,18 @@ struct SettingsTests {
         #expect(result.enabledCalendarIDs == nil)
     }
 
+    @Test("autoExportMarkdownDirectory defaults to nil and round-trips")
+    func autoExportMarkdownDirectoryRoundTrip() async throws {
+        let store = try makeStore()
+        #expect(try await store.settings().autoExportMarkdownDirectory == nil)
+
+        try await store.updateSettings { $0.autoExportMarkdownDirectory = "/Users/me/Notes" }
+        #expect(try await store.settings().autoExportMarkdownDirectory == "/Users/me/Notes")
+
+        try await store.updateSettings { $0.autoExportMarkdownDirectory = nil }
+        #expect(try await store.settings().autoExportMarkdownDirectory == nil)
+    }
+
     @Test("selectedModelID defaults to empty string")
     func selectedModelIDDefaultsToEmpty() async throws {
         let store = try makeStore()

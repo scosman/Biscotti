@@ -105,6 +105,9 @@ Each file uses the same layout as an Obsidian send: YAML frontmatter (tags, a
 - **When it runs:** after the transcript is produced and AI enhancement has run.
   A meeting whose transcription failed is not exported.
 - **Re-runs:** re-transcribing a meeting overwrites its file in place.
+- **Same title, same day:** if a different meeting already has the plain name, the
+  new file gets the meeting's ID appended (`<title> <yyyy-MM-dd> <meeting-id>.md`).
+  Both files are kept, and re-runs of either meeting still overwrite their own file.
 - **Renames:** if you change the meeting's title or its date later, Biscotti
   writes a new file with the new name and leaves the old one in the folder. Delete
   the old one yourself.

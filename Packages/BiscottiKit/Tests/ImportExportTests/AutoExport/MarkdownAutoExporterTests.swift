@@ -12,9 +12,16 @@ struct MarkdownAutoExporterTests {
     // swiftlint:disable:next force_unwrapping
     private let fixedID = UUID(uuidString: "AABBCCDD-1122-3344-5566-778899AABBCC")!
 
-    private func source(title: String = "Weekly Sync", summary: String = "Done.") -> ExportSource {
+    // swiftlint:disable:next force_unwrapping
+    private let otherID = UUID(uuidString: "11223344-5566-7788-99AA-BBCCDDEEFF00")!
+
+    private func source(
+        title: String = "Weekly Sync",
+        summary: String = "Done.",
+        id: UUID? = nil
+    ) -> ExportSource {
         ExportSource(
-            meetingID: fixedID,
+            meetingID: id ?? fixedID,
             title: title,
             start: fixedDate,
             durationMinutes: 30,
@@ -80,5 +87,49 @@ struct MarkdownAutoExporterTests {
         #expect(!written.contains("old"))
         let entries = try FileManager.default.contentsOfDirectory(atPath: dir.path)
         #expect(entries == ["Weekly Sync 2026-10-21.md"])
+    }
+
+    @Test("A different meeting with the same title and day gets the meeting ID as a suffix")
+    func collisionAddsIDSuffix() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let first = MarkdownAutoExporter.makeFile(source(summary: "first"), timeZone: timeZone)
+        let second = MarkdownAutoExporter.makeFile(
+            source(summary: "second", id: otherID), timeZone: timeZone
+        )
+        let firstURL = try MarkdownAutoExporter.write(first, toDirectory: dir)
+        let secondURL = try MarkdownAutoExporter.write(second, toDirectory: dir)
+
+        #expect(firstURL.lastPathComponent == "Weekly Sync 2026-10-21.md")
+        #expect(secondURL.lastPathComponent == "Weekly Sync 2026-10-21 \(otherID.uuidString).md")
+        // Both files survive, each with its own content.
+        #expect(try String(contentsOf: firstURL, encoding: .utf8).contains("first"))
+        #expect(try String(contentsOf: secondURL, encoding: .utf8).contains("second"))
+    }
+
+    @Test("A re-run of a suffixed meeting overwrites its own suffixed file")
+    func rerunOfSuffixedMeetingReplacesIt() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        try MarkdownAutoExporter.write(
+            MarkdownAutoExporter.makeFile(source(), timeZone: timeZone), toDirectory: dir
+        )
+        let suffixed = MarkdownAutoExporter.makeFile(
+            source(summary: "old", id: otherID), timeZone: timeZone
+        )
+        try MarkdownAutoExporter.write(suffixed, toDirectory: dir)
+        let rerun = MarkdownAutoExporter.makeFile(
+            source(summary: "new", id: otherID), timeZone: timeZone
+        )
+        let url = try MarkdownAutoExporter.write(rerun, toDirectory: dir)
+
+        let entries = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+        #expect(entries.count == 2)
+        #expect(url.lastPathComponent == "Weekly Sync 2026-10-21 \(otherID.uuidString).md")
+        let written = try String(contentsOf: url, encoding: .utf8)
+        #expect(written.contains("new"))
+        #expect(!written.contains("old"))
     }
 }

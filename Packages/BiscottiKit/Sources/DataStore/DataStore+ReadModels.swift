@@ -193,6 +193,8 @@ public struct AppSettingsData: Sendable, Equatable {
     public var ignoredMeetingApps: [String]
     /// Whether recording auto-stops when all mic users leave.
     public var stopRecordingAutomatically: Bool
+    /// Whether a meeting page open in a browser tab counts as a meeting.
+    public var detectMeetingTabs: Bool
     /// Which calendar events trigger pre-meeting notifications.
     public var calendarNotificationMode: CalendarNotificationMode
     /// Whether meeting prompts appear on screen or as macOS notifications.
@@ -257,6 +259,7 @@ public struct AppSettingsData: Sendable, Equatable {
         monitorForMeetings: Bool = true,
         ignoredMeetingApps: [String] = [],
         stopRecordingAutomatically: Bool = true,
+        detectMeetingTabs: Bool = false,
         calendarNotificationMode: CalendarNotificationMode = .allMeetings,
         meetingPromptStyle: MeetingPromptStyle = .overlay,
         onboardingComplete: Bool = false,
@@ -280,6 +283,7 @@ public struct AppSettingsData: Sendable, Equatable {
         self.monitorForMeetings = monitorForMeetings
         self.ignoredMeetingApps = ignoredMeetingApps
         self.stopRecordingAutomatically = stopRecordingAutomatically
+        self.detectMeetingTabs = detectMeetingTabs
         self.calendarNotificationMode = calendarNotificationMode
         self.meetingPromptStyle = meetingPromptStyle
         self.onboardingComplete = onboardingComplete
@@ -657,6 +661,7 @@ public extension DataStore {
                 monitorForMeetings: existing.monitorForMeetings,
                 ignoredMeetingApps: existing.ignoredMeetingApps,
                 stopRecordingAutomatically: existing.stopRecordingAutomatically,
+                detectMeetingTabs: existing.detectMeetingTabs,
                 calendarNotificationMode: CalendarNotificationMode(raw: existing.calendarNotificationModeRaw),
                 meetingPromptStyle: MeetingPromptStyle(raw: existing.meetingPromptStyleRaw),
                 onboardingComplete: existing.onboardingComplete,
@@ -710,6 +715,7 @@ public extension DataStore {
             monitorForMeetings: model.monitorForMeetings,
             ignoredMeetingApps: model.ignoredMeetingApps,
             stopRecordingAutomatically: model.stopRecordingAutomatically,
+            detectMeetingTabs: model.detectMeetingTabs,
             calendarNotificationMode: CalendarNotificationMode(raw: model.calendarNotificationModeRaw),
             meetingPromptStyle: MeetingPromptStyle(raw: model.meetingPromptStyleRaw),
             onboardingComplete: model.onboardingComplete,
@@ -735,6 +741,7 @@ public extension DataStore {
         model.monitorForMeetings = dto.monitorForMeetings
         model.ignoredMeetingApps = dto.ignoredMeetingApps
         model.stopRecordingAutomatically = dto.stopRecordingAutomatically
+        model.detectMeetingTabs = dto.detectMeetingTabs
         model.calendarNotificationModeRaw = dto.calendarNotificationMode.rawValue
         model.meetingPromptStyleRaw = dto.meetingPromptStyle.rawValue
         model.onboardingComplete = dto.onboardingComplete

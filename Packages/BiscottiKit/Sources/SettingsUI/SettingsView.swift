@@ -445,6 +445,7 @@ private extension SettingsView {
             // Ignored Apps (only while Monitor for Meetings is on)
             if viewModel.monitorForMeetings {
                 ignoredAppsRow
+                detectMeetingTabsRow
             }
 
             // Meeting prompt style: on-screen prompt vs macOS notification
@@ -545,6 +546,26 @@ private extension SettingsView {
                 Task { await viewModel.setMonitorForMeetings(newValue) }
             }
         )
+    }
+
+    /// Opt-in: also treat a meeting page open in a browser as a meeting.
+    var detectMeetingTabsRow: some View {
+        VStack(alignment: .leading, spacing: Tokens.spacingXS) {
+            Toggle(
+                "Detect Meetings in Browser Tabs",
+                isOn: Binding(
+                    get: { viewModel.detectMeetingTabs },
+                    set: { newValue in
+                        Task { await viewModel.setDetectMeetingTabs(newValue) }
+                    }
+                )
+            )
+            Text(
+                "Also notify for a meeting open in Safari, Chrome or Arc while you are muted. macOS asks once to let Biscotti read each browser's tabs; addresses are only checked for meeting links."
+            )
+            .font(Tokens.metadataFont)
+            .foregroundStyle(Tokens.secondaryText)
+        }
     }
 
     var meetingPromptStyleBinding: Binding<MeetingPromptStyle> {

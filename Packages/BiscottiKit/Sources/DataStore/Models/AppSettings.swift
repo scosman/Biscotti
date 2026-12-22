@@ -45,6 +45,11 @@ import SwiftData
         set { ignoredMeetingAppsData = (try? JSONEncoder().encode(newValue)) ?? Data() }
     }
 
+    /// Whether a meeting page open in a browser tab counts as a meeting,
+    /// so a call joined muted is detected. Off by default: reading tab
+    /// addresses needs the user's permission to control each browser.
+    public var detectMeetingTabs: Bool = false
+
     /// Whether recording auto-stops when all mic users leave.
     public var stopRecordingAutomatically: Bool = true
 
@@ -145,6 +150,7 @@ import SwiftData
         monitorForMeetings: Bool = true,
         ignoredMeetingApps: [String] = [],
         stopRecordingAutomatically: Bool = true,
+        detectMeetingTabs: Bool = false,
         calendarNotificationModeRaw: String = "allMeetings",
         meetingPromptStyleRaw: String = "overlay",
         onboardingComplete: Bool = false,
@@ -168,6 +174,7 @@ import SwiftData
         self.monitorForMeetings = monitorForMeetings
         ignoredMeetingAppsData = (try? JSONEncoder().encode(ignoredMeetingApps)) ?? Data()
         self.stopRecordingAutomatically = stopRecordingAutomatically
+        self.detectMeetingTabs = detectMeetingTabs
         self.calendarNotificationModeRaw = calendarNotificationModeRaw
         self.meetingPromptStyleRaw = meetingPromptStyleRaw
         self.onboardingComplete = onboardingComplete

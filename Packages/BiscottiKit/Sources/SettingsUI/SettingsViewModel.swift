@@ -126,6 +126,9 @@ public final class SettingsViewModel {
     /// Whether meeting prompts appear on screen or as macOS notifications.
     public private(set) var meetingPromptStyle: MeetingPromptStyle = .overlay
 
+    /// Whether a meeting page open in a browser tab counts as a meeting.
+    public private(set) var detectMeetingTabs = false
+
     /// Whether recording auto-stops when all mic users leave.
     public private(set) var stopRecordingAutomatically: Bool = true
 
@@ -490,6 +493,7 @@ public final class SettingsViewModel {
             ignoredMeetingApps = settings.ignoredMeetingApps
             calendarNotificationMode = settings.calendarNotificationMode
             meetingPromptStyle = settings.meetingPromptStyle
+            detectMeetingTabs = settings.detectMeetingTabs
             stopRecordingAutomatically = settings.stopRecordingAutomatically
             mcpServerEnabled = settings.mcpServerEnabled
             aiAnalysisEnabled = settings.aiAnalysisEnabled
@@ -639,6 +643,24 @@ public extension SettingsViewModel {
             )
         } catch {
             calendarNotificationMode = previous
+        }
+    }
+
+    /// Turns detection of meetings in browser tabs on or off. Persists to
+    /// the store and posts `.detectMeetingTabsDidChange` so AppCore starts
+    /// or stops reading browser tabs.
+    func setDetectMeetingTabs(_ enabled: Bool) async {
+        detectMeetingTabs = enabled
+        do {
+            try await core.store.updateSettings { settings in
+                settings.detectMeetingTabs = enabled
+            }
+            NotificationCenter.default.post(
+                name: .detectMeetingTabsDidChange,
+                object: nil
+            )
+        } catch {
+            detectMeetingTabs = !enabled
         }
     }
 

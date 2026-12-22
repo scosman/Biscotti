@@ -31,6 +31,8 @@
     <string>Biscotti needs system audio access to record other meeting participants.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Biscotti transcribes meetings on your Mac with Apple's built-in speech model.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Biscotti checks your browser's open tabs for meeting links, so it can offer to record a meeting you joined muted.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Biscotti reads your calendar to show upcoming meetings and enrich recordings with event details.</string>
     <key>CFBundleURLTypes</key>

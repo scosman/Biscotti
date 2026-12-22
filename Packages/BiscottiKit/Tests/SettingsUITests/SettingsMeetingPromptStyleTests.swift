@@ -50,3 +50,42 @@ struct SettingsMeetingPromptStyleTests {
         #expect(settings.meetingPromptStyle == .notification)
     }
 }
+
+@Suite("SettingsViewModel -- browser tab detection")
+@MainActor
+struct SettingsDetectMeetingTabsTests {
+    @Test("detectMeetingTabs defaults to false and loads from the store")
+    func defaultAndLoad() async throws {
+        let fix = try makeCoreFixture()
+        defer { fix.cleanup() }
+        let viewModel = SettingsViewModel(core: fix.core)
+        #expect(viewModel.detectMeetingTabs == false)
+
+        try await fix.store.updateSettings { $0.detectMeetingTabs = true }
+        await viewModel.load()
+
+        #expect(viewModel.detectMeetingTabs == true)
+    }
+
+    @Test("setDetectMeetingTabs persists and posts notification")
+    func setPersists() async throws {
+        let fix = try makeCoreFixture()
+        defer { fix.cleanup() }
+        let viewModel = SettingsViewModel(core: fix.core)
+
+        var received = false
+        let token = NotificationCenter.default.addObserver(
+            forName: .detectMeetingTabsDidChange,
+            object: nil,
+            queue: .main
+        ) { _ in received = true }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        await viewModel.setDetectMeetingTabs(true)
+        #expect(viewModel.detectMeetingTabs == true)
+        #expect(received)
+
+        let settings = try await fix.store.settings()
+        #expect(settings.detectMeetingTabs == true)
+    }
+}

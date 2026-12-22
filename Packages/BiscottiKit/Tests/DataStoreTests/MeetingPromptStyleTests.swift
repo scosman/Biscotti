@@ -66,3 +66,23 @@ struct MeetingPromptStyleRoundTripTests {
         #expect(result.meetingPromptStyle == .notification)
     }
 }
+
+@Suite("DataStore -- browser tab detection setting")
+struct DetectMeetingTabsRoundTripTests {
+    @Test("browser tab detection is off by default")
+    func defaultIsOff() async throws {
+        let store = try DataStore(storage: .inMemory)
+        let settings = try await store.settings()
+        #expect(settings.detectMeetingTabs == false)
+    }
+
+    @Test("the setting round-trips through the store")
+    func roundTrip() async throws {
+        let store = try DataStore(storage: .inMemory)
+        try await store.updateSettings { $0.detectMeetingTabs = true }
+        #expect(try await store.settings().detectMeetingTabs == true)
+
+        try await store.updateSettings { $0.monitorForMeetings = false }
+        #expect(try await store.settings().detectMeetingTabs == true)
+    }
+}

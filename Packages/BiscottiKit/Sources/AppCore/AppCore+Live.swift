@@ -94,6 +94,11 @@ public extension AppCore {
             speechEngines: speechEngines,
             audioImport: audioImportCtrl
         )
+        core.meetingTabMonitor = BrowserMeetingTabMonitor(
+            detector: detector,
+            reader: AppleScriptBrowserTabReader(),
+            catalog: catalog
+        )
         logger.info("AppCore.live: done")
         return core
     }

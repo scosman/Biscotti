@@ -12,5 +12,10 @@
          runtime enforces this even for a non-sandboxed app. -->
     <key>com.apple.security.personal-information.calendars</key>
     <true/>
+    <!-- Required under hardened runtime to send Apple Events. Used only
+         by the opt-in "Detect Meetings in Browser Tabs" setting, to read
+         the tab addresses of a running browser. -->
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
 </dict>
 </plist>

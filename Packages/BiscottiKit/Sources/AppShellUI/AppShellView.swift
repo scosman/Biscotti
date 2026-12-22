@@ -100,6 +100,7 @@ public struct AppShellView: View {
             }
         }
         .task {
+            // The app delegate normally starts the launch; this waits for it.
             await viewModel.onLaunch()
             viewModel.checkWelcomeAlert()
         }

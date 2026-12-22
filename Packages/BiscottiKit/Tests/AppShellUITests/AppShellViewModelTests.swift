@@ -37,6 +37,35 @@ struct AppShellLaunchCompletionTests {
         #expect(fired.count == 1)
     }
 
+    /// The app delegate starts the launch and the window's `.task` joins it.
+    /// The window reads post-launch state (route, welcome alert) as soon as
+    /// its call returns, so that call must wait for the real launch.
+    @Test("overlapping onLaunch calls all wait for the one launch")
+    @MainActor
+    func overlappingLaunchesWaitForCompletion() async throws {
+        let fix = try makeCoreFixture(testName: "AppShellLaunch")
+        defer { fix.cleanup() }
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+
+        let viewModel = AppShellViewModel(core: fix.core)
+        let fired = FiredFlag()
+        viewModel.onLaunchCompletion = {
+            fired.count += 1
+        }
+
+        let appDelegateCall = Task {
+            await viewModel.onLaunch()
+            return fired.count
+        }
+        let windowCall = Task {
+            await viewModel.onLaunch()
+            return fired.count
+        }
+
+        #expect(await appDelegateCall.value == 1)
+        #expect(await windowCall.value == 1)
+    }
+
     @Test("linkError passes through AppCore and dismisses")
     @MainActor
     func linkErrorPassthrough() async throws {

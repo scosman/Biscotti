@@ -59,17 +59,15 @@ public final class AppShellViewModel {
 
     /// Fired once, after the first `onLaunch()` completes, then cleared.
     /// The app delegate sets this so it can drain any URL that arrived
-    /// during cold launch before the core was ready. Only the first call
-    /// fires it: a cancelled-and-rerun `.task` whose `core.onLaunch()`
-    /// returns early must not signal readiness while the real launch is
-    /// still in flight.
+    /// during cold launch before the core was ready.
     @ObservationIgnored
     public var onLaunchCompletion: (@MainActor () -> Void)?
 
-    /// Whether `onLaunch()` has already been called (first call = the one
-    /// that performs the real launch inside `AppCore`).
+    /// The one real launch, started by the first `onLaunch()` call. Later
+    /// callers await it. Unstructured so closing the window (which cancels
+    /// its `.task`) can't cancel a launch in progress.
     @ObservationIgnored
-    private var didCallOnLaunch = false
+    private var launchTask: Task<Void, Never>?
 
     public init(core: AppCore) {
         self.core = core
@@ -424,16 +422,24 @@ public final class AppShellViewModel {
         core.consumeImportPanelRequest()
     }
 
-    /// Called on app launch to run recovery and load data.
+    /// Runs recovery, starts background services, and loads data.
+    ///
+    /// The app delegate calls this at process launch, because a login launch
+    /// may never show a window. The window's `.task` calls it too, and
+    /// returns only once the launch has finished, whoever started it.
     public func onLaunch() async {
-        let isFirstCall = !didCallOnLaunch
-        didCallOnLaunch = true
-        await core.onLaunch()
-        if isFirstCall {
+        if let launchTask {
+            await launchTask.value
+            return
+        }
+        let task = Task {
+            await core.onLaunch()
             let completion = onLaunchCompletion
             onLaunchCompletion = nil
             completion?()
         }
+        launchTask = task
+        await task.value
     }
 }
 

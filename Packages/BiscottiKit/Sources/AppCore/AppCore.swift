@@ -498,6 +498,7 @@ public final class AppCore {
 
     /// Called once at app launch. Recovers orphaned recordings, checks
     /// onboarding state, starts background services, and loads the sidebar.
+    /// Must not depend on a window: a login launch may never show one.
     /// Idempotent: subsequent calls are no-ops (guards against SwiftUI
     /// re-creating the window and its `.task` modifier while the same
     /// long-lived AppCore instance persists).

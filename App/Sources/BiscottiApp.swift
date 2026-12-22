@@ -142,10 +142,9 @@ struct BiscottiApp: App {
 /// inside `body` so the nil-to-set transition of `shellViewModel`
 /// reliably triggers a SwiftUI re-render (Scene closures do not).
 ///
-/// Also captures `@Environment(\.openWindow)` and injects it into
-/// `LaunchState.sceneOpener` on appear. Because this view is shown at
-/// launch (before any user interaction), the closure is available to
-/// `AppDelegate.showMainWindow()` for dock-click and notification paths.
+/// Also captures `@Environment(\.openWindow)` for
+/// `AppDelegate.showMainWindow()`. This view may never appear (a login
+/// launch can have no window), so `MenuBarRootLabel` captures it too.
 private struct WindowRootView: View {
     let launchState: LaunchState
     @Environment(\.openWindow) private var openWindow
@@ -167,10 +166,7 @@ private struct WindowRootView: View {
         }
         .onAppear {
             FontRegistration.ensure()
-            let captured = openWindow
-            launchState.sceneOpener = {
-                captured(id: "main")
-            }
+            launchState.captureSceneOpener(openWindow)
         }
         .background(WindowTitleHider())
     }
@@ -210,10 +206,25 @@ private struct MenuBarRootContent: View {
 /// Root label for the `MenuBarExtra` icon. Reads `LaunchState` inside
 /// `body` so the nil-to-set transition of `menuBarViewModel` reliably
 /// triggers a SwiftUI re-render.
+///
+/// Also captures `@Environment(\.openWindow)`: at login the app can start
+/// with no window, and this is then the only view that is rendered. Without
+/// it, "Open Biscotti", notification actions, and deep links could not
+/// create the window.
 private struct MenuBarRootLabel: View {
     let launchState: LaunchState
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        // Captured in `body`, not `.onAppear`, so it needs nothing beyond the
+        // label being rendered. `sceneOpener` is not observed, so writing it
+        // here can't trigger another update.
+        launchState.captureSceneOpener(openWindow)
+        return label
+    }
+
+    @ViewBuilder
+    private var label: some View {
         if let menuBarVM = launchState.menuBarViewModel {
             MenuBarLabelView(viewModel: menuBarVM)
         } else {
@@ -245,13 +256,19 @@ final class LaunchState: @unchecked Sendable {
     /// whenever the user toggles the setting in preferences.
     var exitOnWindowClose: Bool = false
 
-    /// Closure that calls `openWindow(id: "main")`. Captured from
-    /// `WindowRootView`'s `@Environment(\.openWindow)` on appear and
-    /// shared with `AppDelegate.showMainWindow()` so it can create the
-    /// SwiftUI `Window` scene from AppKit code paths (dock click,
-    /// notification actions). Set once on first `.onAppear`; nil until
-    /// then (harmless: `showMainWindow` falls back to AppKit activate).
-    @ObservationIgnored var sceneOpener: (@MainActor () -> Void)?
+    /// Closure that calls `openWindow(id: "main")`. Captured from the
+    /// `@Environment(\.openWindow)` of `MenuBarRootLabel` and
+    /// `WindowRootView`, whichever renders, and shared with
+    /// `AppDelegate.showMainWindow()` so it can create the SwiftUI `Window`
+    /// scene from AppKit code paths (dock click, notification actions).
+    /// While nil, `showMainWindow` can only activate the app, not create
+    /// the window.
+    @ObservationIgnored private(set) var sceneOpener: (@MainActor () -> Void)?
+
+    /// Stores `openWindow` for use outside SwiftUI (see `sceneOpener`).
+    func captureSceneOpener(_ openWindow: OpenWindowAction) {
+        sceneOpener = { openWindow(id: "main") }
+    }
 
     /// Nonisolated init so `AppDelegate` (an `NSObject` subclass whose
     /// stored-property initializers run in a nonisolated context) can
@@ -314,6 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
         // assumeIsolated lets us call @MainActor code synchronously.
         MainActor.assumeIsolated {
             self.buildCore()
+            self.startLaunch()
             self.observeExitOnWindowCloseSetting()
             self.observeGlobalRecordShortcutSetting()
             self.observeWindowClose()
@@ -494,6 +512,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             launchState.launchError = error.localizedDescription
         }
         logger.info("buildCore: done")
+    }
+
+    /// Runs `AppCore.onLaunch()` (MCP server, meeting detection, calendar
+    /// notifications, orphan recovery) at process launch. This must not wait
+    /// for the main window: when macOS starts the app at login, the window
+    /// may not open until the user asks for it.
+    @MainActor
+    private func startLaunch() {
+        guard let shellViewModel = launchState.shellViewModel else { return }
+        Task { @MainActor in
+            await shellViewModel.onLaunch()
+        }
     }
 
     /// Reads the "exit on window close" setting from the store and

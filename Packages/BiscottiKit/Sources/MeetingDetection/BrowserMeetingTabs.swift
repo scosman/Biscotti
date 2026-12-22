@@ -127,7 +127,16 @@ public final class BrowserMeetingTabMonitor: MeetingTabMonitoring {
         detector.setBrowsersWithMeetingTab([])
     }
 
+    /// Whether the tab itself is a meeting page.
+    ///
+    /// The catalog finds a conference link anywhere in a text, which suits
+    /// calendar notes but not addresses: a search result or a redirect can
+    /// carry a meeting link in its query. So the link has to be the start of
+    /// the address, i.e. the page's own scheme, host and path.
     private func isMeetingPage(_ address: String) -> Bool {
-        catalog.conferenceMatch(inURL: nil, location: address, notes: nil) != nil
+        guard let match = catalog.conferenceMatch(inURL: nil, location: address, notes: nil) else {
+            return false
+        }
+        return address.lowercased().hasPrefix(match.url.absoluteString.lowercased())
     }
 }

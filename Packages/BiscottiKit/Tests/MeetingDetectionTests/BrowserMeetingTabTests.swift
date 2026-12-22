@@ -245,6 +245,41 @@ struct BrowserMeetingTabMonitorTests {
         fix.tearDown()
     }
 
+    @Test("A meeting link inside another page's address is not a meeting")
+    func embeddedLinkIgnored() async {
+        let fix = MonitorFixture()
+        fix.reader.set(
+            .tabs([
+                "https://www.google.com/search?q=https://meet.google.com/abc-defg-hij",
+                "https://example.com/redirect?next=https%3A%2F%2Fmeet.google.com%2Fabc-defg-hij",
+                "https://example.com/?u=https://meet.google.com/abc-defg-hij",
+                "https://example.com/#https://zoom.us/j/123456789",
+                "view-source:https://meet.google.com/abc-defg-hij"
+            ]),
+            for: safariID
+        )
+        fix.monitor.setEnabled(true)
+
+        await fix.monitor.scanOnce()
+        await fix.collector.settle()
+
+        #expect(fix.collector.events.isEmpty)
+        fix.tearDown()
+    }
+
+    @Test("A meeting page with extra parameters is still a meeting")
+    func meetingPageWithQuery() async {
+        let fix = MonitorFixture()
+        fix.reader.set(.tabs(["HTTPS://Meet.Google.com/abc-defg-hij?authuser=0&hs=179"]), for: safariID)
+        fix.monitor.setEnabled(true)
+
+        await fix.monitor.scanOnce()
+        await fix.collector.waitForEvents(count: 1)
+
+        #expect(fix.collector.events == [.started(app: safari)])
+        fix.tearDown()
+    }
+
     @Test("Every supported browser is asked")
     func asksEachBrowser() async {
         let fix = MonitorFixture()

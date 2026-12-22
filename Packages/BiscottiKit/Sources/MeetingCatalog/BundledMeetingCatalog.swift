@@ -48,6 +48,16 @@ public struct BundledMeetingCatalog: MeetingCatalog {
         return nil
     }
 
+    /// Tries every pattern anchored at the start of the address, so an
+    /// address that begins with one platform's link is recognised even when
+    /// its query carries another platform's link.
+    public func isConferencePage(address: String) -> Bool {
+        let range = NSRange(address.startIndex..., in: address)
+        return Self.compiledPatterns.contains { entry in
+            entry.regex.firstMatch(in: address, options: .anchored, range: range) != nil
+        }
+    }
+
     // MARK: - Private
 
     private func matchInText(_ text: String) -> (platform: String, url: URL)? {
@@ -177,8 +187,10 @@ public struct BundledMeetingCatalog: MeetingCatalog {
     private static let compiledPatterns: [CompiledPattern] = {
         let patterns: [(String, String)] = [
             // Zoom: join-path prefixes; ID/slug unconstrained — matches numeric IDs and name-join links
-            ("Zoom", #"https?://[\w.-]*\.?zoom\.us/(?:j|my|w|s|wc)/[^\s]+"#),
-            ("Zoom", #"https?://[\w.-]*\.?zoomgov\.com/(?:j|my|w|s|wc)/[^\s]+"#),
+            // The host is zoom.us or a dot-delimited subdomain of it, so
+            // look-alikes such as notzoom.us do not match.
+            ("Zoom", #"https?://(?:[\w-]+\.)*zoom\.us/(?:j|my|w|s|wc)/[^\s]+"#),
+            ("Zoom", #"https?://(?:[\w-]+\.)*zoomgov\.com/(?:j|my|w|s|wc)/[^\s]+"#),
 
             // Google Meet: 3-4-3 code or /lookup/<nickname>
             ("Google Meet", #"https?://meet\.google\.com/(?:lookup/[^\s]+|[a-z]{3}-[a-z]{4}-[a-z]{3})"#),

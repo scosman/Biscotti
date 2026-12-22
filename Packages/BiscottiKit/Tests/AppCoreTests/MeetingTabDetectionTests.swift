@@ -19,6 +19,23 @@ private final class FakeMeetingTabMonitor: MeetingTabMonitoring {
     }
 }
 
+/// A monitor that, like the real one, drops every meeting page from the
+/// detector when it is turned off.
+@MainActor
+private final class DetectorBackedMonitor: MeetingTabMonitoring {
+    private let detector: MeetingDetector
+
+    init(detector: MeetingDetector) {
+        self.detector = detector
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        if !enabled {
+            detector.setBrowsersWithMeetingTab([])
+        }
+    }
+}
+
 @Suite("AppCore -- browser tab detection setting")
 struct MeetingTabSettingTests {
     @Test("browser tabs are not read by default")
@@ -177,6 +194,75 @@ struct MeetingTabAutoStopTests {
 
         #expect(fix.core.autoStop == nil)
         #expect(fix.core.recording.state.isRecording)
+    }
+
+    @Test("a recording started while muted stops when the meeting page closes")
+    @MainActor
+    func mutedRecordingStopsWhenPageCloses() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true, useImmediateDetectorClock: true, testName: "TabOnly"
+        )
+        defer { fix.cleanup() }
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+        await fix.core.onLaunch()
+
+        // Detected by the page alone: nobody ever takes the mic.
+        fix.detector.setBrowsersWithMeetingTab([Self.safari])
+        try await pollUntil { fix.core.runState == .detectedPending }
+        await fix.core.recordDetectedEvent(eventKey: nil)
+        guard case .recording = fix.core.runState else {
+            Issue.record("Expected recording state")
+            return
+        }
+        #expect(fix.core.autoStop == nil)
+
+        fix.detector.setBrowsersWithMeetingTab([])
+        try await pollUntil { fix.core.autoStop != nil }
+
+        #expect(fix.core.autoStop?.total == 10)
+    }
+
+    @Test("a meeting page that comes back cancels the countdown")
+    @MainActor
+    func returningPageCancelsCountdown() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true, useImmediateDetectorClock: true, testName: "TabReturn"
+        )
+        defer { fix.cleanup() }
+        try await startRecordingSafariMeeting(fix)
+        fix.detector.setBrowsersWithMeetingTab([Self.safari])
+        muteSafari(fix)
+        try await Task.sleep(for: .milliseconds(200))
+        fix.detector.setBrowsersWithMeetingTab([])
+        try await pollUntil { fix.core.autoStop != nil }
+
+        fix.detector.setBrowsersWithMeetingTab([Self.safari])
+        try await pollUntil { fix.core.autoStop == nil }
+
+        #expect(fix.core.recording.state.isRecording)
+    }
+
+    @Test("turning tab detection off releases a deferred countdown")
+    @MainActor
+    func disablingTabsReleasesDeferral() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true, useImmediateDetectorClock: true, testName: "TabOff"
+        )
+        defer { fix.cleanup() }
+        let monitor = DetectorBackedMonitor(detector: fix.detector)
+        fix.core.meetingTabMonitor = monitor
+        try await fix.store.updateSettings { $0.detectMeetingTabs = true }
+        try await startRecordingSafariMeeting(fix)
+        fix.detector.setBrowsersWithMeetingTab([Self.safari])
+        muteSafari(fix)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(fix.core.autoStop == nil)
+
+        try await fix.store.updateSettings { $0.detectMeetingTabs = false }
+        NotificationCenter.default.post(name: .detectMeetingTabsDidChange, object: nil)
+        try await pollUntil { fix.core.autoStop != nil }
+
+        #expect(fix.core.autoStop?.total == 10)
     }
 
     @Test("without a meeting page, muting starts the countdown as before")

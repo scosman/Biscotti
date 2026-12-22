@@ -52,6 +52,11 @@ public final class NotificationService {
     /// Offers currently shown by `offerPresenter`, keyed by prompt ID.
     private var overlayOffers: [String: NotificationKind] = [:]
 
+    /// Timed-out overlay offers whose quiet notification is still being
+    /// posted, keyed by request identifier. A cancel removes the entry, and
+    /// the post checks it, so a cancelled offer is never put back.
+    private var pendingFallbacks: [String: NotificationKind] = [:]
+
     /// Creates the service, registers categories, and prepares the action stream.
     ///
     /// - Parameter provider: The notification center seam (defaults to the live
@@ -289,12 +294,18 @@ public final class NotificationService {
     /// presentation options to use when a notification arrives while the app
     /// is in the foreground.
     public func foregroundPresentationOptions(
-        for _: UNNotification
+        for notification: UNNotification
     ) -> UNNotificationPresentationOptions {
-        // Always show banner in the foreground (silent — no sound).
-        // The stop-countdown notification is the only surface for the "Keep
-        // recording" action — it must be visible even when the app is frontmost.
-        [.banner]
+        // A quiet delivery (an overlay offer that timed out) goes to
+        // Notification Center only, in the foreground too.
+        if notification.request.content.interruptionLevel == .passive {
+            return [.list]
+        }
+        // Otherwise always show a banner in the foreground (silent — no
+        // sound). The stop-countdown notification is the only surface for
+        // the "Keep recording" action — it must be visible even when the
+        // app is frontmost.
+        return [.banner]
     }
 
     // MARK: - Private
@@ -419,15 +430,48 @@ extension NotificationService {
             // there is nothing left to offer.
             if case .stopCountdown = kind { return }
             logger.info("Overlay offer \(prompt.id) timed out; keeping it in Notification Center")
-            Task { await postNotification(for: kind, quiet: true) }
+            pendingFallbacks[prompt.id] = kind
+            Task { await postFallback(for: kind, identifier: prompt.id) }
         }
     }
 
-    /// Removes overlay offers matching `isIncluded` from the screen.
+    /// Posts the quiet notification for a timed-out overlay offer, unless
+    /// the offer was cancelled first. A cancel that lands while the request
+    /// is being submitted is honoured by removing it again.
+    private func postFallback(for kind: NotificationKind, identifier: String) async {
+        guard await isAuthorized() else {
+            pendingFallbacks[identifier] = nil
+            return
+        }
+        guard pendingFallbacks[identifier] != nil else { return }
+
+        do {
+            try await provider.add(makeRequest(for: kind, quiet: true))
+        } catch {
+            logger.error("Failed to add fallback notification: \(error)")
+            pendingFallbacks[identifier] = nil
+            return
+        }
+
+        guard pendingFallbacks.removeValue(forKey: identifier) != nil else {
+            provider.removePendingRequests(withIdentifiers: [identifier])
+            provider.removeDeliveredNotifications(withIdentifiers: [identifier])
+            return
+        }
+        if case .adHocDetected = kind {
+            presentedAdHocIDs.insert(identifier)
+        }
+    }
+
+    /// Removes overlay offers matching `isIncluded` from the screen, and
+    /// drops their not-yet-posted fallback notifications.
     private func dismissOverlayOffers(where isIncluded: (NotificationKind) -> Bool) {
         for (promptID, kind) in overlayOffers where isIncluded(kind) {
             overlayOffers[promptID] = nil
             offerPresenter?.dismiss(promptID: promptID)
+        }
+        for (identifier, kind) in pendingFallbacks where isIncluded(kind) {
+            pendingFallbacks[identifier] = nil
         }
     }
 }

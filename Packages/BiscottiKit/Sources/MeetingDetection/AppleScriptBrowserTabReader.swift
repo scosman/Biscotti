@@ -40,18 +40,23 @@ public struct AppleScriptBrowserTabReader: BrowserTabReading {
     /// One address per line. Safari and the Chromium-based browsers all
     /// expose `URL of tabs of windows`.
     static func script(forBrowser bundleID: String) -> String {
+        // `is running` does not launch the app. Checking it again here
+        // narrows the window in which a browser that quit after the caller's
+        // check could be relaunched by the `tell`.
         """
-        tell application id "\(bundleID)"
-            set output to ""
-            repeat with browserWindow in windows
-                repeat with browserTab in tabs of browserWindow
-                    try
-                        set output to output & (URL of browserTab) & linefeed
-                    end try
+        set output to ""
+        if application id "\(bundleID)" is running then
+            tell application id "\(bundleID)"
+                repeat with browserWindow in windows
+                    repeat with browserTab in tabs of browserWindow
+                        try
+                            set output to output & (URL of browserTab) & linefeed
+                        end try
+                    end repeat
                 end repeat
-            end repeat
-            return output
-        end tell
+            end tell
+        end if
+        return output
         """
     }
 

@@ -63,6 +63,10 @@ public final class BrowserMeetingTabMonitor: MeetingTabMonitoring {
     /// Last known answer per browser: whether it has a meeting page open.
     private var hasMeetingTab: [String: Bool] = [:]
 
+    /// Bumped each time monitoring starts or stops, so a scan can tell that
+    /// it outlived the session it belongs to.
+    private var session = 0
+
     public init(
         detector: MeetingDetector,
         reader: any BrowserTabReading,
@@ -93,26 +97,41 @@ public final class BrowserMeetingTabMonitor: MeetingTabMonitoring {
 
     /// Reads every supported browser once and updates the detector. Called
     /// by the polling loop; public so tests can step it.
+    ///
+    /// A scan belongs to the monitoring session it started in. If monitoring
+    /// is turned off (or off and on again) while a read is in flight, the
+    /// scan stops there: it reads no further browser and its results are
+    /// dropped.
     public func scanOnce() async {
+        let scanSession = session
         for browser in browsers {
-            switch await reader.openTabs(inBrowser: browser) {
+            guard isCurrent(scanSession) else { return }
+            let result = await reader.openTabs(inBrowser: browser)
+            guard isCurrent(scanSession) else { return }
+
+            switch result {
             case let .tabs(addresses):
-                hasMeetingTab[browser] = addresses.contains { isMeetingPage($0) }
+                hasMeetingTab[browser] = addresses.contains {
+                    catalog.isConferencePage(address: $0)
+                }
             case .unavailable:
                 // Keep the previous answer: one failed read must not look
                 // like the meeting ending.
                 break
             }
         }
-        // Disabled while the reads were in flight: leave the detector alone.
-        guard isEnabled else { return }
         detector.setBrowsersWithMeetingTab(
             Set(hasMeetingTab.filter(\.value).keys)
         )
     }
 
+    private func isCurrent(_ scanSession: Int) -> Bool {
+        isEnabled && scanSession == session
+    }
+
     private func start() {
         guard pollTask == nil else { return }
+        session += 1
         let clock = clock
         let interval = interval
         pollTask = Task { [weak self] in
@@ -129,22 +148,10 @@ public final class BrowserMeetingTabMonitor: MeetingTabMonitoring {
 
     private func stop() {
         guard pollTask != nil else { return }
+        session += 1
         pollTask?.cancel()
         pollTask = nil
         hasMeetingTab.removeAll()
         detector.setBrowsersWithMeetingTab([])
-    }
-
-    /// Whether the tab itself is a meeting page.
-    ///
-    /// The catalog finds a conference link anywhere in a text, which suits
-    /// calendar notes but not addresses: a search result or a redirect can
-    /// carry a meeting link in its query. So the link has to be the start of
-    /// the address, i.e. the page's own scheme, host and path.
-    private func isMeetingPage(_ address: String) -> Bool {
-        guard let match = catalog.conferenceMatch(inURL: nil, location: address, notes: nil) else {
-            return false
-        }
-        return address.lowercased().hasPrefix(match.url.absoluteString.lowercased())
     }
 }

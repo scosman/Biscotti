@@ -213,6 +213,124 @@ private struct MonitorFixture {
 
 private let meetPage = "https://meet.google.com/abc-defg-hij"
 
+/// A reader whose first read parks until the test releases it, to model a
+/// scan that is still in flight when monitoring changes.
+private final class GatedTabReader: BrowserTabReading, @unchecked Sendable {
+    private let lock = NSLock()
+    private var gate: CheckedContinuation<Void, Never>?
+    private var parkedOnce = false
+    private var asked: [String] = []
+    private let answer: BrowserTabsResult
+
+    init(answer: BrowserTabsResult) {
+        self.answer = answer
+    }
+
+    var askedBrowsers: [String] {
+        lock.withLock { asked }
+    }
+
+    var isParked: Bool {
+        lock.withLock { gate != nil }
+    }
+
+    func release() {
+        lock.withLock { gate.take() }?.resume()
+    }
+
+    func openTabs(inBrowser bundleID: String) async -> BrowserTabsResult {
+        let shouldPark = lock.withLock {
+            asked.append(bundleID)
+            if parkedOnce { return false }
+            parkedOnce = true
+            return true
+        }
+        if shouldPark {
+            await withCheckedContinuation { continuation in
+                lock.withLock { gate = continuation }
+            }
+        }
+        return answer
+    }
+}
+
+@Suite("BrowserMeetingTabMonitor — scans in flight")
+@MainActor
+struct StaleScanTests {
+    private struct Rig {
+        let monitor: BrowserMeetingTabMonitor
+        let detector: MeetingDetector
+        let collector: EventCollector
+    }
+
+    private func makeRig(reader: GatedTabReader) -> Rig {
+        let detector = makeImmediateDetector(catalog: browserCatalog, source: FakeActivitySource())
+        let monitor = BrowserMeetingTabMonitor(
+            detector: detector,
+            reader: reader,
+            catalog: BundledMeetingCatalog(),
+            browsers: [safariID, chromeID],
+            clock: AnyClock(NeverClock())
+        )
+        let collector = EventCollector()
+        collector.start(from: detector)
+        detector.start()
+        return Rig(monitor: monitor, detector: detector, collector: collector)
+    }
+
+    private func waitUntilParked(_ reader: GatedTabReader) async {
+        for _ in 0 ..< 500 where !reader.isParked {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    @Test("A scan that outlives monitoring reads no further browser and reports nothing")
+    func scanStoppedByDisable() async {
+        let reader = GatedTabReader(answer: .tabs([meetPage]))
+        let rig = makeRig(reader: reader)
+        let (monitor, detector, collector) = (rig.monitor, rig.detector, rig.collector)
+
+        monitor.setEnabled(true)
+        await waitUntilParked(reader)
+        monitor.setEnabled(false)
+        reader.release()
+        await collector.settle()
+
+        #expect(reader.askedBrowsers == [safariID])
+        #expect(collector.events.isEmpty)
+        #expect(!detector.hasBrowserWithMeetingTab)
+        detector.stop()
+        collector.cancel()
+    }
+
+    @Test("A scan from an earlier session is dropped after monitoring is turned back on")
+    func scanFromOldSessionDropped() async {
+        let reader = GatedTabReader(answer: .tabs([meetPage]))
+        let rig = makeRig(reader: reader)
+        let (monitor, detector, collector) = (rig.monitor, rig.detector, rig.collector)
+
+        monitor.setEnabled(true)
+        await waitUntilParked(reader)
+        let askedBeforeToggle = reader.askedBrowsers.count
+        monitor.setEnabled(false)
+        monitor.setEnabled(true)
+        // The new session scans both browsers (its reads are not gated).
+        for _ in 0 ..< 500 where reader.askedBrowsers.count < askedBeforeToggle + 2 {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        let askedByNewSession = reader.askedBrowsers.count
+
+        reader.release()
+        await collector.settle()
+
+        // The released scan stopped at its first read: nothing more asked.
+        #expect(reader.askedBrowsers.count == askedByNewSession)
+        monitor.setEnabled(false)
+        detector.stop()
+        collector.cancel()
+    }
+}
+
 @Suite("BrowserMeetingTabMonitor")
 @MainActor
 struct BrowserMeetingTabMonitorTests {
@@ -396,6 +514,7 @@ struct AppleScriptBrowserTabReaderTests {
     func scriptTargetsBundleID() {
         let script = AppleScriptBrowserTabReader.script(forBrowser: "com.apple.Safari")
         #expect(script.contains("tell application id \"com.apple.Safari\""))
+        #expect(script.contains("if application id \"com.apple.Safari\" is running then"))
     }
 
     @Test("Output is split into one address per line")

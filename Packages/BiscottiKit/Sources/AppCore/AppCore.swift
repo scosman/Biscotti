@@ -365,6 +365,12 @@ public final class AppCore {
     /// page closes.
     private var autoStopDeferredForMeetingTab = false
 
+    /// True when a meeting page was open at some point during the current
+    /// recording. Such a recording may never have had a mic user (the user
+    /// stayed muted), so no mic-stop event will ever end it: closing the
+    /// last meeting page has to.
+    private var meetingTabSeenDuringRecording = false
+
     /// Timestamp of the most recent calendar-start notification, for de-dup.
     private var lastCalendarNotificationDate: Date?
 
@@ -710,6 +716,7 @@ public final class AppCore {
         // Clear detection tracking and startup state
         activeDetectedBundleID = nil
         autoStopDeferredForMeetingTab = false
+        meetingTabSeenDuringRecording = false
         pendingStartupEventKey = nil
         pendingStartupTitle = nil
         startupGeneration &+= 1
@@ -985,6 +992,7 @@ extension AppCore {
         }
 
         runState = .recording(meetingID)
+        meetingTabSeenDuringRecording = detector.hasBrowserWithMeetingTab
         recordingStartup = .started
         pendingStartupEventKey = nil
         pendingStartupTitle = nil
@@ -1128,9 +1136,12 @@ extension AppCore {
             settingsObserverTask(for: .monitorForMeetingsDidChange) { [weak self] in
                 self?.monitorForMeetings = $0.monitorForMeetings
                 self?.applyMeetingTabMonitoring($0)
+                // Turning tab reading off drops every meeting page at once.
+                await self?.startAutoStopIfMeetingPagesClosed()
             },
             settingsObserverTask(for: .detectMeetingTabsDidChange) { [weak self] in
                 self?.applyMeetingTabMonitoring($0)
+                await self?.startAutoStopIfMeetingPagesClosed()
             },
             settingsObserverTask(for: .ignoredMeetingAppsDidChange) { [weak self] in
                 self?.ignoredMeetingApps = Set($0.ignoredMeetingApps)
@@ -1464,7 +1475,8 @@ extension AppCore {
         }
 
         // Suppress if already recording
-        if case .recording = runState {
+        if case let .recording(meetingID) = runState {
+            noteMeetingPageDuringRecording(meetingID: meetingID)
             detectionLogger.info(
                 "Suppressed: already recording"
             )
@@ -1506,7 +1518,7 @@ extension AppCore {
         // dismissed or removed by a recording start.
         await notifications.cancelAdHocDetected(bundleID: app.bundleID)
 
-        resumeDeferredAutoStopIfNeeded()
+        await startAutoStopIfMeetingPagesClosed()
 
         // If pending detection and the stopped app matches, revert to idle
         if runState == .detectedPending,
@@ -1539,13 +1551,41 @@ extension AppCore {
         beginAutoStopCountdown(meetingID: meetingID)
     }
 
-    /// Starts the countdown that was held back while a meeting page was
-    /// open, once no such page is left.
-    private func resumeDeferredAutoStopIfNeeded() {
-        guard autoStopDeferredForMeetingTab, !detector.hasBrowserWithMeetingTab else { return }
+    /// A meeting page is (again) open while recording: remember it, and if
+    /// an auto-stop countdown is running, call it off. The meeting is not
+    /// over, even with nobody on the mic.
+    private func noteMeetingPageDuringRecording(meetingID: UUID) {
+        guard detector.hasBrowserWithMeetingTab else { return }
+        meetingTabSeenDuringRecording = true
+        guard autoStop?.meetingID == meetingID else { return }
+        autoStopDeferredForMeetingTab = true
+        cancelAutoStopCountdown(meetingID: meetingID, reason: .meetingPageOpen)
+    }
+
+    /// Starts the auto-stop countdown once the last meeting page is closed,
+    /// for a recording that had one: either the countdown was held back
+    /// while the page was open, or the recording never had a mic user at
+    /// all. Does nothing while a page is open or someone is on the mic (the
+    /// mic-stop event then starts the countdown as usual).
+    func startAutoStopIfMeetingPagesClosed() async {
+        guard autoStopDeferredForMeetingTab || meetingTabSeenDuringRecording,
+              !detector.hasBrowserWithMeetingTab,
+              stopRecordingAutomatically,
+              case let .recording(meetingID) = runState,
+              autoStop == nil
+        else { return }
+
+        guard await detector.confirmMicUsersStopped() else { return }
+
+        // State may have moved while the mic state was read.
+        guard !detector.hasBrowserWithMeetingTab,
+              runState == .recording(meetingID),
+              autoStop == nil
+        else { return }
+
         autoStopDeferredForMeetingTab = false
-        guard stopRecordingAutomatically, case let .recording(meetingID) = runState else { return }
-        detectionLogger.notice("Meeting page closed -- starting the deferred auto-stop countdown")
+        meetingTabSeenDuringRecording = false
+        detectionLogger.notice("Last meeting page closed -- starting the auto-stop countdown")
         beginAutoStopCountdown(meetingID: meetingID)
     }
 
@@ -1577,6 +1617,8 @@ private enum AutoStopCountdownEnd: String {
     case recordingStopped
     /// The countdown ran out and stopped the recording.
     case fired
+    /// A meeting page is open again: the meeting is not over.
+    case meetingPageOpen
 }
 
 extension AppCore {
@@ -1633,6 +1675,13 @@ extension AppCore {
                 return
             }
             guard !Task.isCancelled else { return }
+            // Same care for the other in-call signal: a meeting page that
+            // is open now means the meeting goes on, mic or not.
+            guard !detector.hasBrowserWithMeetingTab else {
+                autoStopDeferredForMeetingTab = true
+                cancelAutoStopCountdown(meetingID: meetingID, reason: .meetingPageOpen)
+                return
+            }
             await stopRecording(endingCountdownBecause: .fired)
         }
     }

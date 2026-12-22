@@ -283,6 +283,34 @@ struct OfferOverlayTests {
         #expect(fix.center.removedDeliveredIDs == [[prompt.id]])
     }
 
+    @Test("An offer cancelled right after it timed out is not put back")
+    @MainActor
+    func cancelBeatsTimeoutFallback() async throws {
+        let fix = Fixture()
+        await fix.service.present(zoom)
+        let prompt = try #require(fix.presenter.shown.first)
+
+        fix.presenter.finish(prompt.id, with: .timedOut)
+        await fix.service.cancelAdHocDetected(bundleID: "us.zoom.xos")
+        try? await Task.sleep(for: .milliseconds(40))
+
+        #expect(fix.center.addedRequests.isEmpty)
+    }
+
+    @Test("A bulk cancel also drops a pending timeout fallback")
+    @MainActor
+    func bulkCancelBeatsTimeoutFallback() async throws {
+        let fix = Fixture()
+        await fix.service.present(calendarOffer())
+        let prompt = try #require(fix.presenter.shown.first)
+
+        fix.presenter.finish(prompt.id, with: .timedOut)
+        await fix.service.cancelAllMeetingStarting()
+        try? await Task.sleep(for: .milliseconds(40))
+
+        #expect(fix.center.addedRequests.isEmpty)
+    }
+
     @Test("A closed offer leaves nothing behind")
     @MainActor
     func dismissPostsNothing() async throws {
@@ -295,7 +323,10 @@ struct OfferOverlayTests {
 
         #expect(fix.center.addedRequests.isEmpty)
     }
+}
 
+@Suite("Overlay offers — cancellation")
+struct OfferOverlayCancellationTests {
     @Test("Starting a recording removes the ad-hoc overlay")
     @MainActor
     func cancelAdHocDismissesOverlay() async throws {

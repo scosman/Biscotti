@@ -114,6 +114,32 @@ struct AppCoreLaunchTests {
         )
     }
 
+    @Test("concurrent onLaunch callers all wait for the one launch")
+    @MainActor
+    func onLaunchConcurrentCallersWait() async throws {
+        let fix = try makeCoreFixture(testName: "AppCoreTests")
+        defer { fix.cleanup() }
+
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+        _ = try await fix.store.createMeeting(title: "Existing")
+
+        // The app delegate launches the core while the window's `.task`
+        // waits on the same launch. Neither may return early: summaries
+        // load last, so a caller that sees none returned mid-launch.
+        let core = fix.core
+        let delegate = Task { @MainActor in
+            await core.onLaunch()
+            return core.summaries.count
+        }
+        let window = Task { @MainActor in
+            await core.onLaunch()
+            return core.summaries.count
+        }
+
+        #expect(await delegate.value == 1)
+        #expect(await window.value == 1)
+    }
+
     @Test("onLaunch routes to onboarding when incomplete")
     @MainActor
     func onLaunchOnboardingGate() async throws {

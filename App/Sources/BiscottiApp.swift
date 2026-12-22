@@ -142,10 +142,9 @@ struct BiscottiApp: App {
 /// inside `body` so the nil-to-set transition of `shellViewModel`
 /// reliably triggers a SwiftUI re-render (Scene closures do not).
 ///
-/// Also captures `@Environment(\.openWindow)` and injects it into
-/// `LaunchState.sceneOpener` on appear. Because this view is shown at
-/// launch (before any user interaction), the closure is available to
-/// `AppDelegate.showMainWindow()` for dock-click and notification paths.
+/// Must not own anything the app needs while windowless: macOS opens no
+/// window for a login-item launch, so this view may not exist until the
+/// user first opens one.
 private struct WindowRootView: View {
     let launchState: LaunchState
     @Environment(\.openWindow) private var openWindow
@@ -167,10 +166,7 @@ private struct WindowRootView: View {
         }
         .onAppear {
             FontRegistration.ensure()
-            let captured = openWindow
-            launchState.sceneOpener = {
-                captured(id: "main")
-            }
+            launchState.captureSceneOpener(openWindow)
         }
         .background(WindowTitleHider())
     }
@@ -210,18 +206,28 @@ private struct MenuBarRootContent: View {
 /// Root label for the `MenuBarExtra` icon. Reads `LaunchState` inside
 /// `body` so the nil-to-set transition of `menuBarViewModel` reliably
 /// triggers a SwiftUI re-render.
+///
+/// Also captures `openWindow` for `AppDelegate.showMainWindow()`. Unlike
+/// the window, the label exists on every launch, including a login-item
+/// launch where the main window has never been opened.
 private struct MenuBarRootLabel: View {
     let launchState: LaunchState
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        if let menuBarVM = launchState.menuBarViewModel {
-            MenuBarLabelView(viewModel: menuBarVM)
-        } else {
-            Image(
-                nsImage: MenuBarLabelView.menuBarNSImage(
-                    named: MenuBarLabelView.idleIconName
+        Group {
+            if let menuBarVM = launchState.menuBarViewModel {
+                MenuBarLabelView(viewModel: menuBarVM)
+            } else {
+                Image(
+                    nsImage: MenuBarLabelView.menuBarNSImage(
+                        named: MenuBarLabelView.idleIconName
+                    )
                 )
-            )
+            }
+        }
+        .onAppear {
+            launchState.captureSceneOpener(openWindow)
         }
     }
 }
@@ -245,19 +251,22 @@ final class LaunchState: @unchecked Sendable {
     /// whenever the user toggles the setting in preferences.
     var exitOnWindowClose: Bool = false
 
-    /// Closure that calls `openWindow(id: "main")`. Captured from
-    /// `WindowRootView`'s `@Environment(\.openWindow)` on appear and
-    /// shared with `AppDelegate.showMainWindow()` so it can create the
-    /// SwiftUI `Window` scene from AppKit code paths (dock click,
-    /// notification actions). Set once on first `.onAppear`; nil until
-    /// then (harmless: `showMainWindow` falls back to AppKit activate).
-    @ObservationIgnored var sceneOpener: (@MainActor () -> Void)?
+    /// Closure that calls `openWindow(id: "main")`, shared with
+    /// `AppDelegate.showMainWindow()` so it can create the SwiftUI
+    /// `Window` scene from AppKit code paths (menu bar, dock click,
+    /// notification actions, deep links). Captured when the menu-bar
+    /// label appears, and again when the main window does.
+    @ObservationIgnored private(set) var sceneOpener: (@MainActor () -> Void)?
 
     /// Nonisolated init so `AppDelegate` (an `NSObject` subclass whose
     /// stored-property initializers run in a nonisolated context) can
     /// create the instance inline. All three properties start as `nil`;
     /// subsequent reads/writes happen on the MainActor.
     nonisolated init() {}
+
+    func captureSceneOpener(_ openWindow: OpenWindowAction) {
+        sceneOpener = { openWindow(id: "main") }
+    }
 }
 
 // MARK: - AppDelegate
@@ -293,9 +302,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
     /// finished launching. Only the most recent one is kept (last wins).
     private var pendingLaunchURL: URL?
 
-    /// Whether `AppCore.onLaunch()` has completed and the shell view
-    /// model reported it. Until then, incoming URLs park in
-    /// `pendingLaunchURL`.
+    /// Whether `AppCore.onLaunch()` has completed. Until then, incoming
+    /// URLs park in `pendingLaunchURL`.
     private var isCoreReady = false
 
     private let logger = Logger(
@@ -463,9 +471,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             notificationService = appCore.notifications
 
             launchState.shellViewModel = AppShellViewModel(core: appCore)
-            launchState.shellViewModel?.onLaunchCompletion = { [weak self] in
-                self?.coreLaunchDidComplete()
-            }
             launchState.menuBarViewModel = MenuBarViewModel(
                 core: appCore,
                 windowOpener: { [weak self] in
@@ -489,11 +494,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
 
             // Register the global ⌘⇧R hotkey if the setting is ON.
             loadGlobalRecordShortcutSetting(from: appCore)
+
+            launchCore(appCore)
         } catch {
             logger.error("buildCore: FAILED — \(error)")
             launchState.launchError = error.localizedDescription
         }
         logger.info("buildCore: done")
+    }
+
+    /// Runs the core's launch sequence (background services included).
+    /// Started here rather than by the window: macOS opens no window for a
+    /// login-item launch, and the MCP server, meeting detection, and
+    /// calendar notifications must run regardless.
+    @MainActor
+    private func launchCore(_ appCore: AppCore) {
+        Task { @MainActor in
+            await appCore.onLaunch()
+            coreLaunchDidComplete()
+        }
     }
 
     /// Reads the "exit on window close" setting from the store and
@@ -686,13 +705,11 @@ extension AppDelegate {
         }
     }
 
-    /// The shell view model fires its launch completion exactly once;
-    /// flip ready and drain any URL that arrived during cold launch. The
-    /// drained URL goes through the same path as a live one, including
+    /// Flips ready and drains any URL that arrived during cold launch.
+    /// The drained URL goes through the same path as a live one, including
     /// the onboarding drop.
     @MainActor
     func coreLaunchDidComplete() {
-        guard !isCoreReady else { return }
         isCoreReady = true
         if let url = pendingLaunchURL {
             pendingLaunchURL = nil

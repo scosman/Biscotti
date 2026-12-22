@@ -391,10 +391,9 @@ public final class AppCore {
     /// De-dup suppression window for ad-hoc detections after calendar prompts.
     private let calendarSuppressionInterval: TimeInterval = 600 // 10 minutes
 
-    /// Whether `onLaunch()` has already executed. Guards against
-    /// double-firing when SwiftUI re-creates the window (and its
-    /// `.task` modifier) while the same AppCore instance persists.
-    private var hasLaunched = false
+    /// The one launch sequence, created by the first `onLaunch()` call.
+    /// Later callers await it instead of launching again.
+    private var launchTask: Task<Void, Never>?
 
     private let logger = Logger(subsystem: "net.scosman.biscotti", category: "AppCore")
     private let detectionLogger = Logger(subsystem: "net.scosman.biscotti", category: "Detection")
@@ -496,17 +495,25 @@ public final class AppCore {
 
     // MARK: - Lifecycle
 
-    /// Called once at app launch. Recovers orphaned recordings, checks
-    /// onboarding state, starts background services, and loads the sidebar.
-    /// Idempotent: subsequent calls are no-ops (guards against SwiftUI
-    /// re-creating the window and its `.task` modifier while the same
-    /// long-lived AppCore instance persists).
+    /// Recovers orphaned recordings, checks onboarding state, starts
+    /// background services, and loads the sidebar.
+    ///
+    /// The app delegate calls this at process launch, because macOS opens
+    /// no window for a login-item launch. The window's `.task` calls it too,
+    /// to wait until the core is ready. The sequence runs once: every caller
+    /// returns when that single run has finished. It runs in its own task so
+    /// that closing the window mid-launch cannot cancel it.
     public func onLaunch() async {
-        guard !hasLaunched else {
-            logger.debug("onLaunch: skipped (already launched)")
+        if let launchTask {
+            await launchTask.value
             return
         }
-        hasLaunched = true
+        let task = Task { await performLaunch() }
+        launchTask = task
+        await task.value
+    }
+
+    private func performLaunch() async {
         logger.info("onLaunch: enter")
 
         logger.info("onLaunch: recoverOrphans starting")
@@ -567,8 +574,8 @@ public final class AppCore {
     }
 
     /// Starts calendar observation, detection, consumer tasks, and timers.
-    /// Extracted from `onLaunch` to stay within the function body length
-    /// lint limit.
+    /// Extracted from `performLaunch` to stay within the function body
+    /// length lint limit.
     private func startBackgroundServices() async {
         logger.info("startBackgroundServices: calendar startObserving")
         calendar.startObserving()

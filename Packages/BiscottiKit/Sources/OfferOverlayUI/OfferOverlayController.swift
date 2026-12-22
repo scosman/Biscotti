@@ -130,6 +130,10 @@ public final class OfferOverlayController: OfferPromptPresenting {
         panel.backgroundColor = .clear
         // The view draws its own shadow, shaped to the pill.
         panel.hasShadow = false
+        // Keep the prompt out of screen sharing and recordings. Not every
+        // capture path honours this, which is why private text is also
+        // hidden until hover.
+        panel.sharingType = .none
         panel.isMovable = false
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none

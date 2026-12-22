@@ -30,6 +30,11 @@ public struct OfferPrompt: Sendable, Equatable, Identifiable {
     public let title: String
     public let subtitle: String?
 
+    /// Text that may be private (a calendar event's title). The overlay
+    /// floats above everything, including a shared screen, so it shows this
+    /// in place of `subtitle` only while the pointer is over the prompt.
+    public let privateDetail: String?
+
     /// The app the meeting was detected in; nil for calendar offers.
     public let sourceBundleID: String?
 
@@ -47,6 +52,7 @@ public struct OfferPrompt: Sendable, Equatable, Identifiable {
         userInfo: [String: String],
         title: String,
         subtitle: String?,
+        privateDetail: String? = nil,
         sourceBundleID: String?,
         primary: OfferPromptButton,
         secondary: OfferPromptButton?,
@@ -57,6 +63,7 @@ public struct OfferPrompt: Sendable, Equatable, Identifiable {
         self.userInfo = userInfo
         self.title = title
         self.subtitle = subtitle
+        self.privateDetail = privateDetail
         self.sourceBundleID = sourceBundleID
         self.primary = primary
         self.secondary = secondary

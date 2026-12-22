@@ -6,13 +6,16 @@ import Testing
 private let record = OfferPromptButton(title: "Start Recording", actionID: "record")
 private let join = OfferPromptButton(title: "Record & Join", actionID: "join")
 
-private func makePrompt(displaySeconds: TimeInterval? = nil) -> OfferPrompt {
+private func makePrompt(
+    displaySeconds: TimeInterval? = nil, privateDetail: String? = nil
+) -> OfferPrompt {
     OfferPrompt(
         id: "prompt-1",
         categoryID: "category",
         userInfo: [:],
         title: "Meeting detected",
         subtitle: "Zoom",
+        privateDetail: privateDetail,
         sourceBundleID: "us.zoom.xos",
         primary: join,
         secondary: record,
@@ -169,6 +172,32 @@ struct OfferOverlayModelTests {
 
         #expect(outcomes.received == [.timedOut])
         #expect(model.remainingFraction == 0)
+    }
+
+    @Test("Private text is shown only while the pointer is over the prompt")
+    @MainActor
+    func privateDetailNeedsHover() {
+        let model = OfferOverlayModel(
+            prompt: makePrompt(privateDetail: "Board review")
+        ) { _ in }
+
+        #expect(model.visibleSubtitle == "Zoom")
+
+        model.isPointerInside = true
+        #expect(model.visibleSubtitle == "Board review")
+
+        model.isPointerInside = false
+        #expect(model.visibleSubtitle == "Zoom")
+    }
+
+    @Test("Without private text, hovering does not change the subtitle")
+    @MainActor
+    func hoverKeepsPlainSubtitle() {
+        let model = Outcomes().model()
+
+        model.isPointerInside = true
+
+        #expect(model.visibleSubtitle == "Zoom")
     }
 
     @Test("Zero or negative time steps do nothing")

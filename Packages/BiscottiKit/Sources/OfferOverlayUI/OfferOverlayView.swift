@@ -68,7 +68,7 @@ public struct OfferOverlayView: View {
                 .foregroundStyle(Color.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            if let subtitle = model.prompt.subtitle {
+            if let subtitle = model.visibleSubtitle {
                 Text(subtitle)
                     .font(.system(size: 12))
                     .foregroundStyle(Tokens.secondaryText)
@@ -119,7 +119,8 @@ public struct OfferOverlayView: View {
     }
 
     private var accessibilitySummary: String {
-        [model.prompt.title, model.prompt.subtitle]
+        // VoiceOver is local to the user, so it may read the private detail.
+        [model.prompt.title, model.prompt.privateDetail ?? model.prompt.subtitle]
             .compactMap(\.self)
             .joined(separator: ", ")
     }
@@ -169,8 +170,9 @@ private struct OverlaySecondaryButtonStyle: ButtonStyle {
                 id: "preview.calendar",
                 categoryID: "",
                 userInfo: [:],
-                title: "Weekly product sync with a rather long title",
-                subtitle: "Meeting starting",
+                title: "Meeting starting",
+                subtitle: "From your calendar",
+                privateDetail: "Weekly product sync with a rather long title",
                 sourceBundleID: nil,
                 primary: OfferPromptButton(title: "Record & Join", actionID: "join"),
                 secondary: OfferPromptButton(title: "Record", actionID: "record")

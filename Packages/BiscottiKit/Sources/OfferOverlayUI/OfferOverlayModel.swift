@@ -43,6 +43,15 @@ public final class OfferOverlayModel {
         self.onOutcome = onOutcome
     }
 
+    /// The second line of text: the private detail while the pointer is
+    /// over the prompt, the neutral subtitle otherwise.
+    public var visibleSubtitle: String? {
+        if isPointerInside, let detail = prompt.privateDetail {
+            return detail
+        }
+        return prompt.subtitle
+    }
+
     /// Whether hovering holds the countdown.
     public var pausesOnHover: Bool {
         prompt.displaySeconds == nil

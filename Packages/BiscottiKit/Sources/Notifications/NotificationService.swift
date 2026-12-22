@@ -494,6 +494,7 @@ private extension NotificationKind {
 private func makeOfferPrompt(for kind: NotificationKind) -> OfferPrompt {
     let title: String
     let subtitle: String?
+    var privateDetail: String?
     var sourceBundleID: String?
     let primary: OfferPromptButton
     var secondary: OfferPromptButton?
@@ -507,8 +508,11 @@ private func makeOfferPrompt(for kind: NotificationKind) -> OfferPrompt {
         primary = OfferPromptButton(title: "Start Recording", actionID: ActionID.record)
 
     case let .meetingStarting(_, eventTitle, joinURL, _):
-        title = eventTitle
-        subtitle = "Meeting starting"
+        // The event title can be private and the overlay is visible on a
+        // shared screen, so it is revealed only on hover.
+        title = "Meeting starting"
+        subtitle = "From your calendar"
+        privateDetail = eventTitle
         if joinURL != nil {
             primary = OfferPromptButton(title: "Record & Join", actionID: ActionID.recordAndJoin)
             secondary = OfferPromptButton(title: "Record", actionID: ActionID.record)
@@ -538,6 +542,7 @@ private func makeOfferPrompt(for kind: NotificationKind) -> OfferPrompt {
         userInfo: userInfo,
         title: title,
         subtitle: subtitle,
+        privateDetail: privateDetail,
         sourceBundleID: sourceBundleID,
         primary: primary,
         secondary: secondary,

@@ -83,6 +83,7 @@ struct OfferOverlayTests {
         let prompt = fix.presenter.shown[0]
         #expect(prompt.title == "Meeting detected")
         #expect(prompt.subtitle == "Zoom")
+        #expect(prompt.privateDetail == nil)
         #expect(prompt.sourceBundleID == "us.zoom.xos")
         #expect(prompt.primary.title == "Start Recording")
         #expect(prompt.secondary == nil)
@@ -108,7 +109,9 @@ struct OfferOverlayTests {
         await fix.service.present(calendarOffer(joinURL: url))
 
         let prompt = try #require(fix.presenter.shown.first)
-        #expect(prompt.title == "Weekly Sync")
+        #expect(prompt.title == "Meeting starting")
+        #expect(prompt.subtitle == "From your calendar")
+        #expect(prompt.privateDetail == "Weekly Sync")
         #expect(prompt.primary.title == "Record & Join")
         #expect(prompt.secondary?.title == "Record")
         #expect(prompt.categoryID == "biscotti.meeting-starting-with-join")

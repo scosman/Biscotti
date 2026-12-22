@@ -447,6 +447,23 @@ private extension SettingsView {
                 ignoredAppsRow
             }
 
+            // Meeting prompt style: on-screen prompt vs macOS notification
+            VStack(alignment: .leading, spacing: Tokens.spacingXS) {
+                Picker(
+                    "Meeting Prompts",
+                    selection: meetingPromptStyleBinding
+                ) {
+                    ForEach(MeetingPromptStyle.allCases) { style in
+                        Text(style.displayText).tag(style)
+                    }
+                }
+                Text(
+                    "Show offers to record, and the auto-stop countdown, as a prompt at the top of the screen or as a notification."
+                )
+                .font(Tokens.metadataFont)
+                .foregroundStyle(Tokens.secondaryText)
+            }
+
             // Row 2: Calendar Event Notifications
             VStack(alignment: .leading, spacing: Tokens.spacingXS) {
                 Picker(
@@ -526,6 +543,15 @@ private extension SettingsView {
             get: { viewModel.monitorForMeetings },
             set: { newValue in
                 Task { await viewModel.setMonitorForMeetings(newValue) }
+            }
+        )
+    }
+
+    var meetingPromptStyleBinding: Binding<MeetingPromptStyle> {
+        Binding(
+            get: { viewModel.meetingPromptStyle },
+            set: { newValue in
+                Task { await viewModel.setMeetingPromptStyle(newValue) }
             }
         )
     }

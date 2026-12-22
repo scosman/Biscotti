@@ -59,6 +59,12 @@ public extension Notification.Name {
         "net.scosman.biscotti.calendarNotificationModeDidChange"
     )
 
+    /// Posted after the "meeting prompts" style is changed. AppCore observes
+    /// this to switch between the on-screen prompt and notifications.
+    static let meetingPromptStyleDidChange = Notification.Name(
+        "net.scosman.biscotti.meetingPromptStyleDidChange"
+    )
+
     /// Posted after the "stop recording automatically" setting is toggled.
     /// AppCore observes this to refresh its cached flag.
     static let stopRecordingAutomaticallyDidChange = Notification.Name(
@@ -1076,6 +1082,7 @@ extension AppCore {
         ignoredMeetingApps = Set(settings.ignoredMeetingApps)
         calendarNotificationMode = settings.calendarNotificationMode
         stopRecordingAutomatically = settings.stopRecordingAutomatically
+        notifications.presentsOffersAsOverlay = settings.meetingPromptStyle == .overlay
     }
 
     /// Starts async observers that refresh cached notification settings
@@ -1100,6 +1107,9 @@ extension AppCore {
             settingsObserverTask(for: .calendarNotificationModeDidChange) { [weak self] in
                 self?.calendarNotificationMode = $0.calendarNotificationMode
                 self?.scheduleCalendarTimers()
+            },
+            settingsObserverTask(for: .meetingPromptStyleDidChange) { [weak self] in
+                self?.notifications.presentsOffersAsOverlay = $0.meetingPromptStyle == .overlay
             },
             settingsObserverTask(for: .stopRecordingAutomaticallyDidChange) { [weak self] in
                 self?.stopRecordingAutomatically = $0.stopRecordingAutomatically

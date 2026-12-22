@@ -1,0 +1,378 @@
+import Foundation
+import Notifications
+import Testing
+import UserNotifications
+
+/// Records what the service asks the overlay to do and lets a test end a
+/// prompt the way a user (or the timer) would.
+@MainActor
+final class FakeOfferPresenter: OfferPromptPresenting {
+    private(set) var shown: [OfferPrompt] = []
+    private(set) var dismissedIDs: [String] = []
+    private var outcomes: [String: @MainActor (OfferPromptOutcome) -> Void] = [:]
+
+    func show(
+        _ prompt: OfferPrompt,
+        onOutcome: @escaping @MainActor (OfferPromptOutcome) -> Void
+    ) {
+        shown.append(prompt)
+        outcomes[prompt.id] = onOutcome
+    }
+
+    func dismiss(promptID: String) {
+        dismissedIDs.append(promptID)
+        outcomes[promptID] = nil
+    }
+
+    /// Ends the prompt with `outcome`, as the overlay would.
+    func finish(_ promptID: String, with outcome: OfferPromptOutcome) {
+        outcomes.removeValue(forKey: promptID)?(outcome)
+    }
+}
+
+@MainActor
+private struct Fixture {
+    let center = FakeNotificationCenter()
+    let presenter = FakeOfferPresenter()
+    let service: NotificationService
+
+    init(overlay: Bool = true) {
+        service = NotificationService(provider: center)
+        service.offerPresenter = presenter
+        service.presentsOffersAsOverlay = overlay
+    }
+}
+
+/// A button press as the app's handler receives it.
+private struct ForwardedPress {
+    let categoryID: String
+    let actionID: String
+    let userInfo: [String: String]
+}
+
+private let zoom = NotificationKind.adHocDetected(bundleID: "us.zoom.xos", appName: "Zoom")
+
+private func calendarOffer(joinURL: URL? = nil) -> NotificationKind {
+    .meetingStarting(
+        eventKey: "event-1",
+        title: "Weekly Sync",
+        joinURL: joinURL,
+        start: Date(timeIntervalSince1970: 1_800_000_000)
+    )
+}
+
+/// Waits for the fallback notification the service posts from a detached task.
+@MainActor
+private func waitForRequests(_ count: Int, in center: FakeNotificationCenter) async {
+    for _ in 0 ..< 200 where center.addedRequests.count < count {
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+}
+
+@Suite("Overlay offers")
+struct OfferOverlayTests {
+    @Test("An ad-hoc offer goes to the overlay, not to Notification Center")
+    @MainActor
+    func adHocUsesOverlay() async {
+        let fix = Fixture()
+
+        await fix.service.present(zoom)
+
+        #expect(fix.center.addedRequests.isEmpty)
+        #expect(fix.presenter.shown.count == 1)
+        let prompt = fix.presenter.shown[0]
+        #expect(prompt.title == "Meeting detected")
+        #expect(prompt.subtitle == "Zoom")
+        #expect(prompt.sourceBundleID == "us.zoom.xos")
+        #expect(prompt.primary.title == "Start Recording")
+        #expect(prompt.secondary == nil)
+    }
+
+    @Test("The overlay does not need notification permission")
+    @MainActor
+    func overlayIgnoresNotificationAuthorization() async {
+        let fix = Fixture()
+        fix.center.currentStatus = .denied
+
+        await fix.service.present(zoom)
+
+        #expect(fix.presenter.shown.count == 1)
+    }
+
+    @Test("A calendar offer with a join link offers Record & Join first")
+    @MainActor
+    func calendarOfferWithJoinLink() async throws {
+        let fix = Fixture()
+        let url = try #require(URL(string: "https://example.com/call"))
+
+        await fix.service.present(calendarOffer(joinURL: url))
+
+        let prompt = try #require(fix.presenter.shown.first)
+        #expect(prompt.title == "Weekly Sync")
+        #expect(prompt.primary.title == "Record & Join")
+        #expect(prompt.secondary?.title == "Record")
+        #expect(prompt.categoryID == "biscotti.meeting-starting-with-join")
+        #expect(prompt.userInfo["biscotti.joinURL"] == "https://example.com/call")
+        #expect(prompt.userInfo["biscotti.eventKey"] == "event-1")
+    }
+
+    @Test("A calendar offer without a join link has one button")
+    @MainActor
+    func calendarOfferWithoutJoinLink() async throws {
+        let fix = Fixture()
+
+        await fix.service.present(calendarOffer())
+
+        let prompt = try #require(fix.presenter.shown.first)
+        #expect(prompt.primary.title == "Start Recording")
+        #expect(prompt.secondary == nil)
+        #expect(prompt.categoryID == "biscotti.meeting-starting")
+    }
+
+    @Test("The stop countdown is shown for exactly the time left")
+    @MainActor
+    func countdownUsesOverlay() async throws {
+        let fix = Fixture()
+        let meetingID = UUID()
+
+        await fix.service.present(.stopCountdown(meetingID: meetingID, secondsRemaining: 10))
+
+        #expect(fix.center.addedRequests.isEmpty)
+        let prompt = try #require(fix.presenter.shown.first)
+        #expect(prompt.displaySeconds == 10)
+        #expect(prompt.primary.title == "Keep Recording")
+        #expect(prompt.categoryID == "biscotti.stop-countdown")
+        #expect(prompt.userInfo["biscotti.meetingID"] == meetingID.uuidString)
+    }
+
+    @Test("Offers to record leave the display time to the presenter")
+    @MainActor
+    func offersUseDefaultDisplayTime() async {
+        let fix = Fixture()
+
+        await fix.service.present(zoom)
+        await fix.service.present(calendarOffer())
+
+        #expect(fix.presenter.shown.map(\.displaySeconds) == [nil, nil])
+    }
+
+    @Test("Keep Recording on the countdown overlay emits the action")
+    @MainActor
+    func countdownKeepRecording() async throws {
+        let fix = Fixture()
+        let meetingID = UUID()
+        var actions = fix.service.actions().makeAsyncIterator()
+        await fix.service.present(.stopCountdown(meetingID: meetingID, secondsRemaining: 10))
+        let prompt = try #require(fix.presenter.shown.first)
+
+        fix.presenter.finish(prompt.id, with: .action(id: prompt.primary.actionID))
+
+        #expect(await actions.next() == .keepRecording(meetingID: meetingID))
+    }
+
+    @Test("A countdown that runs out leaves nothing in Notification Center")
+    @MainActor
+    func countdownTimeoutPostsNothing() async throws {
+        let fix = Fixture()
+        await fix.service.present(.stopCountdown(meetingID: UUID(), secondsRemaining: 10))
+        let prompt = try #require(fix.presenter.shown.first)
+
+        fix.presenter.finish(prompt.id, with: .timedOut)
+        try? await Task.sleep(for: .milliseconds(30))
+
+        #expect(fix.center.addedRequests.isEmpty)
+    }
+
+    @Test("Cancelling the countdown removes its overlay")
+    @MainActor
+    func cancelCountdownDismissesOverlay() async throws {
+        let fix = Fixture()
+        let meetingID = UUID()
+        await fix.service.present(.stopCountdown(meetingID: meetingID, secondsRemaining: 10))
+        await fix.service.present(zoom)
+        let countdownID = try #require(fix.presenter.shown.first?.id)
+
+        await fix.service.cancelCountdown(meetingID: meetingID)
+
+        #expect(fix.presenter.dismissedIDs == [countdownID])
+    }
+
+    @Test("With the overlay off, offers are system notifications")
+    @MainActor
+    func overlayOffUsesNotifications() async {
+        let fix = Fixture(overlay: false)
+
+        await fix.service.present(zoom)
+
+        #expect(fix.presenter.shown.isEmpty)
+        #expect(fix.center.addedRequests.count == 1)
+        #expect(fix.center.addedRequests[0].content.interruptionLevel == .timeSensitive)
+    }
+
+    @Test("Without a presenter, offers fall back to system notifications")
+    @MainActor
+    func noPresenterUsesNotifications() async {
+        let fix = Fixture()
+        fix.service.offerPresenter = nil
+
+        await fix.service.present(zoom)
+
+        #expect(fix.center.addedRequests.count == 1)
+    }
+
+    @Test("Pressing the button is handled like the notification action")
+    @MainActor
+    func buttonPressEmitsAction() async throws {
+        let fix = Fixture()
+        var actions = fix.service.actions().makeAsyncIterator()
+        await fix.service.present(calendarOffer())
+        let prompt = try #require(fix.presenter.shown.first)
+
+        fix.presenter.finish(prompt.id, with: .action(id: prompt.primary.actionID))
+
+        #expect(await actions.next() == .openAndRecord(eventKey: "event-1"))
+        #expect(fix.center.addedRequests.isEmpty)
+    }
+
+    @Test("A button press goes to the app's handler when one is set")
+    @MainActor
+    func buttonPressUsesAppHandler() async throws {
+        let fix = Fixture()
+        var received: [ForwardedPress] = []
+        fix.service.offerActionHandler = {
+            received.append(ForwardedPress(categoryID: $0, actionID: $1, userInfo: $2))
+        }
+        await fix.service.present(zoom)
+        let prompt = try #require(fix.presenter.shown.first)
+
+        fix.presenter.finish(prompt.id, with: .action(id: prompt.primary.actionID))
+
+        #expect(received.count == 1)
+        #expect(received[0].categoryID == "biscotti.ad-hoc-detected")
+        #expect(received[0].actionID == "biscotti.action.record")
+        #expect(received[0].userInfo["biscotti.bundleID"] == "us.zoom.xos")
+    }
+
+    @Test("A timed-out offer is kept quietly in Notification Center")
+    @MainActor
+    func timeoutPostsQuietNotification() async throws {
+        let fix = Fixture()
+        await fix.service.present(zoom)
+        let prompt = try #require(fix.presenter.shown.first)
+
+        fix.presenter.finish(prompt.id, with: .timedOut)
+        await waitForRequests(1, in: fix.center)
+
+        let request = try #require(fix.center.addedRequests.first)
+        #expect(request.identifier == prompt.id)
+        #expect(request.content.interruptionLevel == .passive)
+        #expect(request.content.categoryIdentifier == "biscotti.ad-hoc-detected")
+    }
+
+    @Test("A timed-out ad-hoc offer is still removed when recording starts")
+    @MainActor
+    func timedOutOfferIsCancellable() async throws {
+        let fix = Fixture()
+        await fix.service.present(zoom)
+        let prompt = try #require(fix.presenter.shown.first)
+        fix.presenter.finish(prompt.id, with: .timedOut)
+        await waitForRequests(1, in: fix.center)
+
+        await fix.service.cancelAdHocDetected()
+
+        #expect(fix.center.removedDeliveredIDs == [[prompt.id]])
+    }
+
+    @Test("A closed offer leaves nothing behind")
+    @MainActor
+    func dismissPostsNothing() async throws {
+        let fix = Fixture()
+        await fix.service.present(zoom)
+        let prompt = try #require(fix.presenter.shown.first)
+
+        fix.presenter.finish(prompt.id, with: .dismissed)
+        try? await Task.sleep(for: .milliseconds(30))
+
+        #expect(fix.center.addedRequests.isEmpty)
+    }
+
+    @Test("Starting a recording removes the ad-hoc overlay")
+    @MainActor
+    func cancelAdHocDismissesOverlay() async throws {
+        let fix = Fixture()
+        await fix.service.present(zoom)
+        await fix.service.present(calendarOffer())
+        let adHocID = try #require(fix.presenter.shown.first?.id)
+
+        await fix.service.cancelAdHocDetected()
+
+        #expect(fix.presenter.dismissedIDs == [adHocID])
+    }
+
+    @Test("A meeting app that stops removes only its own overlay")
+    @MainActor
+    func cancelAdHocByBundleID() async {
+        let fix = Fixture()
+        await fix.service.present(zoom)
+        await fix.service.present(.adHocDetected(bundleID: "com.apple.Safari", appName: "Safari"))
+
+        await fix.service.cancelAdHocDetected(bundleID: "com.apple.Safari")
+
+        #expect(fix.presenter.dismissedIDs == ["biscotti.notif.adhoc.com.apple.Safari"])
+    }
+
+    @Test("Cancelling a calendar offer removes its overlay")
+    @MainActor
+    func cancelMeetingStartingDismissesOverlay() async throws {
+        let fix = Fixture()
+        await fix.service.present(calendarOffer())
+        await fix.service.present(zoom)
+        let calendarID = try #require(fix.presenter.shown.first?.id)
+
+        await fix.service.cancelMeetingStarting(eventKey: "event-1")
+
+        #expect(fix.presenter.dismissedIDs == [calendarID])
+    }
+
+    @Test("Cancelling all calendar offers leaves the ad-hoc overlay")
+    @MainActor
+    func cancelAllMeetingStartingDismissesOverlays() async throws {
+        let fix = Fixture()
+        await fix.service.present(calendarOffer())
+        await fix.service.present(zoom)
+        let calendarID = try #require(fix.presenter.shown.first?.id)
+
+        await fix.service.cancelAllMeetingStarting()
+
+        #expect(fix.presenter.dismissedIDs == [calendarID])
+    }
+
+    @Test("An outcome that arrives after a cancel is ignored")
+    @MainActor
+    func outcomeAfterCancelIsIgnored() async {
+        let fix = Fixture()
+        var received = 0
+        fix.service.offerActionHandler = { _, _, _ in received += 1 }
+        // A presenter that keeps the callback alive past dismiss, to model
+        // a button press already in flight when the cancel lands.
+        final class LatePresenter: OfferPromptPresenting {
+            var callback: (@MainActor (OfferPromptOutcome) -> Void)?
+            func show(_: OfferPrompt, onOutcome: @escaping @MainActor (OfferPromptOutcome) -> Void) {
+                callback = onOutcome
+            }
+
+            func dismiss(promptID _: String) {}
+        }
+        let late = LatePresenter()
+        fix.service.offerPresenter = late
+        await fix.service.present(zoom)
+
+        await fix.service.cancelAdHocDetected()
+        late.callback?(.action(id: "biscotti.action.record"))
+        late.callback?(.timedOut)
+        try? await Task.sleep(for: .milliseconds(30))
+
+        #expect(received == 0)
+        #expect(fix.center.addedRequests.isEmpty)
+    }
+}

@@ -65,6 +65,8 @@ targets:
         product: MenuBarUI
       - package: BiscottiKit
         product: Notifications
+      - package: BiscottiKit
+        product: OfferOverlayUI
       - package: Transcription
         product: Transcription
       - package: AudioCapture

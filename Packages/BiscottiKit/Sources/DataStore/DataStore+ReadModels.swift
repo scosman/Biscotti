@@ -195,6 +195,8 @@ public struct AppSettingsData: Sendable, Equatable {
     public var stopRecordingAutomatically: Bool
     /// Which calendar events trigger pre-meeting notifications.
     public var calendarNotificationMode: CalendarNotificationMode
+    /// Whether meeting prompts appear on screen or as macOS notifications.
+    public var meetingPromptStyle: MeetingPromptStyle
     public var onboardingComplete: Bool
     /// `nil` = all calendars enabled (the default).
     public var enabledCalendarIDs: Set<String>?
@@ -256,6 +258,7 @@ public struct AppSettingsData: Sendable, Equatable {
         ignoredMeetingApps: [String] = [],
         stopRecordingAutomatically: Bool = true,
         calendarNotificationMode: CalendarNotificationMode = .allMeetings,
+        meetingPromptStyle: MeetingPromptStyle = .overlay,
         onboardingComplete: Bool = false,
         enabledCalendarIDs: Set<String>? = nil,
         aiAnalysisEnabled: Bool = true,
@@ -278,6 +281,7 @@ public struct AppSettingsData: Sendable, Equatable {
         self.ignoredMeetingApps = ignoredMeetingApps
         self.stopRecordingAutomatically = stopRecordingAutomatically
         self.calendarNotificationMode = calendarNotificationMode
+        self.meetingPromptStyle = meetingPromptStyle
         self.onboardingComplete = onboardingComplete
         self.enabledCalendarIDs = enabledCalendarIDs
         self.aiAnalysisEnabled = aiAnalysisEnabled
@@ -654,6 +658,7 @@ public extension DataStore {
                 ignoredMeetingApps: existing.ignoredMeetingApps,
                 stopRecordingAutomatically: existing.stopRecordingAutomatically,
                 calendarNotificationMode: CalendarNotificationMode(raw: existing.calendarNotificationModeRaw),
+                meetingPromptStyle: MeetingPromptStyle(raw: existing.meetingPromptStyleRaw),
                 onboardingComplete: existing.onboardingComplete,
                 enabledCalendarIDs: existing.enabledCalendarIDs,
                 aiAnalysisEnabled: existing.aiAnalysisEnabled,
@@ -706,6 +711,7 @@ public extension DataStore {
             ignoredMeetingApps: model.ignoredMeetingApps,
             stopRecordingAutomatically: model.stopRecordingAutomatically,
             calendarNotificationMode: CalendarNotificationMode(raw: model.calendarNotificationModeRaw),
+            meetingPromptStyle: MeetingPromptStyle(raw: model.meetingPromptStyleRaw),
             onboardingComplete: model.onboardingComplete,
             enabledCalendarIDs: model.enabledCalendarIDs,
             aiAnalysisEnabled: model.aiAnalysisEnabled,
@@ -730,6 +736,7 @@ public extension DataStore {
         model.ignoredMeetingApps = dto.ignoredMeetingApps
         model.stopRecordingAutomatically = dto.stopRecordingAutomatically
         model.calendarNotificationModeRaw = dto.calendarNotificationMode.rawValue
+        model.meetingPromptStyleRaw = dto.meetingPromptStyle.rawValue
         model.onboardingComplete = dto.onboardingComplete
         model.enabledCalendarIDs = dto.enabledCalendarIDs
         model.aiAnalysisEnabled = dto.aiAnalysisEnabled

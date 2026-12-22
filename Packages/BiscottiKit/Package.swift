@@ -23,6 +23,7 @@ let package = Package(
         .library(name: "MeetingCatalog", targets: ["MeetingCatalog"]),
         .library(name: "MeetingDetection", targets: ["MeetingDetection"]),
         .library(name: "Notifications", targets: ["Notifications"]),
+        .library(name: "OfferOverlayUI", targets: ["OfferOverlayUI"]),
         .library(name: "SettingsUI", targets: ["SettingsUI"]),
         .library(name: "MenuBarUI", targets: ["MenuBarUI"]),
         .library(name: "HomeUI", targets: ["HomeUI"]),
@@ -635,6 +636,19 @@ let package = Package(
         .testTarget(
             name: "NotificationsTests",
             dependencies: ["Notifications"],
+            swiftSettings: warningsAsErrors
+        ),
+        .target(
+            name: "OfferOverlayUI",
+            dependencies: [
+                "DesignSystem",
+                "Notifications"
+            ],
+            swiftSettings: warningsAsErrors
+        ),
+        .testTarget(
+            name: "OfferOverlayUITests",
+            dependencies: ["OfferOverlayUI", "Notifications"],
             swiftSettings: warningsAsErrors
         ),
         .target(

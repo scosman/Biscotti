@@ -52,6 +52,11 @@ import SwiftData
     /// String for SwiftData safety (same pattern as other enum-backed fields).
     public var calendarNotificationModeRaw: String = "allMeetings"
 
+    /// Raw string backing for `MeetingPromptStyle`: whether offers to record
+    /// and the auto-stop countdown appear as an on-screen prompt or as a
+    /// macOS notification.
+    public var meetingPromptStyleRaw: String = "overlay"
+
     /// Whether the user has completed the onboarding wizard.
     public var onboardingComplete: Bool = false
 
@@ -141,6 +146,7 @@ import SwiftData
         ignoredMeetingApps: [String] = [],
         stopRecordingAutomatically: Bool = true,
         calendarNotificationModeRaw: String = "allMeetings",
+        meetingPromptStyleRaw: String = "overlay",
         onboardingComplete: Bool = false,
         enabledCalendarIDs: Set<String>? = nil,
         aiAnalysisEnabled: Bool = true,
@@ -163,6 +169,7 @@ import SwiftData
         ignoredMeetingAppsData = (try? JSONEncoder().encode(ignoredMeetingApps)) ?? Data()
         self.stopRecordingAutomatically = stopRecordingAutomatically
         self.calendarNotificationModeRaw = calendarNotificationModeRaw
+        self.meetingPromptStyleRaw = meetingPromptStyleRaw
         self.onboardingComplete = onboardingComplete
         if let enabledCalendarIDs {
             enabledCalendarIDsData = (try? JSONEncoder().encode(Array(enabledCalendarIDs).sorted())) ?? Data()

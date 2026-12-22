@@ -85,8 +85,7 @@ struct OfferOverlayTests {
         #expect(prompt.subtitle == "Zoom")
         #expect(prompt.privateDetail == nil)
         #expect(prompt.sourceBundleID == "us.zoom.xos")
-        #expect(prompt.primary.title == "Start Recording")
-        #expect(prompt.secondary == nil)
+        #expect(prompt.button.title == "Start Recording")
     }
 
     @Test("The overlay does not need notification permission")
@@ -100,7 +99,7 @@ struct OfferOverlayTests {
         #expect(fix.presenter.shown.count == 1)
     }
 
-    @Test("A calendar offer with a join link offers Record & Join first")
+    @Test("A calendar offer with a join link offers Record & Join")
     @MainActor
     func calendarOfferWithJoinLink() async throws {
         let fix = Fixture()
@@ -112,14 +111,13 @@ struct OfferOverlayTests {
         #expect(prompt.title == "Meeting starting")
         #expect(prompt.subtitle == "From your calendar")
         #expect(prompt.privateDetail == "Weekly Sync")
-        #expect(prompt.primary.title == "Record & Join")
-        #expect(prompt.secondary?.title == "Record")
+        #expect(prompt.button.title == "Record & Join")
         #expect(prompt.categoryID == "biscotti.meeting-starting-with-join")
         #expect(prompt.userInfo["biscotti.joinURL"] == "https://example.com/call")
         #expect(prompt.userInfo["biscotti.eventKey"] == "event-1")
     }
 
-    @Test("A calendar offer without a join link has one button")
+    @Test("A calendar offer without a join link offers Start Recording")
     @MainActor
     func calendarOfferWithoutJoinLink() async throws {
         let fix = Fixture()
@@ -127,8 +125,7 @@ struct OfferOverlayTests {
         await fix.service.present(calendarOffer())
 
         let prompt = try #require(fix.presenter.shown.first)
-        #expect(prompt.primary.title == "Start Recording")
-        #expect(prompt.secondary == nil)
+        #expect(prompt.button.title == "Start Recording")
         #expect(prompt.categoryID == "biscotti.meeting-starting")
     }
 
@@ -143,7 +140,7 @@ struct OfferOverlayTests {
         #expect(fix.center.addedRequests.isEmpty)
         let prompt = try #require(fix.presenter.shown.first)
         #expect(prompt.displaySeconds == 10)
-        #expect(prompt.primary.title == "Keep Recording")
+        #expect(prompt.button.title == "Keep Recording")
         #expect(prompt.categoryID == "biscotti.stop-countdown")
         #expect(prompt.userInfo["biscotti.meetingID"] == meetingID.uuidString)
     }
@@ -168,7 +165,7 @@ struct OfferOverlayTests {
         await fix.service.present(.stopCountdown(meetingID: meetingID, secondsRemaining: 10))
         let prompt = try #require(fix.presenter.shown.first)
 
-        fix.presenter.finish(prompt.id, with: .action(id: prompt.primary.actionID))
+        fix.presenter.finish(prompt.id, with: .action(id: prompt.button.actionID))
 
         #expect(await actions.next() == .keepRecording(meetingID: meetingID))
     }
@@ -231,7 +228,7 @@ struct OfferOverlayTests {
         await fix.service.present(calendarOffer())
         let prompt = try #require(fix.presenter.shown.first)
 
-        fix.presenter.finish(prompt.id, with: .action(id: prompt.primary.actionID))
+        fix.presenter.finish(prompt.id, with: .action(id: prompt.button.actionID))
 
         #expect(await actions.next() == .openAndRecord(eventKey: "event-1"))
         #expect(fix.center.addedRequests.isEmpty)
@@ -248,7 +245,7 @@ struct OfferOverlayTests {
         await fix.service.present(zoom)
         let prompt = try #require(fix.presenter.shown.first)
 
-        fix.presenter.finish(prompt.id, with: .action(id: prompt.primary.actionID))
+        fix.presenter.finish(prompt.id, with: .action(id: prompt.button.actionID))
 
         #expect(received.count == 1)
         #expect(received[0].categoryID == "biscotti.ad-hoc-detected")

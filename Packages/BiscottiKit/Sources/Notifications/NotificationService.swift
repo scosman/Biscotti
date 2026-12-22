@@ -496,8 +496,7 @@ private func makeOfferPrompt(for kind: NotificationKind) -> OfferPrompt {
     let subtitle: String?
     var privateDetail: String?
     var sourceBundleID: String?
-    let primary: OfferPromptButton
-    var secondary: OfferPromptButton?
+    let button: OfferPromptButton
     var displaySeconds: TimeInterval?
 
     switch kind {
@@ -505,7 +504,7 @@ private func makeOfferPrompt(for kind: NotificationKind) -> OfferPrompt {
         title = "Meeting detected"
         subtitle = appName
         sourceBundleID = bundleID
-        primary = OfferPromptButton(title: "Start Recording", actionID: ActionID.record)
+        button = OfferPromptButton(title: "Start Recording", actionID: ActionID.record)
 
     case let .meetingStarting(_, eventTitle, joinURL, _):
         // The event title can be private and the overlay is visible on a
@@ -513,17 +512,15 @@ private func makeOfferPrompt(for kind: NotificationKind) -> OfferPrompt {
         title = "Meeting starting"
         subtitle = "From your calendar"
         privateDetail = eventTitle
-        if joinURL != nil {
-            primary = OfferPromptButton(title: "Record & Join", actionID: ActionID.recordAndJoin)
-            secondary = OfferPromptButton(title: "Record", actionID: ActionID.record)
-        } else {
-            primary = OfferPromptButton(title: "Start Recording", actionID: ActionID.record)
-        }
+        // Same single action as the notification for each case.
+        button = joinURL != nil
+            ? OfferPromptButton(title: "Record & Join", actionID: ActionID.recordAndJoin)
+            : OfferPromptButton(title: "Start Recording", actionID: ActionID.record)
 
     case let .stopCountdown(_, secondsRemaining):
         title = "Recording is about to stop"
         subtitle = "The meeting seems over"
-        primary = OfferPromptButton(title: "Keep Recording", actionID: ActionID.keepRecording)
+        button = OfferPromptButton(title: "Keep Recording", actionID: ActionID.keepRecording)
         // The bar drains over exactly the time left before the stop.
         displaySeconds = TimeInterval(secondsRemaining)
     }
@@ -544,8 +541,7 @@ private func makeOfferPrompt(for kind: NotificationKind) -> OfferPrompt {
         subtitle: subtitle,
         privateDetail: privateDetail,
         sourceBundleID: sourceBundleID,
-        primary: primary,
-        secondary: secondary,
+        button: button,
         displaySeconds: displaySeconds
     )
 }

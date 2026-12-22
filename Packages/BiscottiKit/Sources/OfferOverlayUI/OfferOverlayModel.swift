@@ -88,9 +88,9 @@ public final class OfferOverlayModel {
         finish(.timedOut)
     }
 
-    /// The user pressed `button`.
-    public func press(_ button: OfferPromptButton) {
-        finish(.action(id: button.actionID))
+    /// The user pressed the button.
+    public func pressButton() {
+        finish(.action(id: prompt.button.actionID))
     }
 
     /// The user closed the prompt.

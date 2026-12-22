@@ -4,7 +4,6 @@ import OfferOverlayUI
 import Testing
 
 private let record = OfferPromptButton(title: "Start Recording", actionID: "record")
-private let join = OfferPromptButton(title: "Record & Join", actionID: "join")
 
 private func makePrompt(
     displaySeconds: TimeInterval? = nil, privateDetail: String? = nil
@@ -17,8 +16,7 @@ private func makePrompt(
         subtitle: "Zoom",
         privateDetail: privateDetail,
         sourceBundleID: "us.zoom.xos",
-        primary: join,
-        secondary: record,
+        button: record,
         displaySeconds: displaySeconds
     )
 }
@@ -78,13 +76,13 @@ struct OfferOverlayModelTests {
         #expect(model.outcome == .timedOut)
     }
 
-    @Test("Pressing a button reports that button's action")
+    @Test("Pressing the button reports its action")
     @MainActor
     func pressReportsAction() {
         let outcomes = Outcomes()
         let model = outcomes.model()
 
-        model.press(record)
+        model.pressButton()
 
         #expect(outcomes.received == [.action(id: "record")])
     }
@@ -106,12 +104,12 @@ struct OfferOverlayModelTests {
         let outcomes = Outcomes()
         let model = outcomes.model(displaySeconds: 1)
 
-        model.press(join)
+        model.pressButton()
         model.close()
-        model.press(record)
+        model.pressButton()
         model.advance(by: 10)
 
-        #expect(outcomes.received == [.action(id: "join")])
+        #expect(outcomes.received == [.action(id: "record")])
         #expect(model.remainingSeconds == 1)
     }
 
@@ -153,7 +151,7 @@ struct OfferOverlayModelTests {
         let model = outcomes.model(displaySeconds: 5)
 
         model.cancel()
-        model.press(record)
+        model.pressButton()
         model.advance(by: 10)
 
         #expect(outcomes.received.isEmpty)

@@ -1,6 +1,6 @@
 import Foundation
 
-/// One button on an offer prompt.
+/// The button on a prompt.
 public struct OfferPromptButton: Sendable, Equatable {
     public let title: String
 
@@ -38,8 +38,8 @@ public struct OfferPrompt: Sendable, Equatable, Identifiable {
     /// The app the meeting was detected in; nil for calendar offers.
     public let sourceBundleID: String?
 
-    public let primary: OfferPromptButton
-    public let secondary: OfferPromptButton?
+    /// The one action the prompt offers.
+    public let button: OfferPromptButton
 
     /// How long the prompt stays up before it closes itself. Nil lets the
     /// presenter use its default; the auto-stop countdown sets it to the
@@ -54,8 +54,7 @@ public struct OfferPrompt: Sendable, Equatable, Identifiable {
         subtitle: String?,
         privateDetail: String? = nil,
         sourceBundleID: String?,
-        primary: OfferPromptButton,
-        secondary: OfferPromptButton?,
+        button: OfferPromptButton,
         displaySeconds: TimeInterval? = nil
     ) {
         self.id = id
@@ -65,15 +64,14 @@ public struct OfferPrompt: Sendable, Equatable, Identifiable {
         self.subtitle = subtitle
         self.privateDetail = privateDetail
         self.sourceBundleID = sourceBundleID
-        self.primary = primary
-        self.secondary = secondary
+        self.button = button
         self.displaySeconds = displaySeconds
     }
 }
 
 /// How an offer prompt ended.
 public enum OfferPromptOutcome: Sendable, Equatable {
-    /// The user pressed a button.
+    /// The user pressed the button.
     case action(id: String)
 
     /// The user closed the prompt.

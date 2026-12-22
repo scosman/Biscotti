@@ -3,11 +3,11 @@ import DesignSystem
 import Notifications
 import SwiftUI
 
-/// The floating prompt: source icon, title, action buttons, a close button,
+/// The floating prompt: source icon, title, the action button, a close button,
 /// and a bar along the bottom that drains as the display time runs out.
 public struct OfferOverlayView: View {
     /// Fixed width of the pill; the height follows the content.
-    public static let width: CGFloat = 540
+    public static let width: CGFloat = 480
 
     private static let cornerRadius: CGFloat = 20
     private static let barHeight: CGFloat = 3
@@ -26,7 +26,7 @@ public struct OfferOverlayView: View {
             iconView
             titles
             Spacer(minLength: 8)
-            buttons
+            actionButton
             closeButton
         }
         .padding(.leading, 14)
@@ -79,16 +79,10 @@ public struct OfferOverlayView: View {
         .layoutPriority(-1)
     }
 
-    private var buttons: some View {
-        HStack(spacing: 8) {
-            if let secondary = model.prompt.secondary {
-                Button(secondary.title) { model.press(secondary) }
-                    .buttonStyle(OverlaySecondaryButtonStyle())
-            }
-            Button(model.prompt.primary.title) { model.press(model.prompt.primary) }
-                .buttonStyle(JoinRecordButtonStyle())
-        }
-        .fixedSize()
+    private var actionButton: some View {
+        Button(model.prompt.button.title) { model.pressButton() }
+            .buttonStyle(JoinRecordButtonStyle())
+            .fixedSize()
     }
 
     private var closeButton: some View {
@@ -126,23 +120,6 @@ public struct OfferOverlayView: View {
     }
 }
 
-/// Quiet outlined button for the second action, sized to sit next to
-/// `JoinRecordButtonStyle`.
-private struct OverlaySecondaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Tokens.joinButtonLabel)
-            .foregroundStyle(Color.ink)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .background(
-                RoundedRectangle(cornerRadius: Tokens.buttonRadius)
-                    .fill(Tokens.neutralChip)
-            )
-            .opacity(configuration.isPressed ? 0.7 : 1.0)
-    }
-}
-
 #Preview("Meeting detected") {
     OfferOverlayView(
         model: OfferOverlayModel(
@@ -153,8 +130,7 @@ private struct OverlaySecondaryButtonStyle: ButtonStyle {
                 title: "Meeting detected",
                 subtitle: "Safari",
                 sourceBundleID: "com.apple.Safari",
-                primary: OfferPromptButton(title: "Start Recording", actionID: "record"),
-                secondary: nil
+                button: OfferPromptButton(title: "Start Recording", actionID: "record")
             ),
             onOutcome: { _ in }
         ),
@@ -174,8 +150,7 @@ private struct OverlaySecondaryButtonStyle: ButtonStyle {
                 subtitle: "From your calendar",
                 privateDetail: "Weekly product sync with a rather long title",
                 sourceBundleID: nil,
-                primary: OfferPromptButton(title: "Record & Join", actionID: "join"),
-                secondary: OfferPromptButton(title: "Record", actionID: "record")
+                button: OfferPromptButton(title: "Record & Join", actionID: "join")
             ),
             onOutcome: { _ in }
         ),

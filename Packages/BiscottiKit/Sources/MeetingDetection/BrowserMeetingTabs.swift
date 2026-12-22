@@ -33,12 +33,20 @@ public protocol MeetingTabMonitoring: AnyObject {
 /// and then discarded: only "this browser has a meeting page open" is kept.
 @MainActor
 public final class BrowserMeetingTabMonitor: MeetingTabMonitoring {
-    /// Browsers the monitor can ask for their tabs. All are on the
-    /// detector's watchlist.
+    /// Browsers the monitor can ask for their tabs: Safari and the
+    /// Chromium-based browsers, which all answer `URL of tabs of windows`.
+    /// All are on the detector's watchlist. Firefox is not here: it has no
+    /// scripting interface for tabs, so it is detected by the mic alone.
     public nonisolated static let supportedBrowsers = [
         "com.apple.Safari",
         "com.google.Chrome",
-        "company.thebrowser.Browser"
+        "company.thebrowser.Browser",
+        "com.brave.Browser",
+        "com.microsoft.edgemac",
+        "com.vivaldi.Vivaldi",
+        "com.operasoftware.Opera",
+        "org.chromium.Chromium",
+        "ai.perplexity.comet"
     ]
 
     public nonisolated static let defaultInterval: Duration = .seconds(5)

@@ -504,7 +504,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
     }
 
     /// Gives the notification service the on-screen prompt. A button press
-    /// there goes through the same handler as a notification response.
+    /// there goes through the same handler as a notification response,
+    /// except that it leaves the main window alone: the prompt exists so the
+    /// user can act without leaving the meeting, and opening the window
+    /// would also bring the Dock icon back.
     @MainActor
     private func installOfferOverlay(on notifications: NotificationService) {
         let overlay = OfferOverlayController()
@@ -512,7 +515,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
         notifications.offerPresenter = overlay
         notifications.offerActionHandler = { [weak self] categoryID, actionID, userInfo in
             self?.handleNotificationResponse(
-                categoryID: categoryID, actionID: actionID, userInfo: userInfo
+                categoryID: categoryID, actionID: actionID, userInfo: userInfo,
+                bringsWindowForward: false
             )
         }
     }
@@ -644,13 +648,15 @@ extension AppDelegate {
 
     /// Acts on a response to a Biscotti notification, or to the on-screen
     /// prompt standing in for one: forwards the typed action to AppCore,
-    /// opens the join link for "Record & Join", and brings the main window
-    /// forward where the action calls for it.
+    /// opens the join link for "Record & Join", and, when
+    /// `bringsWindowForward` is set, shows the main window where the action
+    /// calls for it.
     @MainActor
     func handleNotificationResponse(
         categoryID: String,
         actionID: String,
-        userInfo: [AnyHashable: Any]
+        userInfo: [AnyHashable: Any],
+        bringsWindowForward: Bool = true
     ) {
         let recognized = notificationService?.handleResponseValues(
             categoryID: categoryID,
@@ -675,7 +681,7 @@ extension AppDelegate {
         let isKeepRecording = actionID == "biscotti.action.keep-recording"
             || (actionID == UNNotificationDefaultActionIdentifier
                 && categoryID == "biscotti.stop-countdown")
-        if isAdHocRecord || isKeepRecording {
+        if bringsWindowForward, isAdHocRecord || isKeepRecording {
             showMainWindow()
         }
     }

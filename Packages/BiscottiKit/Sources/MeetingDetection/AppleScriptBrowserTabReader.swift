@@ -37,8 +37,8 @@ public struct AppleScriptBrowserTabReader: BrowserTabReading {
         }
     }
 
-    /// One address per line. Safari, Chrome and Arc all expose
-    /// `URL of tabs of windows`.
+    /// One address per line. Safari and the Chromium-based browsers all
+    /// expose `URL of tabs of windows`.
     static func script(forBrowser bundleID: String) -> String {
         """
         tell application id "\(bundleID)"

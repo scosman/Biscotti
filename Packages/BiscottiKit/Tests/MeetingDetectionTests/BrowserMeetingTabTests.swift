@@ -408,3 +408,21 @@ struct AppleScriptBrowserTabReaderTests {
         #expect(AppleScriptBrowserTabReader.addresses(inOutput: "").isEmpty)
     }
 }
+
+@Suite("BrowserMeetingTabMonitor — supported browsers")
+struct SupportedBrowsersTests {
+    @Test("Every scriptable browser is on the detector's watchlist")
+    func supportedBrowsersAreMeetingApps() {
+        let catalog = BundledMeetingCatalog()
+        for browser in BrowserMeetingTabMonitor.supportedBrowsers {
+            #expect(catalog.isMeetingApp(bundleID: browser), "\(browser) is not in the catalog")
+            #expect(catalog.displayName(forBundleID: browser) != nil)
+            #expect(AppleScriptBrowserTabReader.isBundleID(browser))
+        }
+    }
+
+    @Test("Firefox is detected by the mic only")
+    func firefoxIsNotScripted() {
+        #expect(!BrowserMeetingTabMonitor.supportedBrowsers.contains("org.mozilla.firefox"))
+    }
+}

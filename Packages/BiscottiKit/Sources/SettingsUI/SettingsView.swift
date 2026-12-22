@@ -561,7 +561,7 @@ private extension SettingsView {
                 )
             )
             Text(
-                "Also notify for a meeting open in Safari, Chrome or Arc while you are muted. macOS asks once to let Biscotti read each browser's tabs; addresses are only checked for meeting links."
+                "Also notify for a meeting open in Safari or a Chromium-based browser (Chrome, Edge, Brave, Arc…) while you are muted. macOS asks once to let Biscotti read each browser's tabs; addresses are only checked for meeting links."
             )
             .font(Tokens.metadataFont)
             .foregroundStyle(Tokens.secondaryText)

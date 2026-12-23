@@ -1,7 +1,7 @@
 import Foundation
-import Notifications
 import Testing
 import UserNotifications
+@testable import Notifications
 
 /// Records what the service asks the overlay to do and lets a test end a
 /// prompt the way a user (or the timer) would.
@@ -59,14 +59,6 @@ private func calendarOffer(joinURL: URL? = nil) -> NotificationKind {
         joinURL: joinURL,
         start: Date(timeIntervalSince1970: 1_800_000_000)
     )
-}
-
-/// Waits for the fallback notification the service posts from a detached task.
-@MainActor
-private func waitForRequests(_ count: Int, in center: FakeNotificationCenter) async {
-    for _ in 0 ..< 200 where center.addedRequests.count < count {
-        try? await Task.sleep(for: .milliseconds(5))
-    }
 }
 
 @Suite("Overlay offers")
@@ -178,7 +170,7 @@ struct OfferOverlayTests {
         let prompt = try #require(fix.presenter.shown.first)
 
         fix.presenter.finish(prompt.id, with: .timedOut)
-        try? await Task.sleep(for: .milliseconds(30))
+        await fix.service.waitForPendingFallbacks()
 
         #expect(fix.center.addedRequests.isEmpty)
     }
@@ -261,7 +253,7 @@ struct OfferOverlayTests {
         let prompt = try #require(fix.presenter.shown.first)
 
         fix.presenter.finish(prompt.id, with: .timedOut)
-        await waitForRequests(1, in: fix.center)
+        await fix.service.waitForPendingFallbacks()
 
         let request = try #require(fix.center.addedRequests.first)
         #expect(request.identifier == prompt.id)
@@ -276,7 +268,7 @@ struct OfferOverlayTests {
         await fix.service.present(zoom)
         let prompt = try #require(fix.presenter.shown.first)
         fix.presenter.finish(prompt.id, with: .timedOut)
-        await waitForRequests(1, in: fix.center)
+        await fix.service.waitForPendingFallbacks()
 
         await fix.service.cancelAdHocDetected()
 
@@ -292,7 +284,7 @@ struct OfferOverlayTests {
 
         fix.presenter.finish(prompt.id, with: .timedOut)
         await fix.service.cancelAdHocDetected(bundleID: "us.zoom.xos")
-        try? await Task.sleep(for: .milliseconds(40))
+        await fix.service.waitForPendingFallbacks()
 
         #expect(fix.center.addedRequests.isEmpty)
     }
@@ -306,9 +298,34 @@ struct OfferOverlayTests {
 
         fix.presenter.finish(prompt.id, with: .timedOut)
         await fix.service.cancelAllMeetingStarting()
-        try? await Task.sleep(for: .milliseconds(40))
+        await fix.service.waitForPendingFallbacks()
 
         #expect(fix.center.addedRequests.isEmpty)
+    }
+
+    @Test("A timed-out offer shown again keeps its second quiet notification")
+    @MainActor
+    func repeatedOfferKeepsLatestFallback() async throws {
+        let fix = Fixture()
+
+        // First offer times out and is cancelled before its post runs.
+        await fix.service.present(zoom)
+        let first = try #require(fix.presenter.shown.first)
+        fix.presenter.finish(first.id, with: .timedOut)
+        await fix.service.cancelAdHocDetected(bundleID: "us.zoom.xos")
+
+        // The same app is detected again and that offer times out too.
+        await fix.service.present(zoom)
+        fix.presenter.finish(first.id, with: .timedOut)
+        await fix.service.waitForPendingFallbacks()
+
+        // Only the second offer was posted: the first was cancelled in time.
+        #expect(fix.center.addedRequests.count == 1)
+        #expect(fix.center.addedRequests.first?.identifier == first.id)
+        // The surviving notification is still tracked, so a later cancel removes it.
+        let removalsBefore = fix.center.removedDeliveredIDs.count
+        await fix.service.cancelAdHocDetected()
+        #expect(fix.center.removedDeliveredIDs.count == removalsBefore + 1)
     }
 
     @Test("A closed offer leaves nothing behind")
@@ -319,7 +336,7 @@ struct OfferOverlayTests {
         let prompt = try #require(fix.presenter.shown.first)
 
         fix.presenter.finish(prompt.id, with: .dismissed)
-        try? await Task.sleep(for: .milliseconds(30))
+        await fix.service.waitForPendingFallbacks()
 
         #expect(fix.center.addedRequests.isEmpty)
     }
@@ -401,7 +418,7 @@ struct OfferOverlayCancellationTests {
         await fix.service.cancelAdHocDetected()
         late.callback?(.action(id: "biscotti.action.record"))
         late.callback?(.timedOut)
-        try? await Task.sleep(for: .milliseconds(30))
+        await fix.service.waitForPendingFallbacks()
 
         #expect(received == 0)
         #expect(fix.center.addedRequests.isEmpty)

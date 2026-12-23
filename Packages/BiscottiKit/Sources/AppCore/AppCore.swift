@@ -1579,6 +1579,7 @@ extension AppCore {
 
         // State may have moved while the mic state was read.
         guard !detector.hasBrowserWithMeetingTab,
+              stopRecordingAutomatically,
               runState == .recording(meetingID),
               autoStop == nil
         else { return }
@@ -1627,6 +1628,12 @@ extension AppCore {
     /// on-screen "Keep Recording" button.
     public func keepRecording() {
         if case let .recording(id) = runState {
+            // The user's choice stands until something new happens: forget
+            // that a meeting page was open, so an event still in flight for
+            // the same page (its debounced `.stopped`) cannot start another
+            // countdown. A page that opens later is noted again.
+            autoStopDeferredForMeetingTab = false
+            meetingTabSeenDuringRecording = false
             cancelAutoStopCountdown(meetingID: id, reason: .keepRecording)
         }
     }

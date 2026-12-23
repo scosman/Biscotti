@@ -100,6 +100,7 @@ struct MeetingTabSettingTests {
         try await fix.store.updateSettings { $0.detectMeetingTabs = true }
         NotificationCenter.default.post(name: .detectMeetingTabsDidChange, object: nil)
         try await pollUntil { monitor.isEnabled }
+        #expect(monitor.isEnabled)
 
         try await fix.store.updateSettings { $0.monitorForMeetings = false }
         NotificationCenter.default.post(name: .monitorForMeetingsDidChange, object: nil)
@@ -235,10 +236,41 @@ struct MeetingTabAutoStopTests {
         try await Task.sleep(for: .milliseconds(200))
         fix.detector.setBrowsersWithMeetingTab([])
         try await pollUntil { fix.core.autoStop != nil }
+        #expect(fix.core.autoStop != nil)
 
         fix.detector.setBrowsersWithMeetingTab([Self.safari])
         try await pollUntil { fix.core.autoStop == nil }
 
+        #expect(fix.core.autoStop == nil)
+        #expect(fix.core.recording.state.isRecording)
+    }
+
+    @Test("Keep Recording is not undone by the page's delayed stop")
+    @MainActor
+    func keepRecordingSurvivesLateStop() async throws {
+        let fix = try makeCoreFixture(
+            useFakeScheduler: true, useImmediateDetectorClock: true, testName: "TabKeep"
+        )
+        defer { fix.cleanup() }
+        try await fix.store.updateSettings { $0.onboardingComplete = true }
+        await fix.core.onLaunch()
+
+        // Recording starts with a meeting page open and nobody on the mic.
+        fix.detector.setBrowsersWithMeetingTab([Self.safari])
+        try await pollUntil { fix.core.runState == .detectedPending }
+        await fix.core.recordDetectedEvent(eventKey: nil)
+        fix.detector.setBrowsersWithMeetingTab([])
+        try await pollUntil { fix.core.autoStop != nil }
+        #expect(fix.core.autoStop != nil)
+
+        fix.core.keepRecording()
+        #expect(fix.core.autoStop == nil)
+
+        // Nothing new happens; a re-evaluation must not start a countdown.
+        await fix.core.startAutoStopIfMeetingPagesClosed()
+        try await Task.sleep(for: .milliseconds(150))
+
+        #expect(fix.core.autoStop == nil)
         #expect(fix.core.recording.state.isRecording)
     }
 

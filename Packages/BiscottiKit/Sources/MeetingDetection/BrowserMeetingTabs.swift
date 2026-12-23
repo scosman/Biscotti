@@ -51,6 +51,12 @@ public final class BrowserMeetingTabMonitor: MeetingTabMonitoring {
 
     public nonisolated static let defaultInterval: Duration = .seconds(5)
 
+    /// How many reads in a row may fail before a browser's meeting page is
+    /// no longer assumed to be open. One failed read must not look like the
+    /// meeting ending, but a browser that stays unreadable (permission
+    /// revoked, not answering) must not hold a meeting open forever.
+    public nonisolated static let maxConsecutiveFailures = 3
+
     private let detector: MeetingDetector
     private let reader: any BrowserTabReading
     private let catalog: any MeetingCatalog
@@ -62,6 +68,9 @@ public final class BrowserMeetingTabMonitor: MeetingTabMonitoring {
 
     /// Last known answer per browser: whether it has a meeting page open.
     private var hasMeetingTab: [String: Bool] = [:]
+
+    /// Reads that failed in a row, per browser.
+    private var consecutiveFailures: [String: Int] = [:]
 
     /// Bumped each time monitoring starts or stops, so a scan can tell that
     /// it outlived the session it belongs to.
@@ -111,13 +120,18 @@ public final class BrowserMeetingTabMonitor: MeetingTabMonitoring {
 
             switch result {
             case let .tabs(addresses):
+                consecutiveFailures[browser] = 0
                 hasMeetingTab[browser] = addresses.contains {
                     catalog.isConferencePage(address: $0)
                 }
             case .unavailable:
-                // Keep the previous answer: one failed read must not look
-                // like the meeting ending.
-                break
+                // Keep the previous answer for a few reads, then give up on
+                // it (see `maxConsecutiveFailures`).
+                let failures = consecutiveFailures[browser, default: 0] + 1
+                consecutiveFailures[browser] = failures
+                if failures >= Self.maxConsecutiveFailures {
+                    hasMeetingTab[browser] = false
+                }
             }
         }
         detector.setBrowsersWithMeetingTab(
@@ -152,6 +166,7 @@ public final class BrowserMeetingTabMonitor: MeetingTabMonitoring {
         pollTask?.cancel()
         pollTask = nil
         hasMeetingTab.removeAll()
+        consecutiveFailures.removeAll()
         detector.setBrowsersWithMeetingTab([])
     }
 }

@@ -54,8 +54,14 @@ public final class NotificationService {
 
     /// Timed-out overlay offers whose quiet notification is still being
     /// posted, keyed by request identifier. A cancel removes the entry, and
-    /// the post checks it, so a cancelled offer is never put back.
-    private var pendingFallbacks: [String: NotificationKind] = [:]
+    /// the post checks it, so a cancelled offer is never put back. The
+    /// generation tells one offer's submission from a later one with the
+    /// same identifier.
+    private var pendingFallbacks: [String: PendingFallback] = [:]
+    private var fallbackGeneration = 0
+
+    /// The submissions still running, by generation.
+    private var fallbackTasks: [Int: Task<Void, Never>] = [:]
 
     /// Creates the service, registers categories, and prepares the action stream.
     ///
@@ -430,37 +436,67 @@ extension NotificationService {
             // there is nothing left to offer.
             if case .stopCountdown = kind { return }
             logger.info("Overlay offer \(prompt.id) timed out; keeping it in Notification Center")
-            pendingFallbacks[prompt.id] = kind
-            Task { await postFallback(for: kind, identifier: prompt.id) }
+            startFallback(for: kind, identifier: prompt.id)
+        }
+    }
+
+    private func startFallback(for kind: NotificationKind, identifier: String) {
+        fallbackGeneration += 1
+        let generation = fallbackGeneration
+        pendingFallbacks[identifier] = PendingFallback(kind: kind, generation: generation)
+        fallbackTasks[generation] = Task {
+            await postFallback(for: kind, identifier: identifier, generation: generation)
+            fallbackTasks[generation] = nil
+        }
+    }
+
+    /// Waits until every quiet notification currently being posted has been
+    /// posted or abandoned.
+    func waitForPendingFallbacks() async {
+        while let task = fallbackTasks.values.first {
+            await task.value
         }
     }
 
     /// Posts the quiet notification for a timed-out overlay offer, unless
-    /// the offer was cancelled first. A cancel that lands while the request
-    /// is being submitted is honoured by removing it again.
-    private func postFallback(for kind: NotificationKind, identifier: String) async {
+    /// the offer was cancelled first. Every step acts only on its own
+    /// generation, so a submission that finishes late cannot disturb a newer
+    /// offer with the same identifier.
+    private func postFallback(
+        for kind: NotificationKind, identifier: String, generation: Int
+    ) async {
+        let isMine = { [self] in pendingFallbacks[identifier]?.generation == generation }
+        let forget = { [self] in
+            if isMine() { pendingFallbacks[identifier] = nil }
+        }
+
         guard await isAuthorized() else {
-            pendingFallbacks[identifier] = nil
+            forget()
             return
         }
-        guard pendingFallbacks[identifier] != nil else { return }
+        guard isMine() else { return }
 
         do {
             try await provider.add(makeRequest(for: kind, quiet: true))
         } catch {
             logger.error("Failed to add fallback notification: \(error)")
-            pendingFallbacks[identifier] = nil
+            forget()
             return
         }
 
-        guard pendingFallbacks.removeValue(forKey: identifier) != nil else {
+        if isMine() {
+            pendingFallbacks[identifier] = nil
+            if case .adHocDetected = kind {
+                presentedAdHocIDs.insert(identifier)
+            }
+        } else if pendingFallbacks[identifier] == nil {
+            // Cancelled during submission, and nothing newer is on its way:
+            // take the request back out.
             provider.removePendingRequests(withIdentifiers: [identifier])
             provider.removeDeliveredNotifications(withIdentifiers: [identifier])
-            return
         }
-        if case .adHocDetected = kind {
-            presentedAdHocIDs.insert(identifier)
-        }
+        // Otherwise a newer offer with this identifier is being submitted
+        // and will replace this request.
     }
 
     /// Removes overlay offers matching `isIncluded` from the screen, and
@@ -470,10 +506,16 @@ extension NotificationService {
             overlayOffers[promptID] = nil
             offerPresenter?.dismiss(promptID: promptID)
         }
-        for (identifier, kind) in pendingFallbacks where isIncluded(kind) {
+        for (identifier, pending) in pendingFallbacks where isIncluded(pending.kind) {
             pendingFallbacks[identifier] = nil
         }
     }
+}
+
+/// A timed-out overlay offer whose quiet notification is being posted.
+private struct PendingFallback {
+    let kind: NotificationKind
+    let generation: Int
 }
 
 // MARK: - Request building (nonisolated to avoid sending issues)

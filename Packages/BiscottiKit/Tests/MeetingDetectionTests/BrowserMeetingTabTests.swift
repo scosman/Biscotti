@@ -441,6 +441,50 @@ struct BrowserMeetingTabMonitorTests {
         fix.tearDown()
     }
 
+    @Test("A browser that stays unreadable stops holding its meeting open")
+    func persistentFailureClearsSignal() async {
+        let fix = MonitorFixture()
+        fix.reader.set(.tabs([meetPage]), for: safariID)
+        fix.monitor.setEnabled(true)
+        await fix.monitor.scanOnce()
+        await fix.collector.waitForEvents(count: 1)
+
+        fix.reader.set(.unavailable, for: safariID)
+        for _ in 1 ..< BrowserMeetingTabMonitor.maxConsecutiveFailures {
+            await fix.monitor.scanOnce()
+        }
+        await fix.collector.settle()
+        #expect(fix.collector.events == [.started(app: safari)])
+
+        await fix.monitor.scanOnce()
+        await fix.collector.waitForEvents(count: 2)
+
+        #expect(fix.collector.events == [.started(app: safari), .stopped(app: safari)])
+        fix.tearDown()
+    }
+
+    @Test("A successful read resets the failure count")
+    func successResetsFailures() async {
+        let fix = MonitorFixture()
+        fix.reader.set(.tabs([meetPage]), for: safariID)
+        fix.monitor.setEnabled(true)
+        await fix.monitor.scanOnce()
+        await fix.collector.waitForEvents(count: 1)
+
+        for _ in 0 ..< 4 {
+            fix.reader.set(.unavailable, for: safariID)
+            for _ in 1 ..< BrowserMeetingTabMonitor.maxConsecutiveFailures {
+                await fix.monitor.scanOnce()
+            }
+            fix.reader.set(.tabs([meetPage]), for: safariID)
+            await fix.monitor.scanOnce()
+        }
+        await fix.collector.settle()
+
+        #expect(fix.collector.events == [.started(app: safari)])
+        fix.tearDown()
+    }
+
     @Test("A browser that never answers is not a meeting")
     func unavailableFromTheStart() async {
         let fix = MonitorFixture()

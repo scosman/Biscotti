@@ -1577,8 +1577,12 @@ extension AppCore {
 
         guard await detector.confirmMicUsersStopped() else { return }
 
-        // State may have moved while the mic state was read.
-        guard !detector.hasBrowserWithMeetingTab,
+        // State may have moved while the mic state was read. That includes
+        // the reason for being here: another call may have started the
+        // countdown and the user chosen Keep Recording, which clears both
+        // flags.
+        guard autoStopDeferredForMeetingTab || meetingTabSeenDuringRecording,
+              !detector.hasBrowserWithMeetingTab,
               stopRecordingAutomatically,
               runState == .recording(meetingID),
               autoStop == nil

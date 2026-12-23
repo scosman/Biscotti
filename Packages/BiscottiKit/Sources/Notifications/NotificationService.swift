@@ -60,6 +60,11 @@ public final class NotificationService {
     private var pendingFallbacks: [String: PendingFallback] = [:]
     private var fallbackGeneration = 0
 
+    /// The newest generation started for each identifier, kept until that
+    /// submission finishes. An older submission that finishes late must not
+    /// clean up a request the newer one put there.
+    private var newestFallbackGeneration: [String: Int] = [:]
+
     /// The submissions still running, by generation.
     private var fallbackTasks: [Int: Task<Void, Never>] = [:]
 
@@ -444,8 +449,12 @@ extension NotificationService {
         fallbackGeneration += 1
         let generation = fallbackGeneration
         pendingFallbacks[identifier] = PendingFallback(kind: kind, generation: generation)
+        newestFallbackGeneration[identifier] = generation
         fallbackTasks[generation] = Task {
             await postFallback(for: kind, identifier: identifier, generation: generation)
+            if newestFallbackGeneration[identifier] == generation {
+                newestFallbackGeneration[identifier] = nil
+            }
             fallbackTasks[generation] = nil
         }
     }
@@ -489,14 +498,15 @@ extension NotificationService {
             if case .adHocDetected = kind {
                 presentedAdHocIDs.insert(identifier)
             }
-        } else if pendingFallbacks[identifier] == nil {
-            // Cancelled during submission, and nothing newer is on its way:
-            // take the request back out.
+        } else if newestFallbackGeneration[identifier] == generation {
+            // Cancelled during submission, and no newer offer was started
+            // for this identifier: take the request back out.
             provider.removePendingRequests(withIdentifiers: [identifier])
             provider.removeDeliveredNotifications(withIdentifiers: [identifier])
         }
-        // Otherwise a newer offer with this identifier is being submitted
-        // and will replace this request.
+        // Otherwise a newer offer with this identifier was started. Whether
+        // its submission is still running or already finished, the request
+        // in Notification Center is its to keep.
     }
 
     /// Removes overlay offers matching `isIncluded` from the screen, and

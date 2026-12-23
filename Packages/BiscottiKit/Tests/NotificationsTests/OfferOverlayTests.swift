@@ -342,6 +342,136 @@ struct OfferOverlayTests {
     }
 }
 
+/// A notification center whose first `add` parks until the test releases
+/// it, to model a submission still in flight.
+private final class GatedNotificationCenter: NotificationCenterProviding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var gate: CheckedContinuation<Void, Never>?
+    private var parkedOnce = false
+    private var added: [String] = []
+    private var removed: [[String]] = []
+
+    var addedIdentifiers: [String] {
+        lock.withLock { added }
+    }
+
+    var removedDelivered: [[String]] {
+        lock.withLock { removed }
+    }
+
+    var isParked: Bool {
+        lock.withLock { gate != nil }
+    }
+
+    func release() {
+        lock.withLock { gate.take() }?.resume()
+    }
+
+    func requestAuthorization() async throws -> Bool {
+        true
+    }
+
+    func setCategories(_: Set<UNNotificationCategory>) {}
+
+    func add(_ request: UNNotificationRequest) async throws {
+        let identifier = request.identifier
+        let shouldPark = lock.withLock {
+            if parkedOnce { return false }
+            parkedOnce = true
+            return true
+        }
+        if shouldPark {
+            await withCheckedContinuation { continuation in
+                lock.withLock { gate = continuation }
+            }
+        }
+        lock.withLock { added.append(identifier) }
+    }
+
+    func removePendingRequests(withIdentifiers _: [String]) {}
+
+    func removeDeliveredNotifications(withIdentifiers ids: [String]) {
+        lock.withLock { removed.append(ids) }
+    }
+
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        .authorized
+    }
+
+    func alertStyle() async -> UNAlertStyle {
+        .banner
+    }
+
+    func deliveredNotifications() async -> [DeliveredNotification] {
+        []
+    }
+}
+
+@Suite("Overlay offers — overlapping fallbacks")
+struct OfferOverlayOverlapTests {
+    @Test("A cancelled offer's late submission does not remove the newer offer's notification")
+    @MainActor
+    func lateSubmissionLeavesNewerOffer() async throws {
+        let center = GatedNotificationCenter()
+        let presenter = FakeOfferPresenter()
+        let service = NotificationService(provider: center)
+        service.offerPresenter = presenter
+        service.presentsOffersAsOverlay = true
+
+        // First offer times out; its submission parks inside `add`.
+        await service.present(zoom)
+        let promptID = try #require(presenter.shown.first?.id)
+        presenter.finish(promptID, with: .timedOut)
+        for _ in 0 ..< 400 where !center.isParked {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(center.isParked)
+
+        // It is cancelled, then the same app is offered again and that
+        // offer times out and is submitted while the first is still parked.
+        await service.cancelAdHocDetected(bundleID: "us.zoom.xos")
+        await service.present(zoom)
+        presenter.finish(promptID, with: .timedOut)
+        for _ in 0 ..< 400 where center.addedIdentifiers.isEmpty {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(center.addedIdentifiers == [promptID])
+        let removalsBeforeRelease = center.removedDelivered.count
+
+        // The first submission finishes last.
+        center.release()
+        await service.waitForPendingFallbacks()
+
+        #expect(center.removedDelivered.count == removalsBeforeRelease)
+        #expect(center.addedIdentifiers == [promptID, promptID])
+    }
+
+    @Test("A submission cancelled in flight, with nothing newer, is taken back out")
+    @MainActor
+    func cancelledInFlightIsRemoved() async throws {
+        let center = GatedNotificationCenter()
+        let presenter = FakeOfferPresenter()
+        let service = NotificationService(provider: center)
+        service.offerPresenter = presenter
+        service.presentsOffersAsOverlay = true
+
+        await service.present(zoom)
+        let promptID = try #require(presenter.shown.first?.id)
+        presenter.finish(promptID, with: .timedOut)
+        for _ in 0 ..< 400 where !center.isParked {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        await service.cancelAdHocDetected(bundleID: "us.zoom.xos")
+        let removalsBeforeRelease = center.removedDelivered.count
+
+        center.release()
+        await service.waitForPendingFallbacks()
+
+        #expect(center.removedDelivered.count == removalsBeforeRelease + 1)
+        #expect(center.removedDelivered.last == [promptID])
+    }
+}
+
 @Suite("Overlay offers — cancellation")
 struct OfferOverlayCancellationTests {
     @Test("Starting a recording removes the ad-hoc overlay")

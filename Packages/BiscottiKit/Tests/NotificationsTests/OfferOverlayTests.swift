@@ -407,18 +407,27 @@ private final class GatedNotificationCenter: NotificationCenterProviding, @unche
     }
 }
 
+/// What a test needs to keep driving an offer whose submission is parked.
+@MainActor
+private struct ParkedContext {
+    let service: NotificationService
+    let center: GatedNotificationCenter
+    let presenter: FakeOfferPresenter
+    let promptID: String
+}
+
 @Suite("Overlay offers — overlapping fallbacks")
 struct OfferOverlayOverlapTests {
-    @Test("A cancelled offer's late submission does not remove the newer offer's notification")
+    /// A service on a gated center, with one offer timed out and its
+    /// submission parked inside `add`.
     @MainActor
-    func lateSubmissionLeavesNewerOffer() async throws {
+    private func parkedSubmission() async throws -> ParkedContext {
         let center = GatedNotificationCenter()
         let presenter = FakeOfferPresenter()
         let service = NotificationService(provider: center)
         service.offerPresenter = presenter
         service.presentsOffersAsOverlay = true
 
-        // First offer times out; its submission parks inside `add`.
         await service.present(zoom)
         let promptID = try #require(presenter.shown.first?.id)
         presenter.finish(promptID, with: .timedOut)
@@ -426,41 +435,71 @@ struct OfferOverlayOverlapTests {
             try? await Task.sleep(for: .milliseconds(5))
         }
         #expect(center.isParked)
+        return ParkedContext(
+            service: service, center: center, presenter: presenter, promptID: promptID
+        )
+    }
 
-        // It is cancelled, then the same app is offered again and that
-        // offer times out and is submitted while the first is still parked.
+    @Test("A newer offer waits for the older submission and then replaces it")
+    @MainActor
+    func newerOfferWaitsItsTurn() async throws {
+        let context = try await parkedSubmission()
+        let (service, center) = (context.service, context.center)
+
+        // The parked offer is cancelled; the same app is offered again and
+        // that offer times out while the first submission is still parked.
         await service.cancelAdHocDetected(bundleID: "us.zoom.xos")
         await service.present(zoom)
-        presenter.finish(promptID, with: .timedOut)
-        for _ in 0 ..< 400 where center.addedIdentifiers.isEmpty {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(center.addedIdentifiers == [promptID])
+        context.presenter.finish(context.promptID, with: .timedOut)
+        try? await Task.sleep(for: .milliseconds(60))
+
+        // The second submission has not jumped the queue.
+        #expect(center.addedIdentifiers.isEmpty)
         let removalsBeforeRelease = center.removedDelivered.count
 
-        // The first submission finishes last.
         center.release()
         await service.waitForPendingFallbacks()
 
+        // Old request posted, then replaced by the newer offer's; nothing
+        // was taken back out, because a newer offer was waiting.
+        #expect(center.addedIdentifiers == [context.promptID, context.promptID])
         #expect(center.removedDelivered.count == removalsBeforeRelease)
-        #expect(center.addedIdentifiers == [promptID, promptID])
+
+        // The surviving notification is the newer offer's and is tracked.
+        await service.cancelAdHocDetected()
+        #expect(center.removedDelivered.last == [context.promptID])
+    }
+
+    @Test("Two cancelled offers in a row leave nothing behind")
+    @MainActor
+    func bothOffersCancelled() async throws {
+        let context = try await parkedSubmission()
+        let (service, center) = (context.service, context.center)
+
+        // First offer cancelled in flight; second offered, timed out and
+        // cancelled as well, all before the first submission finishes.
+        await service.cancelAdHocDetected(bundleID: "us.zoom.xos")
+        await service.present(zoom)
+        context.presenter.finish(context.promptID, with: .timedOut)
+        await service.cancelAdHocDetected(bundleID: "us.zoom.xos")
+        let removalsBeforeRelease = center.removedDelivered.count
+
+        center.release()
+        await service.waitForPendingFallbacks()
+
+        // The first submission landed and was taken back out; the second
+        // was never submitted.
+        #expect(center.addedIdentifiers == [context.promptID])
+        #expect(center.removedDelivered.count == removalsBeforeRelease + 1)
+        #expect(center.removedDelivered.last == [context.promptID])
     }
 
     @Test("A submission cancelled in flight, with nothing newer, is taken back out")
     @MainActor
     func cancelledInFlightIsRemoved() async throws {
-        let center = GatedNotificationCenter()
-        let presenter = FakeOfferPresenter()
-        let service = NotificationService(provider: center)
-        service.offerPresenter = presenter
-        service.presentsOffersAsOverlay = true
+        let context = try await parkedSubmission()
+        let (service, center) = (context.service, context.center)
 
-        await service.present(zoom)
-        let promptID = try #require(presenter.shown.first?.id)
-        presenter.finish(promptID, with: .timedOut)
-        for _ in 0 ..< 400 where !center.isParked {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
         await service.cancelAdHocDetected(bundleID: "us.zoom.xos")
         let removalsBeforeRelease = center.removedDelivered.count
 
@@ -468,7 +507,7 @@ struct OfferOverlayOverlapTests {
         await service.waitForPendingFallbacks()
 
         #expect(center.removedDelivered.count == removalsBeforeRelease + 1)
-        #expect(center.removedDelivered.last == [promptID])
+        #expect(center.removedDelivered.last == [context.promptID])
     }
 }
 

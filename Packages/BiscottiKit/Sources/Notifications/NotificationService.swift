@@ -60,10 +60,10 @@ public final class NotificationService {
     private var pendingFallbacks: [String: PendingFallback] = [:]
     private var fallbackGeneration = 0
 
-    /// The newest generation started for each identifier, kept until that
-    /// submission finishes. An older submission that finishes late must not
-    /// clean up a request the newer one put there.
-    private var newestFallbackGeneration: [String: Int] = [:]
+    /// The most recent submission for each identifier. A new submission for
+    /// the same identifier waits for it, so submissions and their cleanup
+    /// never overlap and always finish in the order the offers were made.
+    private var lastFallbackTask: [String: (generation: Int, task: Task<Void, Never>)] = [:]
 
     /// The submissions still running, by generation.
     private var fallbackTasks: [Int: Task<Void, Never>] = [:]
@@ -449,14 +449,19 @@ extension NotificationService {
         fallbackGeneration += 1
         let generation = fallbackGeneration
         pendingFallbacks[identifier] = PendingFallback(kind: kind, generation: generation)
-        newestFallbackGeneration[identifier] = generation
-        fallbackTasks[generation] = Task {
+
+        let previous = lastFallbackTask[identifier]?.task
+        let task = Task {
+            // One submission at a time per identifier, in offer order.
+            await previous?.value
             await postFallback(for: kind, identifier: identifier, generation: generation)
-            if newestFallbackGeneration[identifier] == generation {
-                newestFallbackGeneration[identifier] = nil
+            if lastFallbackTask[identifier]?.generation == generation {
+                lastFallbackTask[identifier] = nil
             }
             fallbackTasks[generation] = nil
         }
+        lastFallbackTask[identifier] = (generation, task)
+        fallbackTasks[generation] = task
     }
 
     /// Waits until every quiet notification currently being posted has been
@@ -468,9 +473,13 @@ extension NotificationService {
     }
 
     /// Posts the quiet notification for a timed-out overlay offer, unless
-    /// the offer was cancelled first. Every step acts only on its own
-    /// generation, so a submission that finishes late cannot disturb a newer
-    /// offer with the same identifier.
+    /// the offer was cancelled first.
+    ///
+    /// Submissions for one identifier run one after another (see
+    /// `startFallback`), so by the time this returns the state for the
+    /// identifier is settled: either this offer's request is in place, or it
+    /// was cancelled and its request is gone, or a newer offer is waiting to
+    /// replace it.
     private func postFallback(
         for kind: NotificationKind, identifier: String, generation: Int
     ) async {
@@ -483,6 +492,7 @@ extension NotificationService {
             forget()
             return
         }
+        // Cancelled, or superseded by a newer offer, before submitting.
         guard isMine() else { return }
 
         do {
@@ -498,15 +508,14 @@ extension NotificationService {
             if case .adHocDetected = kind {
                 presentedAdHocIDs.insert(identifier)
             }
-        } else if newestFallbackGeneration[identifier] == generation {
-            // Cancelled during submission, and no newer offer was started
-            // for this identifier: take the request back out.
+        } else if pendingFallbacks[identifier] == nil {
+            // Cancelled while it was being submitted, and no newer offer is
+            // waiting: take the request back out.
             provider.removePendingRequests(withIdentifiers: [identifier])
             provider.removeDeliveredNotifications(withIdentifiers: [identifier])
         }
-        // Otherwise a newer offer with this identifier was started. Whether
-        // its submission is still running or already finished, the request
-        // in Notification Center is its to keep.
+        // Otherwise a newer offer is waiting behind this submission and
+        // will replace the request when it runs.
     }
 
     /// Removes overlay offers matching `isIncluded` from the screen, and

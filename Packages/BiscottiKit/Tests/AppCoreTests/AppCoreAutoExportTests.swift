@@ -71,6 +71,25 @@ struct AppCoreAutoExportTests {
         #expect(!FileManager.default.fileExists(atPath: dir.path))
     }
 
+    @Test("Two exports for the same meeting leave a single file")
+    func chainedExportsForOneMeetingWriteOneFile() async throws {
+        let fix = try makeCoreFixture(testName: "AutoExportChained")
+        defer { fix.cleanup() }
+        let dir = fix.storageRoot.appendingPathComponent("exports", isDirectory: true)
+        try await fix.store.updateSettings { $0.autoExportMarkdownDirectory = dir.path }
+        fix.core.loadNotificationSettings(from: try await fix.store.settings())
+
+        let id = try await fix.createMeetingWithAudio(title: "Chained")
+        fix.core.postProcessing.enqueue(id, kind: .transcribe)
+        await fix.core.awaitPendingTranscription()
+        // A second export queued right behind the first (the first may still be running).
+        fix.core.autoExportMarkdownIfNeeded(meetingID: id)
+        await fix.core.awaitPendingAutoExport()
+
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        #expect(names.count == 1)
+    }
+
     @Test("Does nothing when the folder is not set")
     func skipsWhenOff() async throws {
         let fix = try makeCoreFixture(testName: "AutoExportOff")
@@ -97,6 +116,7 @@ struct AppCoreAutoExportTests {
         let id = try await fix.createMeetingWithAudio(title: "Failed")
         fix.core.postProcessing.enqueue(id, kind: .transcribe)
         await fix.core.awaitPendingTranscription()
+        await fix.core.awaitPendingAutoExport()
 
         guard case .failed = fix.core.transcription.jobs[id] else {
             Issue.record("expected transcription to fail")

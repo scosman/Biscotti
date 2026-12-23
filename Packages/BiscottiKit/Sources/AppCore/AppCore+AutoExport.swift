@@ -59,13 +59,13 @@ extension AppCore {
                 let file = MarkdownAutoExporter.makeFile(
                     ExportSource(detail: detail), timeZone: timeZone
                 )
-                // Re-read just before writing: Turn Off or a new folder may
-                // have been saved while the meeting was being read.
-                guard let directory = try await persistedAutoExportDirectory(store) else {
+                // The final folder read and the write run together inside one
+                // serialized writer, so a pending export can't sit on a stale
+                // folder while another export holds the write lock.
+                guard let url = try await autoExportWriter.write(file, store: store) else {
                     logger.debug("auto-export skipped: turned off before the write")
                     return
                 }
-                let url = try MarkdownAutoExporter.write(file, toDirectory: directory)
                 // Filenames carry the meeting title, so they stay private in the log.
                 logger.info("auto-exported meeting to \(url.lastPathComponent, privacy: .private)")
             } catch {
@@ -75,6 +75,21 @@ extension AppCore {
         autoExportTasks[meetingID] = (token, task)
     }
 }
+
+/// Serializes the last step of every export: read the persisted folder, then
+/// write. Nothing suspends between the read and the write, and actor
+/// serialization (not a lock held across an `await`) keeps concurrent exports
+/// from queueing on a folder that was read before they waited.
+private actor AutoExportWriter {
+    /// Writes `file` into the current persisted folder.
+    /// - Returns: the written URL, or nil when automatic export is off.
+    func write(_ file: MarkdownAutoExporter.File, store: DataStore) async throws -> URL? {
+        guard let directory = try await persistedAutoExportDirectory(store) else { return nil }
+        return try MarkdownAutoExporter.write(file, toDirectory: directory)
+    }
+}
+
+private let autoExportWriter = AutoExportWriter()
 
 /// The export folder from the persisted settings, or nil when the export
 /// is off.

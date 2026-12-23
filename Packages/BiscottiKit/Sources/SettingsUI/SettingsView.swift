@@ -445,6 +445,24 @@ private extension SettingsView {
             // Ignored Apps (only while Monitor for Meetings is on)
             if viewModel.monitorForMeetings {
                 ignoredAppsRow
+                detectMeetingTabsRow
+            }
+
+            // Meeting prompt style: on-screen prompt vs macOS notification
+            VStack(alignment: .leading, spacing: Tokens.spacingXS) {
+                Picker(
+                    "Meeting Prompts",
+                    selection: meetingPromptStyleBinding
+                ) {
+                    ForEach(MeetingPromptStyle.allCases) { style in
+                        Text(style.displayText).tag(style)
+                    }
+                }
+                Text(
+                    "Show offers to record, and the auto-stop countdown, as a prompt at the top of the screen or as a notification."
+                )
+                .font(Tokens.metadataFont)
+                .foregroundStyle(Tokens.secondaryText)
             }
 
             // Row 2: Calendar Event Notifications
@@ -526,6 +544,35 @@ private extension SettingsView {
             get: { viewModel.monitorForMeetings },
             set: { newValue in
                 Task { await viewModel.setMonitorForMeetings(newValue) }
+            }
+        )
+    }
+
+    /// Opt-in: also treat a meeting page open in a browser as a meeting.
+    var detectMeetingTabsRow: some View {
+        VStack(alignment: .leading, spacing: Tokens.spacingXS) {
+            Toggle(
+                "Detect Meetings in Browser Tabs",
+                isOn: Binding(
+                    get: { viewModel.detectMeetingTabs },
+                    set: { newValue in
+                        Task { await viewModel.setDetectMeetingTabs(newValue) }
+                    }
+                )
+            )
+            Text(
+                "Also notify for a meeting open in Safari or a Chromium-based browser (Chrome, Edge, Brave, Arc…) while you are muted. macOS asks once to let Biscotti read each browser's tabs; addresses are only checked for meeting links."
+            )
+            .font(Tokens.metadataFont)
+            .foregroundStyle(Tokens.secondaryText)
+        }
+    }
+
+    var meetingPromptStyleBinding: Binding<MeetingPromptStyle> {
+        Binding(
+            get: { viewModel.meetingPromptStyle },
+            set: { newValue in
+                Task { await viewModel.setMeetingPromptStyle(newValue) }
             }
         )
     }

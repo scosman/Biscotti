@@ -23,4 +23,20 @@ public protocol MeetingCatalog: Sendable {
         location: String?,
         notes: String?
     ) -> (platform: String, url: URL)?
+
+    /// Whether `address` is itself a conference page: a conference link has
+    /// to be the start of the address (its own scheme, host and path), not
+    /// merely appear inside it, as it can in a search result or a redirect.
+    func isConferencePage(address: String) -> Bool
+}
+
+public extension MeetingCatalog {
+    /// Default built on `conferenceMatch`: accepts the address when the
+    /// link found in it is its prefix.
+    func isConferencePage(address: String) -> Bool {
+        guard let match = conferenceMatch(inURL: nil, location: address, notes: nil) else {
+            return false
+        }
+        return address.lowercased().hasPrefix(match.url.absoluteString.lowercased())
+    }
 }

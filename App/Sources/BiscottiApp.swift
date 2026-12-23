@@ -5,6 +5,7 @@ import Carbon
 import DesignSystem
 import MenuBarUI
 import Notifications
+import OfferOverlayUI
 import os
 import ServiceManagement
 import SwiftUI
@@ -281,6 +282,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
     var core: AppCore?
     var notificationService: NotificationService?
 
+    /// The floating prompt that offers to record (and shows the auto-stop
+    /// countdown) when the user prefers it to a notification.
+    private var offerOverlay: OfferOverlayController?
+
     /// OS-wide ⌘⇧R hotkey managed by a Carbon wrapper. Non-nil while
     /// the hotkey is registered; nil when unregistered or not yet built.
     private var globalRecordHotKey: GlobalHotKey?
@@ -462,6 +467,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             core = appCore
             notificationService = appCore.notifications
 
+            installOfferOverlay(on: appCore.notifications)
+
             launchState.shellViewModel = AppShellViewModel(core: appCore)
             launchState.shellViewModel?.onLaunchCompletion = { [weak self] in
                 self?.coreLaunchDidComplete()
@@ -494,6 +501,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             launchState.launchError = error.localizedDescription
         }
         logger.info("buildCore: done")
+    }
+
+    /// Gives the notification service the on-screen prompt. A button press
+    /// there goes through the same handler as a notification response,
+    /// except that it leaves the main window alone: the prompt exists so the
+    /// user can act without leaving the meeting, and opening the window
+    /// would also bring the Dock icon back.
+    @MainActor
+    private func installOfferOverlay(on notifications: NotificationService) {
+        let overlay = OfferOverlayController()
+        offerOverlay = overlay
+        notifications.offerPresenter = overlay
+        notifications.offerActionHandler = { [weak self] categoryID, actionID, userInfo in
+            self?.handleNotificationResponse(
+                categoryID: categoryID, actionID: actionID, userInfo: userInfo,
+                bringsWindowForward: false
+            )
+        }
     }
 
     /// Reads the "exit on window close" setting from the store and
@@ -614,11 +639,25 @@ extension AppDelegate {
         _: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        let categoryID = response.notification.request.content
-            .categoryIdentifier
-        let actionID = response.actionIdentifier
-        let userInfo = response.notification.request.content.userInfo
+        handleNotificationResponse(
+            categoryID: response.notification.request.content.categoryIdentifier,
+            actionID: response.actionIdentifier,
+            userInfo: response.notification.request.content.userInfo
+        )
+    }
 
+    /// Acts on a response to a Biscotti notification, or to the on-screen
+    /// prompt standing in for one: forwards the typed action to AppCore,
+    /// opens the join link for "Record & Join", and, when
+    /// `bringsWindowForward` is set, shows the main window where the action
+    /// calls for it.
+    @MainActor
+    func handleNotificationResponse(
+        categoryID: String,
+        actionID: String,
+        userInfo: [AnyHashable: Any],
+        bringsWindowForward: Bool = true
+    ) {
         let recognized = notificationService?.handleResponseValues(
             categoryID: categoryID,
             actionID: actionID,
@@ -642,7 +681,7 @@ extension AppDelegate {
         let isKeepRecording = actionID == "biscotti.action.keep-recording"
             || (actionID == UNNotificationDefaultActionIdentifier
                 && categoryID == "biscotti.stop-countdown")
-        if isAdHocRecord || isKeepRecording {
+        if bringsWindowForward, isAdHocRecord || isKeepRecording {
             showMainWindow()
         }
     }

@@ -48,6 +48,16 @@ public struct BundledMeetingCatalog: MeetingCatalog {
         return nil
     }
 
+    /// Tries every pattern anchored at the start of the address, so an
+    /// address that begins with one platform's link is recognised even when
+    /// its query carries another platform's link.
+    public func isConferencePage(address: String) -> Bool {
+        let range = NSRange(address.startIndex..., in: address)
+        return Self.compiledPatterns.contains { entry in
+            entry.regex.firstMatch(in: address, options: .anchored, range: range) != nil
+        }
+    }
+
     // MARK: - Private
 
     private func matchInText(_ text: String) -> (platform: String, url: URL)? {
@@ -93,6 +103,27 @@ public struct BundledMeetingCatalog: MeetingCatalog {
         "com.google.Chrome",
         "com.apple.Safari",
         "company.thebrowser.Browser",
+        "com.brave.Browser",
+        "com.microsoft.edgemac",
+        "com.vivaldi.Vivaldi",
+        "com.operasoftware.Opera",
+        "org.chromium.Chromium",
+        "ai.perplexity.comet",
+        "org.mozilla.firefox",
+
+        // Chromium-based browsers run audio in a "<Browser> Helper" process
+        // whose bundle ID is the browser's plus ".helper". Read from the
+        // app bundles for Chrome, Chromium and Comet; the others follow the
+        // same Chromium convention (not verified on hardware).
+        "com.google.Chrome.helper",
+        "company.thebrowser.Browser.helper",
+        "company.thebrowser.browser.helper",
+        "com.brave.Browser.helper",
+        "com.microsoft.edgemac.helper",
+        "com.vivaldi.Vivaldi.helper",
+        "com.operasoftware.Opera.helper",
+        "org.chromium.Chromium.helper",
+        "ai.perplexity.comet.helper",
 
         // System helpers (audio-routing daemons)
         "com.apple.avconferenced",
@@ -118,12 +149,28 @@ public struct BundledMeetingCatalog: MeetingCatalog {
         "com.hnc.Discord": "Discord",
         "com.apple.FaceTime": "FaceTime",
         "com.apple.Safari": "Safari",
-        "company.thebrowser.Browser": "Arc Browser"
+        "company.thebrowser.Browser": "Arc Browser",
+        "com.brave.Browser": "Brave",
+        "com.microsoft.edgemac": "Microsoft Edge",
+        "com.vivaldi.Vivaldi": "Vivaldi",
+        "com.operasoftware.Opera": "Opera",
+        "org.chromium.Chromium": "Chromium",
+        "ai.perplexity.comet": "Comet",
+        "org.mozilla.firefox": "Firefox"
     ]
 
     /// Helper-process to user-facing parent mapping.
     private static let helperToParent: [String: String] = [
         "com.apple.WebKit.GPU": "com.apple.Safari",
+        "com.google.Chrome.helper": "com.google.Chrome",
+        "company.thebrowser.Browser.helper": "company.thebrowser.Browser",
+        "company.thebrowser.browser.helper": "company.thebrowser.Browser",
+        "com.brave.Browser.helper": "com.brave.Browser",
+        "com.microsoft.edgemac.helper": "com.microsoft.edgemac",
+        "com.vivaldi.Vivaldi.helper": "com.vivaldi.Vivaldi",
+        "com.operasoftware.Opera.helper": "com.operasoftware.Opera",
+        "org.chromium.Chromium.helper": "org.chromium.Chromium",
+        "ai.perplexity.comet.helper": "ai.perplexity.comet",
         "com.apple.avconferenced": "com.apple.FaceTime",
         "com.tinyspeck.slackmacgap.helper": "com.tinyspeck.slackmacgap",
         "com.microsoft.teams2.modulehost": "com.microsoft.teams2",
@@ -140,8 +187,10 @@ public struct BundledMeetingCatalog: MeetingCatalog {
     private static let compiledPatterns: [CompiledPattern] = {
         let patterns: [(String, String)] = [
             // Zoom: join-path prefixes; ID/slug unconstrained — matches numeric IDs and name-join links
-            ("Zoom", #"https?://[\w.-]*\.?zoom\.us/(?:j|my|w|s|wc)/[^\s]+"#),
-            ("Zoom", #"https?://[\w.-]*\.?zoomgov\.com/(?:j|my|w|s|wc)/[^\s]+"#),
+            // The host is zoom.us or a dot-delimited subdomain of it, so
+            // look-alikes such as notzoom.us do not match.
+            ("Zoom", #"https?://(?:[\w-]+\.)*zoom\.us/(?:j|my|w|s|wc)/[^\s]+"#),
+            ("Zoom", #"https?://(?:[\w-]+\.)*zoomgov\.com/(?:j|my|w|s|wc)/[^\s]+"#),
 
             // Google Meet: 3-4-3 code or /lookup/<nickname>
             ("Google Meet", #"https?://meet\.google\.com/(?:lookup/[^\s]+|[a-z]{3}-[a-z]{4}-[a-z]{3})"#),

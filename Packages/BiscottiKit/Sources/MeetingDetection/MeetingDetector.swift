@@ -27,11 +27,14 @@ private struct AppCallState {
     var phase: CallPhase = .idle
 }
 
-/// OR-merges the mic (input) flag across processes sharing a parent app.
+/// OR-merges the in-call signal across processes sharing a parent app.
 ///
-/// Detection keys on the microphone ONLY. Output is intentionally not a
-/// signal: far too many non-meeting apps play audio. A watch-listed app
-/// *holding the mic*, persistently, is the meeting signal.
+/// The signal is the microphone: a watch-listed app *holding the mic*,
+/// persistently, is in a meeting. Output is intentionally not a signal: far
+/// too many non-meeting apps play audio. A browser additionally counts as
+/// in a call while it has a meeting page open (see
+/// `setBrowsersWithMeetingTab`), which covers a call joined muted, where
+/// the browser never takes the mic.
 private struct MergedFlags {
     let app: DetectedApp
     var mic: Bool
@@ -77,6 +80,15 @@ public final class MeetingDetector {
     private var diagnosticsContinuation: AsyncStream<DetectionDiagnostic>.Continuation?
     private var appStates: [String: AppCallState] = [:]
     private var debounceTasks: [String: Task<Void, Never>] = [:]
+
+    /// The most recent audio snapshot, kept so a change in
+    /// `browsersWithMeetingTab` can be applied without waiting for the next
+    /// audio notification.
+    private var lastSnapshot: [AudioProcess] = []
+
+    /// Browsers (parent bundle IDs) that currently have a meeting page
+    /// open. Empty unless something calls `setBrowsersWithMeetingTab`.
+    private var browsersWithMeetingTab: Set<String> = []
 
     /// The non-self processes using the mic in the previous snapshot.
     /// Used to detect the >=1 -> 0 transition (and to log set changes).
@@ -204,6 +216,26 @@ public final class MeetingDetector {
         return nonSelfMicUsers.isEmpty
     }
 
+    /// Tells the detector which browsers have a meeting page open right now.
+    ///
+    /// A listed browser counts as in a call even without the microphone, so
+    /// a meeting joined muted is detected. The signal goes through the same
+    /// per-app state machine as the mic: it is debounced the same way, and a
+    /// browser that has both a meeting page and the mic produces one
+    /// `.started`, not two. Pass an empty set to drop the signal.
+    public func setBrowsersWithMeetingTab(_ bundleIDs: Set<String>) {
+        guard bundleIDs != browsersWithMeetingTab else { return }
+        browsersWithMeetingTab = bundleIDs
+        guard observeTask != nil else { return }
+        feedCallSignals(from: lastSnapshot)
+    }
+
+    /// Whether any browser currently has a meeting page open (always false
+    /// unless something feeds `setBrowsersWithMeetingTab`).
+    public var hasBrowserWithMeetingTab: Bool {
+        !browsersWithMeetingTab.isEmpty
+    }
+
     /// Reads the activity state now and returns the apps using audio (see
     /// `AudioApps.bundleIDs`). Works whether or not the detector is running.
     public func currentAudioAppBundleIDs() async -> [String] {
@@ -241,6 +273,7 @@ public final class MeetingDetector {
             }
         }
         appStates.removeAll()
+        lastSnapshot = []
         nonSelfMicUsers = []
         micUsersDroppedAt = nil
         awaitingMicUsersResume = false
@@ -259,6 +292,13 @@ public final class MeetingDetector {
         // .micUsersResumed when users return after that event.
         updateMicUserTracking(snapshot)
 
+        lastSnapshot = snapshot
+        feedCallSignals(from: snapshot)
+    }
+
+    /// Derives each watch-listed app's in-call signal from `snapshot` and
+    /// the meeting-tab set, and feeds the per-app state machines.
+    private func feedCallSignals(from snapshot: [AudioProcess]) {
         // Step 1 & 2: Filter to watchlist, resolve helpers, OR-merge the
         // mic flag for processes that share a parent.
         var merged: [String: MergedFlags] = [:]
@@ -284,7 +324,19 @@ public final class MeetingDetector {
             }
         }
 
-        // Step 3: Feed per-app state machines (mic signal only).
+        // A browser with a meeting page open is in a call, mic or not.
+        for browserID in browsersWithMeetingTab {
+            let name = catalog.displayName(forBundleID: browserID) ?? browserID
+            merged[
+                browserID,
+                default: MergedFlags(
+                    app: DetectedApp(bundleID: browserID, displayName: name),
+                    mic: false
+                )
+            ].mic = true
+        }
+
+        // Step 3: Feed per-app state machines.
         for (parentID, flags) in merged {
             feedStateMachine(parentID: parentID, app: flags.app, mic: flags.mic)
         }

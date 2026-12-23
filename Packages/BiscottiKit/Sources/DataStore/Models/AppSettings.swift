@@ -45,12 +45,22 @@ import SwiftData
         set { ignoredMeetingAppsData = (try? JSONEncoder().encode(newValue)) ?? Data() }
     }
 
+    /// Whether a meeting page open in a browser tab counts as a meeting,
+    /// so a call joined muted is detected. Off by default: reading tab
+    /// addresses needs the user's permission to control each browser.
+    public var detectMeetingTabs: Bool = false
+
     /// Whether recording auto-stops when all mic users leave.
     public var stopRecordingAutomatically: Bool = true
 
     /// Raw string backing for `CalendarNotificationMode`. Stored as a
     /// String for SwiftData safety (same pattern as other enum-backed fields).
     public var calendarNotificationModeRaw: String = "allMeetings"
+
+    /// Raw string backing for `MeetingPromptStyle`: whether offers to record
+    /// and the auto-stop countdown appear as an on-screen prompt or as a
+    /// macOS notification.
+    public var meetingPromptStyleRaw: String = "overlay"
 
     /// Whether the user has completed the onboarding wizard.
     public var onboardingComplete: Bool = false
@@ -140,7 +150,9 @@ import SwiftData
         monitorForMeetings: Bool = true,
         ignoredMeetingApps: [String] = [],
         stopRecordingAutomatically: Bool = true,
+        detectMeetingTabs: Bool = false,
         calendarNotificationModeRaw: String = "allMeetings",
+        meetingPromptStyleRaw: String = "overlay",
         onboardingComplete: Bool = false,
         enabledCalendarIDs: Set<String>? = nil,
         aiAnalysisEnabled: Bool = true,
@@ -162,7 +174,9 @@ import SwiftData
         self.monitorForMeetings = monitorForMeetings
         ignoredMeetingAppsData = (try? JSONEncoder().encode(ignoredMeetingApps)) ?? Data()
         self.stopRecordingAutomatically = stopRecordingAutomatically
+        self.detectMeetingTabs = detectMeetingTabs
         self.calendarNotificationModeRaw = calendarNotificationModeRaw
+        self.meetingPromptStyleRaw = meetingPromptStyleRaw
         self.onboardingComplete = onboardingComplete
         if let enabledCalendarIDs {
             enabledCalendarIDsData = (try? JSONEncoder().encode(Array(enabledCalendarIDs).sorted())) ?? Data()

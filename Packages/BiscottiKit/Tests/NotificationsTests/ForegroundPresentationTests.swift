@@ -25,6 +25,32 @@ struct ForegroundPresentationTests {
         #expect(!options.contains(.sound))
     }
 
+    @Test("A quiet notification goes to Notification Center only, without a banner")
+    @MainActor
+    func foregroundQuietNotificationIsListOnly() async throws {
+        let fake = FakeNotificationCenter()
+        let service = NotificationService(provider: fake)
+        let presenter = FakeOfferPresenter()
+        service.offerPresenter = presenter
+        service.presentsOffersAsOverlay = true
+
+        // An overlay offer that times out is re-delivered quietly.
+        await service.present(.adHocDetected(bundleID: "us.zoom.xos", appName: "Zoom"))
+        let prompt = try #require(presenter.shown.first)
+        presenter.finish(prompt.id, with: .timedOut)
+        for _ in 0 ..< 200 where fake.addedRequests.isEmpty {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+
+        let request = try #require(fake.addedRequests.first)
+        let notification = try #require(UNNotification(
+            coder: FakeNotificationCoder(request: request)
+        ))
+        let options = service.foregroundPresentationOptions(for: notification)
+        #expect(options.contains(.list))
+        #expect(!options.contains(.banner))
+    }
+
     @Test("Countdown shows banner without sound (only UI for Keep Recording)")
     @MainActor
     func foregroundCountdownShowsBannerWithoutSound() async throws {

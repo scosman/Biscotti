@@ -477,9 +477,9 @@ extension NotificationService {
     ///
     /// Submissions for one identifier run one after another (see
     /// `startFallback`), so by the time this returns the state for the
-    /// identifier is settled: either this offer's request is in place, or it
-    /// was cancelled and its request is gone, or a newer offer is waiting to
-    /// replace it.
+    /// identifier is settled: either this offer's request is in place and
+    /// tracked, or the offer was cancelled and its request is gone. A newer
+    /// offer waiting behind it then posts its own.
     private func postFallback(
         for kind: NotificationKind, identifier: String, generation: Int
     ) async {
@@ -508,14 +508,15 @@ extension NotificationService {
             if case .adHocDetected = kind {
                 presentedAdHocIDs.insert(identifier)
             }
-        } else if pendingFallbacks[identifier] == nil {
-            // Cancelled while it was being submitted, and no newer offer is
-            // waiting: take the request back out.
+        } else {
+            // Cancelled while it was being submitted: take the request back
+            // out, whether or not a newer offer is waiting. Nothing newer
+            // can have been posted yet, and leaving this one for the newer
+            // offer to replace would strand it if that offer is cancelled
+            // before its turn.
             provider.removePendingRequests(withIdentifiers: [identifier])
             provider.removeDeliveredNotifications(withIdentifiers: [identifier])
         }
-        // Otherwise a newer offer is waiting behind this submission and
-        // will replace the request when it runs.
     }
 
     /// Removes overlay offers matching `isIncluded` from the screen, and

@@ -460,10 +460,11 @@ struct OfferOverlayOverlapTests {
         center.release()
         await service.waitForPendingFallbacks()
 
-        // Old request posted, then replaced by the newer offer's; nothing
-        // was taken back out, because a newer offer was waiting.
+        // The cancelled offer's request landed and was taken back out, then
+        // the newer offer posted its own.
         #expect(center.addedIdentifiers == [context.promptID, context.promptID])
-        #expect(center.removedDelivered.count == removalsBeforeRelease)
+        #expect(center.removedDelivered.count == removalsBeforeRelease + 1)
+        #expect(center.removedDelivered.last == [context.promptID])
 
         // The surviving notification is the newer offer's and is tracked.
         await service.cancelAdHocDetected()

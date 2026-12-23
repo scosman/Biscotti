@@ -65,6 +65,12 @@ public extension Notification.Name {
         "net.scosman.biscotti.stopRecordingAutomaticallyDidChange"
     )
 
+    /// Posted after the automatic Markdown export folder is set or cleared.
+    /// AppCore observes this to refresh its cached folder.
+    static let autoExportMarkdownDirectoryDidChange = Notification.Name(
+        "net.scosman.biscotti.autoExportMarkdownDirectoryDidChange"
+    )
+
     /// Posted after the "MCP server" setting is toggled. AppCore observes
     /// this to start/stop the MCP server live, without a restart.
     static let mcpServerEnabledDidChange = Notification.Name(
@@ -277,6 +283,9 @@ public final class AppCore {
     /// auto-stop countdown fires when mic users leave.
     public private(set) var stopRecordingAutomatically = true
 
+    /// Cached folder for the automatic Markdown export. `nil` means off.
+    public private(set) var autoExportMarkdownDirectory: String?
+
     // MARK: - Child services (publicly readable for the UI layer)
 
     /// The persistent store.
@@ -385,6 +394,12 @@ public final class AppCore {
     /// Observes notification setting changes to refresh cached values.
     private var notificationSettingsObserverTasks: [Task<Void, Never>] = []
 
+    /// The latest automatic Markdown export per meeting. Each export awaits
+    /// the one before it, so awaiting the latest means the whole chain is
+    /// done. An entry is removed when its export finishes. Tests await these
+    /// (`awaitPendingAutoExport`); nothing else reads this.
+    @ObservationIgnored var autoExportTasks: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
+
     /// Auto-stop countdown duration in seconds.
     private let autoStopSeconds = 10
 
@@ -492,6 +507,7 @@ public final class AppCore {
         // Refresh cached summaries so the sidebar reflects any title or
         // metadata changes made by transcription and AI enhancements.
         await reloadSummaries()
+        autoExportMarkdownIfNeeded(meetingID: entry.meetingID)
     }
 
     // MARK: - Lifecycle
@@ -1076,6 +1092,7 @@ extension AppCore {
         ignoredMeetingApps = Set(settings.ignoredMeetingApps)
         calendarNotificationMode = settings.calendarNotificationMode
         stopRecordingAutomatically = settings.stopRecordingAutomatically
+        autoExportMarkdownDirectory = settings.autoExportMarkdownDirectory
     }
 
     /// Starts async observers that refresh cached notification settings
@@ -1103,6 +1120,9 @@ extension AppCore {
             },
             settingsObserverTask(for: .stopRecordingAutomaticallyDidChange) { [weak self] in
                 self?.stopRecordingAutomatically = $0.stopRecordingAutomatically
+            },
+            settingsObserverTask(for: .autoExportMarkdownDirectoryDidChange) { [weak self] in
+                self?.autoExportMarkdownDirectory = $0.autoExportMarkdownDirectory
             },
             settingsObserverTask(for: .mcpServerEnabledDidChange) { [weak self] in
                 await self?.mcpServer.applyEnabled($0.mcpServerEnabled)
@@ -1259,6 +1279,14 @@ package extension AppCore {
     /// Waits for the post-processing queue to drain.
     func awaitPendingTranscription() async {
         await postProcessing.awaitIdle()
+    }
+
+    /// Waits for every in-flight automatic Markdown export to finish,
+    /// including ones that decided to skip.
+    func awaitPendingAutoExport() async {
+        for entry in Array(autoExportTasks.values) {
+            await entry.task.value
+        }
     }
 
     /// Injects an `AutoStopState` for tests that need to verify the

@@ -15,12 +15,15 @@ extension SettingsView {
     static let importRowSubtitle = "Import meetings from other apps, via CSV."
     static let exportRowTitle = "Export Meetings"
     static let exportRowSubtitle = "Export all meetings to CSV."
+    static let autoExportRowTitle = "Automatic Markdown Export"
+    static let autoExportRowSubtitle = "Save each meeting as a .md file in a folder after it finishes processing."
     static let learnMoreTitle = "Learn more"
 
     var importExportSection: some View {
         Section(Self.sectionTitles[5]) {
             importMeetingsRow
             exportMeetingsRow
+            autoExportMarkdownRow
         }
         .alert(
             viewModel.importAlert?.title ?? "",
@@ -75,6 +78,45 @@ extension SettingsView {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(viewModel.importExportBusy)
+            }
+        }
+    }
+
+    /// Automatic Markdown export: shows the chosen folder (or "Off") and
+    /// lets the user pick a folder or turn the feature off.
+    private var autoExportMarkdownRow: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: Tokens.spacingXS) {
+                Text(Self.autoExportRowTitle)
+                learnMoreSubtitle(Self.autoExportRowSubtitle)
+                if let path = viewModel.autoExportMarkdownDirectory {
+                    Text(path)
+                        .font(Tokens.metadataFont)
+                        .foregroundStyle(Tokens.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } else {
+                    Text("Off")
+                        .font(Tokens.metadataFont)
+                        .foregroundStyle(Tokens.secondaryText)
+                }
+            }
+
+            Spacer()
+
+            HStack(spacing: Tokens.spacingSM) {
+                if viewModel.autoExportMarkdownDirectory != nil {
+                    Button("Turn Off") {
+                        Task { await viewModel.turnOffAutoExport() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                Button(viewModel.autoExportMarkdownDirectory == nil ? "Choose Folder…" : "Change…") {
+                    Task { await viewModel.chooseAutoExportDirectory() }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         }
     }

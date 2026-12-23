@@ -395,3 +395,23 @@ extension SettingsViewModel {
         static let deleteImportedNoneBody = "No imported meetings to delete."
     }
 #endif
+
+// MARK: - Automatic export folder panel
+
+extension SettingsViewModel {
+    /// Live folder picker for the automatic Markdown export. Directories
+    /// only; the chosen folder's path is saved, and the folder is created
+    /// on demand by the exporter if it does not exist yet.
+    @MainActor
+    static func presentAutoExportDirectoryPanel() -> URL? {
+        let panel = NSOpenPanel()
+        panel.prompt = "Choose"
+        panel.message = "Choose a folder for automatic Markdown exports."
+        panel.allowsMultipleSelection = false
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
+    }
+}

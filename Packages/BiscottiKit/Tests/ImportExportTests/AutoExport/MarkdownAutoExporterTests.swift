@@ -240,5 +240,8 @@ struct MarkdownAutoExporterTests {
         let linkInBody = "---\ntags: []\n---\nbiscotti_url: \"biscotti://meeting/\(fixedID.uuidString)\""
         #expect(MarkdownAutoExporter.frontmatterMeetingID(of: linkInBody) == nil)
         #expect(MarkdownAutoExporter.frontmatterMeetingID(of: "no frontmatter") == nil)
+
+        let crlf = "---\r\nbiscotti_url: \"biscotti://meeting/\(fixedID.uuidString)\"\r\n---\r\nbody"
+        #expect(MarkdownAutoExporter.frontmatterMeetingID(of: crlf) == fixedID)
     }
 }

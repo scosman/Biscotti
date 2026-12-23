@@ -99,7 +99,8 @@ struct AppCoreAutoExportTests {
             Issue.record("expected transcription to complete for the imported meeting")
             return
         }
-        try await Task.sleep(for: .milliseconds(300))
+        // Wait for the export attempt itself (it skips imports), not a fixed delay.
+        await fix.core.awaitPendingAutoExport()
         #expect(!FileManager.default.fileExists(atPath: dir.path))
     }
 }

@@ -108,7 +108,10 @@ public enum MarkdownAutoExporter {
     /// field of its YAML frontmatter. UUIDs elsewhere in the file (summary,
     /// notes) do not count.
     static func frontmatterMeetingID(of contents: String) -> UUID? {
-        let lines = contents.split(separator: "\n", omittingEmptySubsequences: false)
+        // Split on "\n" only: `components` splits "\r\n" too (leaving a trailing
+        // "\r", which the trimming below removes), where `split` would keep
+        // "\r\n" as one Character and miss every line of a CRLF file.
+        let lines = contents.components(separatedBy: "\n")
         guard let first = lines.first,
               first.trimmingCharacters(in: .whitespacesAndNewlines) == "---"
         else { return nil }

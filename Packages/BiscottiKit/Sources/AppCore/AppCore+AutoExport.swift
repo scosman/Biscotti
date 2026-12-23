@@ -29,7 +29,9 @@ extension AppCore {
         let store = self.store
         let timeZone = sendEnvironment.timeZone()
 
-        Task.detached(priority: .utility) {
+        let token = UUID()
+        autoExportTasks[token] = Task.detached(priority: .utility) { [weak self] in
+            defer { Task { @MainActor in self?.autoExportTasks[token] = nil } }
             do {
                 guard let directoryPath = try await store.settings().autoExportMarkdownDirectory,
                       !directoryPath.isEmpty

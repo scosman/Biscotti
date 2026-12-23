@@ -85,6 +85,12 @@ struct AppCoreAutoExportTests {
         let scan = await fix.core.scanMeetingImport(at: csv)
         _ = try await fix.core.commitMeetingImport(scan)
         let importedID = scan.drafts[0].meetingID
+        // The CSV import has no audio, so give it a track; otherwise
+        // transcription fails before it can complete.
+        try await fix.store.attachAudio(
+            [AudioFileRef(role: .system, path: "/tmp/test/system.aac", byteSize: 2048, isPresent: true)],
+            to: importedID
+        )
 
         fix.core.postProcessing.enqueue(importedID, kind: .transcribe)
         await fix.core.awaitPendingTranscription()

@@ -18,6 +18,7 @@ struct MarkdownAutoExporterTests {
     private func source(
         title: String = "Weekly Sync",
         summary: String = "Done.",
+        notes: String = "",
         id: UUID? = nil
     ) -> ExportSource {
         ExportSource(
@@ -26,7 +27,7 @@ struct MarkdownAutoExporterTests {
             start: fixedDate,
             durationMinutes: 30,
             summary: summary,
-            notes: "",
+            notes: notes,
             tags: []
         )
     }
@@ -131,5 +132,113 @@ struct MarkdownAutoExporterTests {
         let written = try String(contentsOf: url, encoding: .utf8)
         #expect(written.contains("new"))
         #expect(!written.contains("old"))
+    }
+
+    @Test("A UUID in the notes does not make a file count as that meeting's export")
+    func notesMentioningAnotherMeetingDoNotConfuseOwnership() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Meeting A links to meeting B in its notes.
+        let linking = MarkdownAutoExporter.makeFile(
+            source(
+                summary: "A",
+                notes: "See biscotti://meeting/\(otherID.uuidString)",
+                id: fixedID
+            ),
+            timeZone: timeZone
+        )
+        let aURL = try MarkdownAutoExporter.write(linking, toDirectory: dir)
+        let other = MarkdownAutoExporter.makeFile(
+            source(summary: "B", id: otherID), timeZone: timeZone
+        )
+        let bURL = try MarkdownAutoExporter.write(other, toDirectory: dir)
+
+        #expect(aURL != bURL)
+        #expect(bURL.lastPathComponent == "Weekly Sync 2026-10-21 \(otherID.uuidString).md")
+        #expect(try String(contentsOf: aURL, encoding: .utf8).contains("A"))
+        #expect(try String(contentsOf: bURL, encoding: .utf8).contains("B"))
+    }
+
+    @Test("A re-run keeps its suffixed name even after the plain file is deleted")
+    func rerunReusesOwnedSuffixWhenPlainNameFreed() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let plainURL = try MarkdownAutoExporter.write(
+            MarkdownAutoExporter.makeFile(source(), timeZone: timeZone), toDirectory: dir
+        )
+        let suffixedURL = try MarkdownAutoExporter.write(
+            MarkdownAutoExporter.makeFile(source(summary: "old", id: otherID), timeZone: timeZone),
+            toDirectory: dir
+        )
+        try FileManager.default.removeItem(at: plainURL)
+
+        let url = try MarkdownAutoExporter.write(
+            MarkdownAutoExporter.makeFile(source(summary: "new", id: otherID), timeZone: timeZone),
+            toDirectory: dir
+        )
+
+        #expect(url == suffixedURL)
+        let entries = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        #expect(entries == [suffixedURL.lastPathComponent])
+        #expect(try String(contentsOf: url, encoding: .utf8).contains("new"))
+    }
+
+    @Test("A foreign file at the suffixed name is never overwritten")
+    func foreignFileAtSuffixedNameIsKept() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        // Plain name taken by meeting A; the suffixed name by an unrelated file.
+        let first = MarkdownAutoExporter.makeFile(source(), timeZone: timeZone)
+        try MarkdownAutoExporter.write(first, toDirectory: dir)
+        let other = MarkdownAutoExporter.makeFile(source(id: otherID), timeZone: timeZone)
+        let foreign = dir.appendingPathComponent("Weekly Sync 2026-10-21 \(otherID.uuidString).md")
+        try Data("unrelated".utf8).write(to: foreign)
+
+        #expect(throws: (any Error).self) {
+            try MarkdownAutoExporter.write(other, toDirectory: dir)
+        }
+        #expect(try String(contentsOf: foreign, encoding: .utf8) == "unrelated")
+    }
+
+    @Test("A long non-ASCII title still produces a filename within 255 bytes, date and suffix included")
+    func longNonASCIITitleFitsFileNameLimit() {
+        let title = String(repeating: "会", count: 200)
+        let file = MarkdownAutoExporter.makeFile(source(title: title), timeZone: timeZone)
+
+        #expect(file.fileName.utf8.count <= 255)
+        let suffixed = "\(file.baseName) \(fixedID.uuidString).md"
+        #expect(suffixed.utf8.count <= 255)
+        #expect(file.baseName.hasSuffix(" 2026-10-21"))
+    }
+
+    @Test("Writes for different meetings with the same title never overwrite each other when concurrent")
+    func concurrentWritesKeepEveryMeeting() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let ids = (0 ..< 8).map { _ in UUID() }
+        let files = ids.map {
+            MarkdownAutoExporter.makeFile(source(summary: $0.uuidString, id: $0), timeZone: timeZone)
+        }
+        DispatchQueue.concurrentPerform(iterations: files.count) { index in
+            _ = try? MarkdownAutoExporter.write(files[index], toDirectory: dir)
+        }
+
+        let entries = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        #expect(entries.count == ids.count)
+    }
+
+    @Test("frontmatterMeetingID reads only the biscotti_url field of the frontmatter")
+    func frontmatterMeetingIDParsing() {
+        let withLink = "---\nbiscotti_url: \"biscotti://meeting/\(fixedID.uuidString)\"\n---\nbody"
+        #expect(MarkdownAutoExporter.frontmatterMeetingID(of: withLink) == fixedID)
+
+        let linkInBody = "---\ntags: []\n---\nbiscotti_url: \"biscotti://meeting/\(fixedID.uuidString)\""
+        #expect(MarkdownAutoExporter.frontmatterMeetingID(of: linkInBody) == nil)
+        #expect(MarkdownAutoExporter.frontmatterMeetingID(of: "no frontmatter") == nil)
     }
 }

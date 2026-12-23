@@ -12,15 +12,18 @@ extension AppCore {
     /// The write runs in a detached task, so it never delays the queue. Errors
     /// are logged and never surface to the caller.
     ///
-    /// The cached folder is only a cheap early-out. The task re-reads the
-    /// persisted setting before writing, so a Turn Off that was saved but not
-    /// yet propagated to the cache still stops exports that start after it.
+    /// The folder is read from the persisted setting, never from the cached
+    /// copy: the cache can lag a just-saved change in either direction (a
+    /// stale nil would drop an enabled export, a stale path would keep
+    /// writing after Turn Off). It is read once to skip early and again right
+    /// before the write, so a change made while the meeting was being read
+    /// still applies.
+    ///
+    /// Exports for the same meeting are chained: each waits for the previous
+    /// one, so an older snapshot can never overwrite a newer file.
     func autoExportMarkdownIfNeeded(meetingID: UUID) {
         let logger = Logger(subsystem: "net.scosman.biscotti", category: "AutoExport")
 
-        guard let cachedPath = autoExportMarkdownDirectory, !cachedPath.isEmpty else {
-            return
-        }
         guard transcription.jobs[meetingID] == .completed else {
             logger.debug("auto-export skipped: transcription did not complete")
             return
@@ -28,18 +31,23 @@ extension AppCore {
 
         let store = self.store
         let timeZone = sendEnvironment.timeZone()
+        let previous = autoExportTasks[meetingID]?.task
 
         let token = UUID()
-        autoExportTasks[token] = Task.detached(priority: .utility) { [weak self] in
-            defer { Task { @MainActor in self?.autoExportTasks[token] = nil } }
+        let task = Task.detached(priority: .utility) { [weak self] in
+            defer {
+                Task { @MainActor in
+                    if self?.autoExportTasks[meetingID]?.token == token {
+                        self?.autoExportTasks[meetingID] = nil
+                    }
+                }
+            }
+            await previous?.value
             do {
-                guard let directoryPath = try await store.settings().autoExportMarkdownDirectory,
-                      !directoryPath.isEmpty
-                else {
-                    logger.debug("auto-export skipped: turned off before the export started")
+                guard try await persistedAutoExportDirectory(store) != nil else {
+                    logger.debug("auto-export skipped: automatic export is off")
                     return
                 }
-                let directory = URL(fileURLWithPath: directoryPath, isDirectory: true)
                 if let batch = try await store.meetingImportBatch(id: meetingID) {
                     logger.debug("auto-export skipped: meeting is from import batch \(batch)")
                     return
@@ -51,11 +59,28 @@ extension AppCore {
                 let file = MarkdownAutoExporter.makeFile(
                     ExportSource(detail: detail), timeZone: timeZone
                 )
+                // Re-read just before writing: Turn Off or a new folder may
+                // have been saved while the meeting was being read.
+                guard let directory = try await persistedAutoExportDirectory(store) else {
+                    logger.debug("auto-export skipped: turned off before the write")
+                    return
+                }
                 let url = try MarkdownAutoExporter.write(file, toDirectory: directory)
-                logger.info("auto-exported meeting to \(url.lastPathComponent, privacy: .public)")
+                // Filenames carry the meeting title, so they stay private in the log.
+                logger.info("auto-exported meeting to \(url.lastPathComponent, privacy: .private)")
             } catch {
                 logger.error("auto-export failed: \(error.localizedDescription)")
             }
         }
+        autoExportTasks[meetingID] = (token, task)
     }
+}
+
+/// The export folder from the persisted settings, or nil when the export
+/// is off.
+private func persistedAutoExportDirectory(_ store: DataStore) async throws -> URL? {
+    guard let path = try await store.settings().autoExportMarkdownDirectory, !path.isEmpty else {
+        return nil
+    }
+    return URL(fileURLWithPath: path, isDirectory: true)
 }

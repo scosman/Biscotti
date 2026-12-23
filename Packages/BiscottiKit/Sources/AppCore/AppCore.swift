@@ -394,10 +394,11 @@ public final class AppCore {
     /// Observes notification setting changes to refresh cached values.
     private var notificationSettingsObserverTasks: [Task<Void, Never>] = []
 
-    /// In-flight automatic Markdown exports, keyed by a per-export token and
-    /// removed when each finishes. Only tests await them
+    /// The latest automatic Markdown export per meeting. Each export awaits
+    /// the one before it, so awaiting the latest means the whole chain is
+    /// done. An entry is removed when its export finishes. Tests await these
     /// (`awaitPendingAutoExport`); nothing else reads this.
-    @ObservationIgnored var autoExportTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored var autoExportTasks: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
 
     /// Auto-stop countdown duration in seconds.
     private let autoStopSeconds = 10
@@ -1283,8 +1284,8 @@ package extension AppCore {
     /// Waits for every in-flight automatic Markdown export to finish,
     /// including ones that decided to skip.
     func awaitPendingAutoExport() async {
-        for task in Array(autoExportTasks.values) {
-            await task.value
+        for entry in Array(autoExportTasks.values) {
+            await entry.task.value
         }
     }
 

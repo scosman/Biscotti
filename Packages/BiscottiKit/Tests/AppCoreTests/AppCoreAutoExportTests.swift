@@ -37,6 +37,40 @@ struct AppCoreAutoExportTests {
         #expect(names.first?.hasSuffix(".md") == true)
     }
 
+    @Test("Exports when the folder is saved but the cached value is still unset")
+    func exportsWhenCacheIsStale() async throws {
+        let fix = try makeCoreFixture(testName: "AutoExportStaleCache")
+        defer { fix.cleanup() }
+        let dir = fix.storageRoot.appendingPathComponent("exports", isDirectory: true)
+        // Saved, but loadNotificationSettings is deliberately not called.
+        try await fix.store.updateSettings { $0.autoExportMarkdownDirectory = dir.path }
+
+        let id = try await fix.createMeetingWithAudio(title: "Stale cache")
+        fix.core.postProcessing.enqueue(id, kind: .transcribe)
+        await fix.core.awaitPendingTranscription()
+
+        let names = try await Self.files(in: dir)
+        #expect(names.count == 1)
+    }
+
+    @Test("Does nothing when the setting was turned off but the cached value is still set")
+    func skipsWhenTurnedOffButCacheIsStale() async throws {
+        let fix = try makeCoreFixture(testName: "AutoExportStaleOff")
+        defer { fix.cleanup() }
+        let dir = fix.storageRoot.appendingPathComponent("exports", isDirectory: true)
+        try await fix.store.updateSettings { $0.autoExportMarkdownDirectory = dir.path }
+        fix.core.loadNotificationSettings(from: try await fix.store.settings())
+        // Turn Off saved; the cache refresh has not happened yet.
+        try await fix.store.updateSettings { $0.autoExportMarkdownDirectory = nil }
+
+        let id = try await fix.createMeetingWithAudio(title: "Stale off")
+        fix.core.postProcessing.enqueue(id, kind: .transcribe)
+        await fix.core.awaitPendingTranscription()
+        await fix.core.awaitPendingAutoExport()
+
+        #expect(!FileManager.default.fileExists(atPath: dir.path))
+    }
+
     @Test("Does nothing when the folder is not set")
     func skipsWhenOff() async throws {
         let fix = try makeCoreFixture(testName: "AutoExportOff")
@@ -47,6 +81,7 @@ struct AppCoreAutoExportTests {
         fix.core.postProcessing.enqueue(id, kind: .transcribe)
         await fix.core.awaitPendingTranscription()
 
+        await fix.core.awaitPendingAutoExport()
         #expect(!FileManager.default.fileExists(atPath: dir.path))
     }
 

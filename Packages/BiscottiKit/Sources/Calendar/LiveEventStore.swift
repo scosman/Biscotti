@@ -53,7 +53,7 @@ public final class LiveEventStore: EventStoreProviding, @unchecked Sendable {
                 calendars: ekCalendars
             )
             let events = store.events(matching: predicate)
-            return events.map { Self.mapEvent($0) }
+            return events.compactMap { Self.mapEvent($0) }
         }
     }
 
@@ -67,7 +67,9 @@ public final class LiveEventStore: EventStoreProviding, @unchecked Sendable {
             }
             // For non-recurring events (or the first occurrence),
             // the occurrence date matches directly.
-            if abs(event.occurrenceDate.timeIntervalSince(occurrenceStart)) <= 1 {
+            if let date = Self.occurrence(event.occurrenceDate, start: event.startDate),
+               abs(date.timeIntervalSince(occurrenceStart)) <= 1
+            {
                 return Self.mapEvent(event)
             }
             // For recurring events, event(withIdentifier:) returns only
@@ -98,8 +100,12 @@ public final class LiveEventStore: EventStoreProviding, @unchecked Sendable {
         )
         let matches = store.events(matching: predicate)
         guard let match = matches.first(where: {
-            $0.eventIdentifier == eventIdentifier
-                && abs($0.occurrenceDate.timeIntervalSince(date)) <= 1
+            guard $0.eventIdentifier == eventIdentifier,
+                  let occurrence = occurrence($0.occurrenceDate, start: $0.startDate)
+            else {
+                return false
+            }
+            return abs(occurrence.timeIntervalSince(date)) <= 1
         }) else {
             return nil
         }
@@ -125,7 +131,17 @@ public final class LiveEventStore: EventStoreProviding, @unchecked Sendable {
         }
     }
 
-    static func mapEvent(_ event: EKEvent) -> EKEventDTO {
+    /// A moved occurrence can have a different original date from its current start.
+    static func occurrence(_ original: Date?, start: Date?) -> Date? {
+        original ?? start
+    }
+
+    static func mapEvent(_ event: EKEvent) -> EKEventDTO? {
+        guard let start = event.startDate, let end = event.endDate,
+              let date = occurrence(event.occurrenceDate, start: start)
+        else {
+            return nil
+        }
         let attendeeDTOs = (event.attendees ?? []).map { mapParticipant($0) }
         let organizerDTO = event.organizer.map { mapParticipant($0) }
 
@@ -133,10 +149,10 @@ public final class LiveEventStore: EventStoreProviding, @unchecked Sendable {
             eventIdentifier: event.eventIdentifier,
             calendarItemIdentifier: event.calendarItemIdentifier,
             calendarItemExternalIdentifier: event.calendarItemExternalIdentifier,
-            occurrenceDate: event.occurrenceDate,
+            occurrenceDate: date,
             title: event.title,
-            startDate: event.startDate,
-            endDate: event.endDate,
+            startDate: start,
+            endDate: end,
             isAllDay: event.isAllDay,
             location: event.location,
             url: event.url,
